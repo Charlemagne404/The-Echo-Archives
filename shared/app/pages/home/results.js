@@ -10,6 +10,8 @@ import { formatResultsSummaryPrefix, matchesSelectedFilters, renderActiveBrowseS
 import { HOME_SORT_OPTIONS, createSearchSortApplier, patchArchiveGrid, sortVisibleShows } from "./layout.js";
 import { syncResultsSummary } from "./results-motion.js";
 import { getDiscoveryFeedback } from "./discovery-feedback.js";
+import { renderNoResultsState } from "./empty-states.js";
+import { getEligibleLibraryShowIds, sortShowsByRecentlySaved } from "./library-results.js";
 
 const AUTO_LOAD_SCROLL_ATTEMPTS_REQUIRED = 5;
 const AUTO_LOAD_ATTEMPT_DEBOUNCE_MS = 400;
@@ -26,6 +28,7 @@ export function createHomeResultsController({
   getSelectedCollection,
   collectionsAvailable = true,
   mostPopularController,
+  recentlyAddedController,
   previewController,
   searchPerformanceCache,
   shows,
@@ -93,6 +96,12 @@ export function createHomeResultsController({
       && personalContext.entries.length > 0;
   }
 
+  function applyHomeSort(presentation, selectedCollection) {
+    if (state.homeViewMode === "my-shows" && state.librarySortMode === "recently-saved") {
+      return { ...presentation, shows: sortShowsByRecentlySaved(presentation.shows, state.libraryRuntimeState?.entriesById) };
+    }
+    return applyExplicitSearchSort(presentation, selectedCollection);
+  }
   function hasMoreResults() {
     return matchingResultCount > displayedResultCount;
   }
@@ -119,15 +128,18 @@ export function createHomeResultsController({
 
   function getVisibleShows(selectedCollection, discoverySearch = null) {
     const selectedCollectionShowIds = searchPerformanceCache.getCollectionShowIdSet(selectedCollection);
+    const eligibleLibraryShowIds = getEligibleLibraryShowIds(state);
     const filteredShows = shows.filter((show) => {
       const matchesFilters = matchesSelectedFilters(show, state.filters);
       const matchesCollection = !selectedCollectionShowIds || selectedCollectionShowIds.has(show.id);
-      return matchesFilters && matchesCollection;
+      const matchesLibrary = !eligibleLibraryShowIds || eligibleLibraryShowIds.has(show.id);
+      return matchesFilters && matchesCollection && matchesLibrary;
     });
 
     if (!state.query) {
-      return {
-        shows: sortVisibleShows({
+      const sortedShows = state.homeViewMode === "my-shows" && state.librarySortMode === "recently-saved"
+        ? sortShowsByRecentlySaved(filteredShows, state.libraryRuntimeState?.entriesById)
+        : sortVisibleShows({
           visibleShows: filteredShows,
           selectedCollection,
           sortMode: state.sortMode,
@@ -135,7 +147,9 @@ export function createHomeResultsController({
           popularityScores: state.popularityScores,
           communitySummaries: state.communitySummaries,
           archiveOrderById,
-        }),
+        });
+      return {
+        shows: sortedShows,
         candidatesById: new Map(),
         publicPositionById: new Map(),
         publicResultCount: filteredShows.length,
@@ -163,7 +177,7 @@ export function createHomeResultsController({
       const publicPresentation = getSearchCandidatePresentation(publicCandidates);
       const personalContext = getPersonalContext();
       if (!hasPersonalSignals(personalContext)) {
-        return applyExplicitSearchSort({
+        return applyHomeSort({
           shows: publicPresentation.visibleShows,
           candidatesById: publicPresentation.candidatesById,
           publicPositionById: publicPresentation.publicPositionById,
@@ -173,7 +187,7 @@ export function createHomeResultsController({
 
       const personalizedResult = searchPerformanceCache.personalizeDiscoveryResult(publicResult, personalContext, discoverySearch.intent);
       if (personalizedResult === publicResult) {
-        return applyExplicitSearchSort({
+        return applyHomeSort({
           shows: publicPresentation.visibleShows,
           candidatesById: publicPresentation.candidatesById,
           publicPositionById: publicPresentation.publicPositionById,
@@ -182,7 +196,7 @@ export function createHomeResultsController({
       }
       const personalizedCandidates = getDiscoveryCandidates(personalizedResult, isSimilarity);
       const personalizedPresentation = getSearchCandidatePresentation(personalizedCandidates);
-      return applyExplicitSearchSort({
+        return applyHomeSort({
         shows: personalizedPresentation.visibleShows,
         candidatesById: personalizedPresentation.candidatesById,
         publicPositionById: publicPresentation.publicPositionById,
@@ -195,7 +209,7 @@ export function createHomeResultsController({
     const publicPresentation = getSearchCandidatePresentation(publicCandidates);
     const personalContext = getPersonalContext();
     if (!hasPersonalSignals(personalContext)) {
-      return applyExplicitSearchSort({
+      return applyHomeSort({
         shows: publicCandidates,
         candidatesById: new Map(),
         publicPositionById: publicPresentation.publicPositionById,
@@ -212,7 +226,7 @@ export function createHomeResultsController({
     };
     const personalizedResult = searchPerformanceCache.personalizeDiscoveryResult(publicResult, personalContext, intent);
     if (personalizedResult === publicResult) {
-      return applyExplicitSearchSort({
+      return applyHomeSort({
         shows: publicCandidates,
         candidatesById: new Map(),
         publicPositionById: publicPresentation.publicPositionById,
@@ -222,7 +236,7 @@ export function createHomeResultsController({
 
     const personalizedCandidates = getDiscoveryCandidates(personalizedResult, false);
     const personalizedPresentation = getSearchCandidatePresentation(personalizedCandidates);
-    return applyExplicitSearchSort({
+      return applyHomeSort({
       shows: personalizedPresentation.visibleShows,
       candidatesById: personalizedPresentation.candidatesById,
       publicPositionById: publicPresentation.publicPositionById,
@@ -310,7 +324,7 @@ export function createHomeResultsController({
       publicPositionById,
       publicResultCount,
     } = getVisibleShows(selectedCollection, discoverySearch);
-    const entityResultCount = renderEntityResults(state.query, discoverySearch?.result || null);
+    const entityResultCount = state.homeViewMode === "my-shows" ? 0 : renderEntityResults(state.query, discoverySearch?.result || null);
     const collectionCandidates = discoverySearch?.collections || [];
     const visibleShows = matchingShows.slice(0, displayedResultLimit);
     matchingResultCount = matchingShows.length;
@@ -361,6 +375,8 @@ export function createHomeResultsController({
       }
     });
 
+    recentlyAddedController?.render?.();
+    mostPopularController.renderMostPopularSection?.();
     mostPopularController.syncMostPopularSectionVisibility();
     patchArchiveGrid({
       archiveGrid: elements.archiveGrid,
@@ -386,11 +402,16 @@ export function createHomeResultsController({
     const fullReviewCount = matchingShows.filter((show) => show.reviewStatus === "full-review").length;
     const suffix = fullReviewCount === 1 ? "full review" : "full reviews";
     const collectionPrefix = selectedCollection ? `Collection: ${selectedCollection.title} • ` : "";
-    const browsePrefix = `${collectionPrefix}${formatResultsSummaryPrefix(activeDescriptors)}`;
+    const browsePrefix = `${state.homeViewMode === "my-shows" ? "My Shows • " : ""}${collectionPrefix}${formatResultsSummaryPrefix(activeDescriptors)}`;
     const resultCountLabel = displayedResultCount < matchingResultCount ? `${displayedResultCount} of ${matchingResultCount}` : `${matchingResultCount}`;
     const searchPrefix = state.query ? `${resultCountLabel} results for "${state.query}"` : `${resultCountLabel} results`;
-    const selectedSort = HOME_SORT_OPTIONS.find((option) => option.id === state.sortMode);
-    const sortIsApplied = !(state.query && !state.sortModeExplicit) && !(selectedCollection && !state.sortModeExplicit);
+    const activeSortMode = state.homeViewMode === "my-shows" ? state.librarySortMode : state.sortMode;
+    const selectedSort = activeSortMode === "recently-saved"
+      ? { label: "Recently saved" }
+      : HOME_SORT_OPTIONS.find((option) => option.id === activeSortMode);
+    const sortIsApplied = state.homeViewMode === "my-shows" && state.librarySortMode === "recently-saved"
+      ? true
+      : !(state.query && !state.sortModeExplicit) && !(selectedCollection && !state.sortModeExplicit);
     const modePrefix = sortIsApplied && selectedSort ? `${selectedSort.label} • ` : "";
     const summaryText = `${browsePrefix}${modePrefix}${searchPrefix} • ${fullReviewCount} ${suffix}`;
     syncResultsSummary(
@@ -414,7 +435,13 @@ export function createHomeResultsController({
       elements.personalDiscoveryReason.textContent = personalReason;
       elements.personalDiscoveryReason.hidden = !personalReason;
     }
-    syncNoResultsState(matchingShows.length === 0 && entityResultCount === 0, discoverySearch?.result || null, collectionCandidates);
+    renderNoResultsState({
+      elements,
+      state,
+      isActive: matchingShows.length === 0 && entityResultCount === 0,
+      discoveryResult: discoverySearch?.result || null,
+      collectionRoutes: collectionCandidates,
+    });
     syncLoadMoreSurface();
     syncHomeControls({
       quickFiltersRoot: elements.quickFiltersRoot,
@@ -429,6 +456,8 @@ export function createHomeResultsController({
       selectedCollectionId: state.selectedCollectionId,
       sortMode: state.sortMode,
       sortModeExplicit: state.sortModeExplicit,
+      homeViewMode: state.homeViewMode,
+      librarySortMode: state.librarySortMode,
     });
     syncHomeControls({
       filterOptionGrid: elements.stickyFilterOptionGrid,

@@ -11,8 +11,6 @@ const DISCOVERY_EVENT_NAMES = new Set([
   "Show Opened",
   "Listen Link Opened",
   "Show Card Impression",
-  "Show Saved",
-  "Library State Changed",
 ]);
 const SERVER_EVENT_NAMES = new Set([
   "Rating Submitted",

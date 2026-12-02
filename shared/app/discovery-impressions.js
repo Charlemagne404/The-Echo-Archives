@@ -12,11 +12,16 @@ export function initializeShowCardImpressions() {
   const pendingTimers = new Map();
   let queuedEvents = [];
   let flushTimer = 0;
+  const isPersonalBrowse = () => document.body?.dataset.homeViewMode === "my-shows";
 
   const flush = () => {
     if (flushTimer) {
       window.clearTimeout(flushTimer);
       flushTimer = 0;
+    }
+    if (isPersonalBrowse()) {
+      queuedEvents = [];
+      return;
     }
     if (!queuedEvents.length) return;
     const batch = queuedEvents.splice(0, maximumBatchSize);
@@ -29,6 +34,7 @@ export function initializeShowCardImpressions() {
   };
 
   const trackVisibleAnchor = (anchor) => {
+    if (isPersonalBrowse()) return;
     if (!anchor.isConnected || !intersectingAnchors.has(anchor) || anchor.dataset.impressionTracked === "true") return;
     const showId = anchor.dataset.discoveryShowId || "";
     const surface = anchor.dataset.discoverySurface || "unknown_internal";
@@ -56,7 +62,7 @@ export function initializeShowCardImpressions() {
     if (pendingTimers.has(anchor)) return;
     const timer = window.setTimeout(() => {
       pendingTimers.delete(anchor);
-      if (!anchor.isConnected || !intersectingAnchors.has(anchor) || anchor.dataset.impressionTracked === "true") return;
+      if (isPersonalBrowse() || !anchor.isConnected || !intersectingAnchors.has(anchor) || anchor.dataset.impressionTracked === "true") return;
       const surface = anchor.dataset.discoverySurface || "unknown_internal";
       if (surface === "home_archive_grid" && document.body?.dataset.homePopularityReady === "false") return;
       trackVisibleAnchor(anchor);
@@ -67,6 +73,18 @@ export function initializeShowCardImpressions() {
   document.addEventListener("echo:home-popularity-ready", () => {
     if (document.body?.dataset.homePopularityReady !== "true") return;
     intersectingAnchors.forEach((anchor) => scheduleImpressionCheck(anchor, 0));
+  });
+
+  document.addEventListener("echo:home-view-mode-change", () => {
+    for (const timer of pendingTimers.values()) window.clearTimeout(timer);
+    pendingTimers.clear();
+    if (isPersonalBrowse()) {
+      queuedEvents = [];
+      if (flushTimer) window.clearTimeout(flushTimer);
+      flushTimer = 0;
+      return;
+    }
+    intersectingAnchors.forEach((anchor) => scheduleImpressionCheck(anchor, visibleDurationMs));
   });
 
   const intersectionObserver = new IntersectionObserver((entries) => {

@@ -27,7 +27,7 @@ import {
 import { createIndexedDbAdapter, LibraryStorageError } from "./indexeddb.js";
 
 const CHANGE_MESSAGE = "echo-listener-library-changed-v1";
-const CONFLICT_RULE = "imported-entry-replaces-local-entry";
+const CONFLICT_RULE = "existing-local-entry-wins";
 
 export function createListenerLibrary({
   indexedDBFactory = globalThis.indexedDB,
@@ -458,6 +458,9 @@ export function createListenerLibrary({
     const mergedCount = mode === "replace"
       ? imported.entries.length
       : localById.size + imported.entries.filter((entry) => !localById.has(entry.showId)).length;
+    const addedCount = mode === "replace"
+      ? imported.entries.length
+      : imported.entries.filter((entry) => !localById.has(entry.showId)).length;
     return Object.freeze({
       ok: true,
       value: freezeCopy({
@@ -471,6 +474,8 @@ export function createListenerLibrary({
         catalogueContextAvailable: knownIds !== null,
         sameIdConflicts: conflicts,
         conflictRule: CONFLICT_RULE,
+        addedEntryCount: addedCount,
+        preservedConflictCount: mode === "merge" ? conflicts.length : 0,
         resultingEntryCount: mergedCount,
       }),
     });
@@ -494,13 +499,25 @@ export function createListenerLibrary({
           } else {
             resultingEntries = [...localEntries.values()];
             const byId = new Map(resultingEntries.map((entry) => [entry.showId, entry]));
-            for (const entry of preview.entries) byId.set(entry.showId, entry);
+            for (const entry of preview.entries) {
+              if (!byId.has(entry.showId)) byId.set(entry.showId, entry);
+            }
             resultingEntries = [...byId.values()];
           }
-          for (const entry of preview.entries) entriesStore.put({ ...entry });
+          if (preview.mode === "replace") {
+            for (const entry of preview.entries) entriesStore.put({ ...entry });
+          } else {
+            for (const entry of preview.entries) {
+              if (!localEntries.has(entry.showId)) entriesStore.put({ ...entry });
+            }
+          }
           control.setResult({
             operationMode: preview.mode,
             importedCount: preview.entries.length,
+            addedEntryCount: preview.mode === "replace"
+              ? preview.entries.length
+              : preview.entries.filter((entry) => !localEntries.has(entry.showId)).length,
+            preservedConflictCount: preview.mode === "merge" ? conflicts.length : 0,
             resultingEntryCount: resultingEntries.length,
             sameIdConflicts: conflicts,
             conflictRule: CONFLICT_RULE,

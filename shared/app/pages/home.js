@@ -18,7 +18,8 @@ import { updateDocumentMetadata } from "../utils.js";
 import { renderCollectionsRail } from "./home/collections.js";
 import { loadHomePageData, renderCollectionsAvailabilityNote } from "./home/data-load.js";
 import { getHomeElements } from "./home/elements.js";
-import { getActiveBrowseDescriptors, renderBrowseModes, renderQuickFilters } from "./home/filters.js";
+import { getActiveBrowseDescriptors, renderQuickFilters } from "./home/filters.js";
+import { createHomeBrowseModeController } from "./home/filter-controls.js";
 import { createHomeFilterSurfaceController } from "./home/filter-surfaces.js";
 import { getHomeGridLayoutBucket } from "./home/layout.js";
 import { renderHomeLoadingState, setBrowseControlsDisabled } from "./home/loading.js";
@@ -28,18 +29,14 @@ import { createRecentlyAddedController } from "./home/recently-added.js";
 import { createHomeResultsController } from "./home/results.js";
 import { syncResultsSurfaceVisibility } from "./home/results-motion.js";
 import { createHomeSearchPerformanceCache } from "./home/search-cache.js";
-import { createHomeState, getHomeFilterStateSignature, hasMeaningfulHomeState } from "./home/state.js";
+import { createHomeState, hasMeaningfulHomeState } from "./home/state.js";
 import { createStickyBrowseController } from "./home/sticky-search.js";
 import { createStickyBrowseVisibilityController } from "./home/sticky-visibility.js";
 import { seedHomeStateFromParams } from "./home/url-state.js";
 import { createHomePersonalContext } from "./home/personal-context.js";
 import { createHomeSortController } from "./home/sort-controller.js";
-import {
-  bucketDiscoveryClearedFilterCount,
-  bucketDiscoveryFilterCount,
-  bucketDiscoveryResultCount,
-  trackDiscoveryEvent,
-} from "../discovery-analytics.js";
+import { initializeHomeLibraryView } from "./home/library-view.js";
+import { createHomeDiscoveryAnalytics } from "./home/analytics.js";
 
 const SHOW_HOME_RECENTLY_ADDED_BAND = true;
 
@@ -89,16 +86,7 @@ export async function initializeHomePage() {
   const state = createHomeState(structuredFilterGroups);
   seedHomeStateFromParams({ state, shows, collectionsById, structuredFilterGroups });
   const searchInputs = [elements.searchInput, elements.stickySearchInput];
-  const homeAnalytics = {
-    hasRendered: false,
-    previousResultCountBucket: "unknown",
-    lastResultCount: 0,
-    seenSearchStates: new Set(),
-    pendingFilterChanges: [],
-    pendingClears: [],
-    searchAnalyticsTimer: 0,
-    pendingSearch: null,
-  };
+  const homeAnalytics = createHomeDiscoveryAnalytics({ state, publishedShows });
 
   const previewMode = HOME_CARD_HOVER_EXPAND_ENABLED ? "inline-expand" : "";
   const previewController = HOME_CARD_HOVER_EXPAND_ENABLED
@@ -116,6 +104,7 @@ export async function initializeHomePage() {
     publishedShows,
     recentlyAddedSection: elements.recentlyAddedSection,
     recentlyAddedGrid: elements.recentlyAddedGrid,
+    state,
   });
   const mostPopularController = createMostPopularController({
     showMap,
@@ -124,14 +113,20 @@ export async function initializeHomePage() {
     popularGrid: elements.popularGrid,
     state,
     onVisibilityChange: (shouldShowMostPopular) => {
+      const keepPublicCollectionsVisible = state.homeViewMode === "my-shows"
+        && !state.query
+        && Object.values(state.filters).every((values) => values.size === 0)
+        && !state.selectedCollectionId
+        && ["recently-saved", "popular"].includes(state.librarySortMode);
+      const showBrowseRails = shouldShowMostPopular || keepPublicCollectionsVisible;
       syncResultsSurfaceVisibility(elements.popularSection, shouldShowMostPopular, {
         openDurationMs: 250,
         closeDurationMs: 180,
         enterOffsetY: 16,
       });
-      syncCollectionSectionVisibility(elements.favoriteRoutesSection, favoriteCollections, shouldShowMostPopular);
-      syncCollectionSectionVisibility(elements.collectionsSection, featuredCollections, shouldShowMostPopular);
-      recentlyAddedController.setVisible(SHOW_HOME_RECENTLY_ADDED_BAND && shouldShowMostPopular);
+      syncCollectionSectionVisibility(elements.favoriteRoutesSection, favoriteCollections, showBrowseRails);
+      syncCollectionSectionVisibility(elements.collectionsSection, featuredCollections, showBrowseRails);
+      recentlyAddedController.setVisible(SHOW_HOME_RECENTLY_ADDED_BAND && showBrowseRails);
       return true;
     },
   });
@@ -145,23 +140,6 @@ export async function initializeHomePage() {
     elements.activeBrowseClear.hidden = true;
   }
   let filterSurfaceController;
-
-  const getActiveFilterCountForAnalytics = () =>
-    Object.values(state.filters).reduce((count, values) => count + values.size, 0) + Number(Boolean(state.selectedCollectionId));
-
-  const recordFilterClear = ({ clearScope = "all", filterGroup = "", count, hadSearch }) => {
-    if (count <= 0 && !hadSearch) {
-      return;
-    }
-
-    homeAnalytics.pendingClears.push({
-      clearScope,
-      filterGroup,
-      count: Math.max(1, count),
-      hadSearch,
-      resultCountBefore: homeAnalytics.lastResultCount,
-    });
-  };
 
   const syncSearchInputs = (nextValue, sourceInput = null) => {
     searchInputs.forEach((input) => {
@@ -178,10 +156,10 @@ export async function initializeHomePage() {
       searchRenderTimer = 0;
     }
     searchHistoryCommit?.cancel();
-    const activeFilterCount = getActiveFilterCountForAnalytics();
+    const activeFilterCount = homeAnalytics.getActiveFilterCount();
     const hadSearch = Boolean(state.query.trim());
     const hadMeaningfulState = hasMeaningfulHomeState(state);
-    recordFilterClear({
+    homeAnalytics.recordFilterClear({
       clearScope: "all",
       count: activeFilterCount,
       hadSearch,
@@ -210,7 +188,7 @@ export async function initializeHomePage() {
     bucket.groups.forEach((group) => {
       const selectedCount = state.filters[group.id]?.size || 0;
       if (selectedCount > 0) {
-        recordFilterClear({
+        homeAnalytics.recordFilterClear({
           clearScope: "group",
           filterGroup: group.id,
           count: selectedCount,
@@ -237,7 +215,7 @@ export async function initializeHomePage() {
       selectedValues.add(filterId);
     }
 
-    homeAnalytics.pendingFilterChanges.push({ groupId, action, filterValue: filterId });
+    homeAnalytics.recordFilterChange(groupId, action, filterId);
     state.selectedCollectionId = "";
     scheduleHomeResults("explicit", "push");
   };
@@ -278,103 +256,17 @@ export async function initializeHomePage() {
     getSelectedCollection,
     collectionsAvailable,
     mostPopularController,
+    recentlyAddedController,
     previewController,
     searchPerformanceCache,
     shows,
     state,
     stickyBrowseController,
-    getPersonalContext: personalContextController.getCurrentContext,
+    getPersonalContext: () => state.homeViewMode === "my-shows"
+      ? { enabled: false, entries: [] }
+      : personalContextController.getCurrentContext(),
     onBeforeUrlSync: ({ changeReason } = {}) => changeReason !== "live-search" && scrollRestoration.save(),
-    onResultsRendered: ({ changeReason, resultCount }) => {
-      const resultCountBucket = bucketDiscoveryResultCount(resultCount);
-      const activeFilterCount = getActiveFilterCountForAnalytics();
-      const recoveryContext = homeAnalytics.previousResultCountBucket === "0"
-        ? "after_zero_results"
-        : homeAnalytics.hasRendered
-          ? "none"
-          : "unknown";
-
-      if (changeReason === "history-restore") {
-        homeAnalytics.pendingSearch = null;
-        if (homeAnalytics.searchAnalyticsTimer) {
-          window.clearTimeout(homeAnalytics.searchAnalyticsTimer);
-          homeAnalytics.searchAnalyticsTimer = 0;
-        }
-        homeAnalytics.pendingFilterChanges.splice(0);
-        homeAnalytics.pendingClears.splice(0);
-        homeAnalytics.lastResultCount = resultCount;
-        homeAnalytics.previousResultCountBucket = resultCountBucket;
-        homeAnalytics.hasRendered = true;
-        return;
-      }
-
-      if (state.query.trim()) {
-        homeAnalytics.pendingSearch = {
-          signature: getHomeFilterStateSignature(state),
-          query: state.query,
-          resultCountBucket,
-          activeFilterCountBucket: bucketDiscoveryFilterCount(activeFilterCount),
-          recoveryContext,
-        };
-        if (homeAnalytics.searchAnalyticsTimer) {
-          window.clearTimeout(homeAnalytics.searchAnalyticsTimer);
-        }
-        homeAnalytics.searchAnalyticsTimer = window.setTimeout(() => {
-          homeAnalytics.searchAnalyticsTimer = 0;
-          const pendingSearch = homeAnalytics.pendingSearch;
-          homeAnalytics.pendingSearch = null;
-          if (!pendingSearch || homeAnalytics.seenSearchStates.has(pendingSearch.signature)) {
-            return;
-          }
-          homeAnalytics.seenSearchStates.add(pendingSearch.signature);
-          const queryShape = archiveSearch.classifyQueryShape(publishedShows, pendingSearch.query);
-          trackDiscoveryEvent("Search Used", {
-            discovery_surface: "home_archive",
-            query_kind: queryShape.queryKind,
-            structured_clause_group: queryShape.structuredClauseGroup,
-            result_count_bucket: pendingSearch.resultCountBucket,
-            active_filter_count_bucket: pendingSearch.activeFilterCountBucket,
-            recovery_context: pendingSearch.recoveryContext,
-          });
-        }, 350);
-      } else {
-        homeAnalytics.pendingSearch = null;
-        if (homeAnalytics.searchAnalyticsTimer) {
-          window.clearTimeout(homeAnalytics.searchAnalyticsTimer);
-          homeAnalytics.searchAnalyticsTimer = 0;
-        }
-      }
-
-      homeAnalytics.pendingFilterChanges.splice(0).forEach(({ groupId, action, filterValue }) => {
-        trackDiscoveryEvent("Filter Changed", {
-          discovery_surface: "home_archive",
-          filter_group: groupId,
-          filter_action: action,
-          filter_value: archiveSearch.normalizeTag(filterValue),
-          active_filter_count_bucket: bucketDiscoveryFilterCount(activeFilterCount),
-          result_count_bucket: resultCountBucket,
-          recovery_context: recoveryContext,
-        });
-      });
-
-      homeAnalytics.pendingClears.splice(0).forEach(({ clearScope, filterGroup, count, hadSearch, resultCountBefore }) => {
-        const props = {
-          discovery_surface: "home_archive",
-          clear_scope: clearScope,
-          cleared_filter_count_bucket: bucketDiscoveryClearedFilterCount(count),
-          had_search: hadSearch,
-          result_count_bucket_before: bucketDiscoveryResultCount(resultCountBefore),
-        };
-        if (clearScope === "group") {
-          props.filter_group = filterGroup;
-        }
-        trackDiscoveryEvent("Filters Cleared", props);
-      });
-
-      homeAnalytics.lastResultCount = resultCount;
-      homeAnalytics.previousResultCountBucket = resultCountBucket;
-      homeAnalytics.hasRendered = true;
-    },
+    onResultsRendered: homeAnalytics.onResultsRendered,
   });
   personalContextController.subscribe(() => scheduleHomeResults("personal-context"));
 
@@ -389,6 +281,13 @@ export async function initializeHomePage() {
     commitPendingSearchHistory,
     scheduleHomeResults,
   });
+  const browseModeController = createHomeBrowseModeController({
+    browseModesRoot: elements.browseModesRoot,
+    state,
+    homeSortController,
+    scheduleHomeResults,
+  });
+  const renderBrowseSort = browseModeController.render;
   const stickyBrowseVisibilityController = createStickyBrowseVisibilityController({
     elements,
     state,
@@ -406,13 +305,7 @@ export async function initializeHomePage() {
       toggleFilter("tags", tagId);
     },
   });
-  renderBrowseModes({
-    browseModesRoot: elements.browseModesRoot,
-    sortMode: state.sortMode,
-    sortModeExplicit: state.sortModeExplicit,
-    query: state.query,
-    onModeChange: homeSortController.changeMode,
-  });
+  renderBrowseSort();
   recentlyAddedController.render();
   mostPopularController.renderMostPopularSection();
   void mostPopularController.resolveMostPopularShows();
@@ -440,6 +333,13 @@ export async function initializeHomePage() {
   });
   syncSearchInputs(state.query);
   stickyBrowseController.syncStickySearchMode();
+  initializeHomeLibraryView({
+    controlsRoot: elements.libraryControlsRoot,
+    archiveSection: elements.archiveSection,
+    state,
+    renderBrowseSort,
+    scheduleHomeResults,
+  });
   await homeSortController.initialize();
   renderHomeResults("initial");
   document.body.dataset.homePopularityReady = "true";

@@ -69,6 +69,7 @@ export function getSummaryDescriptor(show) {
       description: `From ${String(official.sourceLabel || "Official source").trim()}.`,
       text: officialText,
       sourceUrl: String(official.sourceUrl || "").trim(),
+      verifiedAt: String(official.verifiedAt || "").trim(),
     };
   }
 

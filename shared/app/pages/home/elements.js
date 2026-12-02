@@ -17,6 +17,7 @@ export function getHomeElements() {
     stickyFilterClear: document.getElementById("stickyFilterClear"),
     stickyFilterOptionGrid: document.getElementById("stickyFilterOptionGrid"),
     browseModesRoot: document.getElementById("browseModes"),
+    libraryControlsRoot: document.getElementById("homeLibraryControls"),
     archiveSection: document.getElementById("archive"),
     popularSection: document.getElementById("mostPopular"),
     popularGrid: document.getElementById("popularGrid"),
@@ -81,6 +82,7 @@ export function getHomeElements() {
     !elements.collectionPrev ||
     !elements.collectionNext ||
     !elements.browseModesRoot ||
+    !elements.libraryControlsRoot ||
     !elements.resultsSummary ||
     !elements.noResultsMount ||
     !(elements.filterToggle instanceof HTMLButtonElement) ||

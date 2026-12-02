@@ -6,7 +6,6 @@ const {
   derivePublicStatus,
   formatCount,
   formatRouteExpansion,
-  getLatestFactsCheckedAt,
   getPublicVerificationLabel,
   getShowContinuationRoutes,
   toPublicLabel,
@@ -242,7 +241,7 @@ function getSummaryDescriptor(show) {
   const officialText = String(official.text || "").trim();
   if (officialText) {
     const sourceLabel = String(official.sourceLabel || "Official source").trim();
-    return { title: "Official description", description: `From ${sourceLabel}.`, text: officialText, sourceUrl: String(official.sourceUrl || "").trim() };
+    return { title: "Official description", description: `From ${sourceLabel}.`, text: officialText, sourceUrl: String(official.sourceUrl || "").trim(), verifiedAt: String(official.verifiedAt || "").trim() };
   }
 
   const importedSummary = String(show?.metadata?.importOfficialSummary || "").trim();
@@ -516,8 +515,9 @@ function renderOfficialSummarySection(show) {
     return "";
   }
   const sourceHref = safeExternalHref(summary.sourceUrl);
+  const checkedAt = summary.verifiedAt ? ` <span class="detail-source-checked">Source checked ${escapeHtml(formatDate(summary.verifiedAt))}</span>` : "";
   const attribution = summary.title === "Official description" && summary.description
-    ? `<p class="detail-summary-attribution">${escapeHtml(summary.description)}</p>`
+    ? `<p class="detail-summary-attribution">${escapeHtml(summary.description)}${checkedAt}</p>`
     : summary.title === "About this show" ? `<p>${escapeHtml(summary.description)}</p>` : "";
   const sourceLink = sourceHref
     ? `<a class="detail-link-chip" href="${escapeHtml(sourceHref)}" target="_blank" rel="noreferrer">View source</a>`
@@ -709,13 +709,10 @@ function renderFactsLinksCard(show, { inline = false } = {}) {
     typeof show.length?.episodes === "number" && show.length.episodes > 0 ? formatCount(show.length.episodes, "episode") : "",
   ].filter(Boolean).join(" • ");
   const creatorNetwork = getCreatorNetworkLabel(show);
-  const factsCheckedAt = getLatestFactsCheckedAt(show);
-  const factsCheckedMarkup = factsCheckedAt
-    ? `<time datetime="${escapeHtml(factsCheckedAt)}">${escapeHtml(formatDate(factsCheckedAt))}</time>`
-    : "<span>Date not recorded</span>";
   const verificationLabel = getPublicVerificationLabel(show.verification);
+  const verificationCheckedAt = String(show.verification?.verifiedAt || "").trim();
   const factCheck = verificationLabel
-    ? `<div class="detail-fact-row"><dt>Fact check</dt><dd class="detail-fact-value"><div class="detail-verification-value"><span>${escapeHtml(verificationLabel)}</span><small>Factual metadata only</small></div></dd></div>`
+    ? `<div class="detail-fact-row"><dt>Fact check</dt><dd class="detail-fact-value"><div class="detail-verification-value"><span>${escapeHtml(verificationLabel)}</span><small>Factual metadata only; not editorial approval${verificationCheckedAt ? ` · checked ${escapeHtml(formatDate(verificationCheckedAt))}` : ""}</small></div></dd></div>`
     : "";
   const linkLabels = { start: "Start listening", website: "Website", apple: "Apple", spotify: "Spotify", rss: "RSS" };
   const linkChips = ["start", "apple", "spotify", "website", "rss"]
@@ -751,7 +748,7 @@ function renderFactsLinksCard(show, { inline = false } = {}) {
   if (rows.length === 0) return "";
   return `
     <section class="${inline ? "detail-section detail-facts-links-card detail-facts-links-card--inline" : "detail-side-card detail-facts-links-card"}" id="facts-links" tabindex="-1">
-      <div class="detail-side-card-header detail-side-card-header--checked"><h2>Facts &amp; links</h2><p class="detail-last-checked"><span>Last checked</span>${factsCheckedMarkup}</p></div>
+      <div class="detail-side-card-header detail-side-card-header--checked"><h2>Facts &amp; links</h2><a class="detail-correction-quick-link" href="${escapeHtml(createSubmissionHref("correction", show.id))}">Suggest a correction</a></div>
       <dl class="detail-fact-list">
         ${rows.join("")}
       </dl>

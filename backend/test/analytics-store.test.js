@@ -300,7 +300,7 @@ test("popularity rollups preserve raw actions while capping ranking contribution
       eventName: "Show Saved",
       eventId: "save-popularity-123456",
       properties: { show_id: "impact-winter" },
-    }).recorded, true);
+    }).reason, "unknown_event");
     assert.equal(context.store.recordClientEvent({
       ...base,
       eventName: "Library State Changed",
@@ -308,13 +308,13 @@ test("popularity rollups preserve raw actions while capping ranking contribution
       properties: { show_id: "impact-winter", library_state: "listening" },
       visitorId: "visitor-popularity-two-123456",
       sessionId: "session-popularity-two-123456",
-    }).recorded, true);
+    }).reason, "unknown_event");
     assert.equal(context.store.recordClientEvent({
       ...base,
       eventName: "Library State Changed",
       eventId: "hidden-popularity-123456",
       properties: { show_id: "impact-winter", library_state: "hidden" },
-    }).reason, "invalid_properties");
+    }).reason, "unknown_event");
     assert.equal(context.store.recordServerInteraction({
       ...base,
       eventName: "Rating Changed",
@@ -336,8 +336,6 @@ test("popularity rollups preserve raw actions while capping ranking contribution
     assert.equal(initial.periods.days90["impression:browse:1"], 1);
     assert.equal(initial.periods.days28["show_open:browse:1"], 1);
     assert.equal(initial.periods.lifetime.show_page_view, 2);
-    assert.equal(initial.periods.lifetime.show_saved, 1);
-    assert.equal(initial.periods.lifetime.library_listening, 1);
     assert.equal(initial.periods.lifetime.rating_changed, 1);
     assert.equal(initial.rawPeriods.lifetime["impression:browse:1"], 1);
     assert.equal(initial.rawPeriods.lifetime["impression:browse:2-4"], 1);
@@ -503,20 +501,6 @@ test("repeated activity has sharp per-identity caps while broad and later engage
     });
 
     for (let index = 0; index < 20; index += 1) {
-      context.store.recordClientEvent({
-        ...base,
-        eventName: "Show Saved",
-        eventId: `save-cycle-${String(index).padStart(3, "0")}-123456`,
-        occurredAt: start,
-        properties: { show_id: "impact-winter" },
-      });
-      context.store.recordClientEvent({
-        ...base,
-        eventName: "Library State Changed",
-        eventId: `state-toggle-${String(index).padStart(3, "0")}-123456`,
-        occurredAt: new Date(start.getTime() + 1_000 + index * 1_000),
-        properties: { show_id: "impact-winter", library_state: index % 2 ? "finished" : "listening" },
-      });
       context.store.recordServerInteraction({
         ...base,
         eventName: "Rating Changed",
@@ -534,13 +518,6 @@ test("repeated activity has sharp per-identity caps while broad and later engage
     }
 
     const afterCooldown = new Date(start.getTime() + 31 * 24 * 60 * 60 * 1000);
-    context.store.recordClientEvent({
-      ...base,
-      eventName: "Show Saved",
-      eventId: "save-legitimate-month-later-123456",
-      occurredAt: afterCooldown,
-      properties: { show_id: "impact-winter" },
-    });
     context.store.recordServerInteraction({
       ...base,
       eventName: "Rating Changed",
@@ -588,10 +565,6 @@ test("repeated activity has sharp per-identity caps while broad and later engage
     assert.equal(snapshot.rawPeriods.lifetime.show_page_view, 100);
     assert.equal(snapshot.periods.lifetime.listen_click, 2);
     assert.equal(snapshot.rawPeriods.lifetime.listen_click, 21);
-    assert.equal(snapshot.periods.lifetime.show_saved, 2);
-    assert.equal(snapshot.rawPeriods.lifetime.show_saved, 21);
-    assert.equal(snapshot.periods.lifetime.library_listening || 0, 0);
-    assert.equal(snapshot.periods.lifetime.library_finished || 0, 0);
     assert.equal(snapshot.periods.lifetime.rating_changed, 2);
     assert.equal(snapshot.rawPeriods.lifetime.rating_changed, 21);
     assert.equal(snapshot.periods.lifetime.helpful_vote, 2);
