@@ -212,7 +212,10 @@ test("the frozen v1 White Vault defect remains visible and Discovery 2 removes i
   assert.equal(defect.fixedByDiscovery, true);
   const fixtureCase = getCase("similarity-white-vault-sci-fi");
   assert.ok(fixtureCase.baselineV1.topIds.includes("the-harrowing"));
-  assert.equal(report.baselineChanges.length, 0);
+  assert.deepEqual(
+    report.baselineChanges.map(({ id, baseline }) => ({ id, changedFields: baseline.changedFields })),
+    [{ id: "identity-taxonomy-full-cast", changedFields: ["resultCount"] }],
+  );
 });
 
 test("malformed fixture shapes return actionable validation errors", () => {

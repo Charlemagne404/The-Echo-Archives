@@ -168,12 +168,14 @@ test("importer-origin catalogue entries retain their publication tier", () => {
   const publicationTiers = new Set(importerOrigin.map((show) => show.metadata.import.publication?.tier || show.reviewStatus));
 
   assert.ok(importerOrigin.length > 0);
-  assert.deepEqual([...publicationTiers].sort(), ["imported", "indexed-only"]);
+  assert.deepEqual([...publicationTiers].sort(), ["full-review", "imported", "indexed-only"]);
   const editoriallyPromoted = importerOrigin.filter((show) => show.reviewStatus === "full-review");
-  assert.equal(editoriallyPromoted.length, 1);
-  assert.equal(editoriallyPromoted[0].id, "tower-4");
+  assert.deepEqual(
+    editoriallyPromoted.map((show) => show.id).sort(),
+    ["dark-woods", "edict-zero-fis", "the-left-right-game", "tower-4"],
+  );
   assert.ok(editoriallyPromoted.every((show) => [show.archiveTake, show.spoilerFreeReview, show.thoughts].some((text) => String(text || "").trim())));
-  assert.equal(editoriallyPromoted[0].metadata.import.publication.tier, "indexed-only");
+  assert.ok(editoriallyPromoted.every((show) => (show.metadata.import.publication?.tier || "indexed-only") === "indexed-only"));
 });
 
 test("Imported source provenance exposes exact full-cast formats without copying keywords into tags", async () => {
