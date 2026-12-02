@@ -16,7 +16,7 @@ import { buildWebsiteStructuredData } from "../structured-data.js";
 import { BRAND_DESCRIPTOR, DEFAULT_SEO_DESCRIPTION } from "../seo.js";
 import { updateDocumentMetadata } from "../utils.js";
 import { renderCollectionsRail } from "./home/collections.js";
-import { loadHomePageData } from "./home/data-load.js";
+import { loadHomePageData, renderCollectionsAvailabilityNote } from "./home/data-load.js";
 import { getHomeElements } from "./home/elements.js";
 import { getActiveBrowseDescriptors, renderBrowseModes, renderQuickFilters } from "./home/filters.js";
 import { createHomeFilterSurfaceController } from "./home/filter-surfaces.js";
@@ -56,7 +56,7 @@ export async function initializeHomePage() {
   const scrollRestoration = createScrollRestoration();
   scrollRestoration.enable();
 
-  const [shows, collections, runtimeEvidencePromise] = await loadHomePageData(elements);
+  const [shows, collections, runtimeEvidencePromise, collectionsAvailable] = await loadHomePageData(elements);
   if (!shows || !collections) return;
   const showMap = buildShowMap(shows);
 
@@ -67,7 +67,10 @@ export async function initializeHomePage() {
     image: DEFAULT_SOCIAL_IMAGE,
     structuredData: buildWebsiteStructuredData(DEFAULT_SEO_DESCRIPTION),
   });
-  applyArchiveStats("home", getArchiveStats(shows, collections));
+  applyArchiveStats("home", getArchiveStats(shows, collections), {
+    preserveCollectionMetadata: !collectionsAvailable,
+  });
+  renderCollectionsAvailabilityNote(elements, collectionsAvailable);
 
   const filterTags = getVisibleFilterTags(shows);
   const structuredFilterGroups = getStructuredFilterGroups(shows);
@@ -273,6 +276,7 @@ export async function initializeHomePage() {
     filterOptionsByGroup,
     getDescriptors,
     getSelectedCollection,
+    collectionsAvailable,
     mostPopularController,
     previewController,
     searchPerformanceCache,

@@ -399,13 +399,16 @@
     "aliases": [
       "Long Story Short Production"
     ],
+    "website": "https://lss.productions/",
+    "description": "Production company co-founded by the creative team behind WOLF 359, making old-school stories with characters that make you care.",
     "publication": "public",
     "indexable": true,
-    "reviewedAt": "2026-09-05",
+    "reviewedAt": "2026-12-02",
     "sources": [
       "https://www.unseen.show/",
       "https://www.draculathedansemacabre.com/episodes",
-      "https://podcasts.apple.com/us/podcast/time-bombs/id1438675837?uo=4"
+      "https://podcasts.apple.com/us/podcast/time-bombs/id1438675837?uo=4",
+      "https://lss.productions/"
     ]
   },
   {
@@ -718,9 +721,10 @@
     "name": "ZoomDoom Stories",
     "type": "production-company",
     "aliases": [],
+    "description": "Production company behind the fiction podcasts Mirrors, SPINES, and The Six Disappearances of Ella McCray.",
     "publication": "public",
     "indexable": true,
-    "reviewedAt": "2026-09-08",
+    "reviewedAt": "2026-12-02",
     "sources": [
       "https://www.mirrorspodcast.com/",
       "https://www.mirrorspodcast.com/about",
@@ -1015,9 +1019,10 @@
     "name": "Eira Major",
     "type": "person",
     "aliases": [],
+    "description": "Writer and audio drama creator based in Manchester.",
     "publication": "public",
     "indexable": true,
-    "reviewedAt": "2026-09-08",
+    "reviewedAt": "2026-12-02",
     "sources": [
       "https://hangingslothstudios.com/about/",
       "https://hangingslothstudios.com/twelvelms/"
@@ -1043,14 +1048,17 @@
     "name": "Tal Minear",
     "type": "person",
     "aliases": [],
+    "website": "https://talminear.com/",
+    "description": "Voice actor, sound designer, and audio drama producer.",
     "publication": "public",
     "indexable": true,
-    "reviewedAt": "2026-09-08",
+    "reviewedAt": "2026-12-02",
     "sources": [
       "https://sidequestingpod.com/",
       "https://sditepod.com/",
       "https://wwbh.space/",
-      "https://ofthesword.crd.co/"
+      "https://ofthesword.crd.co/",
+      "https://talminear.com/"
     ],
     "directory": false
   },
@@ -1059,13 +1067,16 @@
     "name": "Mark R. Healy",
     "type": "person",
     "aliases": [],
+    "website": "https://markrhealy.com/",
+    "description": "Author and musician who creates audio drama podcasts and the Hibernal music project.",
     "publication": "public",
     "indexable": true,
-    "reviewedAt": "2026-09-08",
+    "reviewedAt": "2026-12-02",
     "sources": [
       "https://bloodrocksprings.com/",
       "https://www.theroadofshadows.com/",
-      "https://www.thestratapodcast.com/about-3"
+      "https://www.thestratapodcast.com/about-3",
+      "https://markrhealy.wordpress.com/about/"
     ],
     "directory": false
   },
@@ -1143,11 +1154,13 @@
     "name": "Joseph Fink",
     "type": "person",
     "aliases": [],
+    "description": "Writer of novels and creator or co-creator of Welcome to Night Vale, Alice Isn't Dead, and Unlicensed; co-founder of Night Vale Presents.",
     "publication": "public",
     "indexable": true,
-    "reviewedAt": "2026-09-08",
+    "reviewedAt": "2026-12-02",
     "sources": [
       "https://www.nightvalepresents.com/",
+      "https://www.nightvalepresents.com/about",
       "https://www.aliceisntdead.com/"
     ],
     "directory": false

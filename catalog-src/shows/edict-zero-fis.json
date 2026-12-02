@@ -13,8 +13,8 @@
   "coverAlt": "Edict Zero - FIS cover art",
   "status": "published",
   "reviewStatus": "indexed-only",
-  "releaseStatus": "active",
-  "completionStatus": "ongoing",
+  "releaseStatus": "completed",
+  "completionStatus": "finished",
   "listenLinks": {
     "start": "https://feeds.feedburner.com/EdictZero-Fis",
     "spotify": "",
@@ -34,7 +34,10 @@
     "cinematic",
     "weird"
   ],
-  "formats": [],
+  "formats": [
+    "full-cast",
+    "serialized"
+  ],
   "tags": [
     "Sci-fi",
     "Cyberpunk",
@@ -55,21 +58,22 @@
   ],
   "transcriptLanguages": [],
   "length": {
-    "label": "at least 60 full episodes",
-    "episodes": 60,
+    "label": "52 FIS episodes; completed summer 2024",
+    "episodes": 52,
     "durationCoverage": 0,
-    "countQualifier": "at-least",
+    "countQualifier": "exact",
     "episodeCounts": {
-      "full": 60,
+      "full": 52,
       "bonus": 0,
-      "trailer": 0
+      "trailer": 0,
+      "exact": true
     }
   },
   "releaseDates": {
     "first": "2010-09-09",
-    "latest": "2026-07-31",
-    "latestFeedItem": "2026-07-31",
-    "next": ""
+    "latest": "2024-06-15",
+    "next": "",
+    "note": "The FIS series concluded with EP612 on 2024-06-15. The shared RSS feed also carries Captain Afterland and Afterlore; later feed dates do not represent FIS releases."
   },
   "ratings": {},
   "facts": {},
@@ -109,10 +113,10 @@
   ],
   "cast": [],
   "verification": {
-    "status": "maintainer-source-reviewed",
-    "verifiedAt": "2026-08-14",
-    "source": "https://edictzero.com/fis-episodes-season-2/; https://edictzero.com/fis-episodes-season-1/; https://edictzero.com/edict-zero-fis-episodes/; https://edictzero.com/afterlore-series-episodes/; https://edictzero.com/; https://feeds.feedburner.com/EdictZero-Fis",
-    "note": "A maintainer reviewed factual source metadata only. This does not verify or endorse ratings, reviews, or recommendations."
+    "status": "delegated-source-reviewed",
+    "verifiedAt": "2026-12-01",
+    "source": "https://edictzero.com/edict-zero-fis-series/; https://edictzero.com/fis-episodes-season-1/; https://edictzero.com/fis-episodes-season-2/; https://edictzero.com/fis-episodes-season-6/; https://edictzero.com/edict-zero-fis-episodes/; https://edictzero.com/; https://feeds.feedburner.com/EdictZero-Fis",
+    "note": "An authorized delegated AI reviewer checked factual source metadata only. This does not verify or endorse ratings, reviews, or recommendations. The shared RSS feed also carries Captain Afterland and Afterlore; those entries are excluded from FIS-specific counts and lifecycle."
   },
   "availability": {
     "transcripts": "unknown",
@@ -129,10 +133,11 @@
   },
   "metadata": {
     "objectiveSources": [
-      "https://edictzero.com/fis-episodes-season-2/",
+      "https://edictzero.com/edict-zero-fis-series/",
       "https://edictzero.com/fis-episodes-season-1/",
+      "https://edictzero.com/fis-episodes-season-2/",
+      "https://edictzero.com/fis-episodes-season-6/",
       "https://edictzero.com/edict-zero-fis-episodes/",
-      "https://edictzero.com/afterlore-series-episodes/",
       "https://edictzero.com/",
       "https://feeds.feedburner.com/EdictZero-Fis"
     ],
@@ -231,8 +236,10 @@
       ],
       "externalResearch": {
         "sourceUrls": [
+          "https://edictzero.com/edict-zero-fis-series/",
+          "https://edictzero.com/fis-episodes-season-6/",
           "https://feeds.feedburner.com/EdictZero-Fis",
-          "https://edictzero.com/"
+          "https://edictzero.com/afterlore-series-episodes/"
         ],
         "fieldSources": {
           "title": [
@@ -254,11 +261,32 @@
           "tags": [
             "https://feeds.feedburner.com/EdictZero-Fis",
             "https://edictzero.com/"
+          ],
+          "formats": [
+            "https://edictzero.com/edict-zero-fis-series/"
+          ],
+          "episodeCount": [
+            "https://edictzero.com/edict-zero-fis-series/"
+          ],
+          "episodeCounts": [
+            "https://edictzero.com/edict-zero-fis-series/",
+            "https://edictzero.com/fis-episodes-season-6/",
+            "https://feeds.feedburner.com/EdictZero-Fis"
+          ],
+          "releaseStatus": [
+            "https://edictzero.com/edict-zero-fis-series/"
+          ],
+          "completionStatus": [
+            "https://edictzero.com/edict-zero-fis-series/"
+          ],
+          "latestPublicationDate": [
+            "https://edictzero.com/fis-episodes-season-6/",
+            "https://feeds.feedburner.com/EdictZero-Fis"
           ]
         },
-        "notes": "",
+        "notes": "The official series page states a 52-episode run completed in summer 2024 and confirms a full cast. The RSS contains 72 current items: 52 Edict Zero - FIS episodes plus 20 Captain Afterland/Afterlore items. Feed-wide recency and counts are not used for FIS-specific metadata.",
         "uncertainFields": [],
-        "reviewedAt": "2026-08-14T20:21:47.092Z"
+        "reviewedAt": "2026-12-01T22:28:55.000Z"
       },
       "fields": {
         "title": {
@@ -363,8 +391,10 @@
         },
         "episodeCount": {
           "confidence": 1,
-          "method": "maintainer-edit",
-          "sources": []
+          "method": "official-series-page",
+          "sources": [
+            "https://edictzero.com/edict-zero-fis-series/"
+          ]
         },
         "episodeCountObserved": {
           "confidence": 0.95,
@@ -387,13 +417,12 @@
           ]
         },
         "episodeCounts": {
-          "confidence": 0.95,
-          "method": "direct",
+          "confidence": 1,
+          "method": "official-series-page-scope-review",
           "sources": [
-            {
-              "sourceType": "rss",
-              "sourceUrl": "https://feeds.feedburner.com/EdictZero-Fis"
-            }
+            "https://edictzero.com/edict-zero-fis-series/",
+            "https://edictzero.com/fis-episodes-season-6/",
+            "https://feeds.feedburner.com/EdictZero-Fis"
           ]
         },
         "scheduledReleaseCount": {
@@ -413,8 +442,11 @@
         },
         "latestPublicationDate": {
           "confidence": 1,
-          "method": "maintainer-edit",
-          "sources": []
+          "method": "official-fis-episode-listing",
+          "sources": [
+            "https://edictzero.com/fis-episodes-season-6/",
+            "https://feeds.feedburner.com/EdictZero-Fis"
+          ]
         },
         "latestAnyPublicationDate": {
           "confidence": 0.95,
@@ -561,14 +593,25 @@
           "sources": []
         },
         "releaseStatus": {
-          "confidence": 0.7,
-          "method": "recent-full-episode",
-          "sources": []
+          "confidence": 1,
+          "method": "official-series-page",
+          "sources": [
+            "https://edictzero.com/edict-zero-fis-series/"
+          ]
         },
         "completionStatus": {
-          "confidence": 0.7,
-          "method": "recent-full-episode",
-          "sources": []
+          "confidence": 1,
+          "method": "official-series-page",
+          "sources": [
+            "https://edictzero.com/edict-zero-fis-series/"
+          ]
+        },
+        "formats": {
+          "confidence": 1,
+          "method": "official-series-page",
+          "sources": [
+            "https://edictzero.com/edict-zero-fis-series/"
+          ]
         }
       },
       "importedAt": "2026-08-14T20:21:47.092Z",
@@ -594,23 +637,24 @@
         "description": "f5147cb67e95c0ed70dcbb01480ed6ff1a67e706f3c9a5f6ae402af8eedeaa5d",
         "cover": "fcb64b053530fd5c0c64fab37a935fea40828564de4ef25ce26a78150a2ad4ef",
         "coverAlt": "070988a29f3fb4bbb6fd422443623e4e189d10386ad00669c045c74132e27c97",
-        "releaseStatus": "db0fb2bf5ebc424454c3e11b5ee8bfb43af24a52e561aa49e94143831dc6fd93",
-        "completionStatus": "25af55abd9733b4a44e08264a88a5da7699b432f9f869faf2427fae79e10423a",
+        "releaseStatus": "7093fda846e50b267da144f7b3683ee1dd8838506939f6052b7370dd01fa2ad0",
+        "completionStatus": "90fc64195972fafd281e48fad08e72110ae816975649efec66e63b1e8c7bc719",
         "listenLinks": "83bb9b73daadf85fc12da4c728183a32e1112460cfd80f2a722532a64e1396a1",
         "officialLinks": "ffa7c0f04a647599d3b622c9e21bb05bc5987a5f21b764ff1421c3702bb3c9ba",
         "genres": "0f8b1464521ec6dfc16faa01cebc7d8fffcc70d0b62e7064346fac4e71e5a57b",
         "tags": "b16f1a3091ebc548aadc40f88e2afd7f8881ba52baa6601a42d95636c554fac5",
-        "formats": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "formats": "cac7054adac8479df74d007699fab6e2e2bbf2534320b56671e91d4b4e5b2d55",
         "aliases": "4702c1ecf30db45be9a50bc8317bdb9eb65509177ef2879b6d6fc9e5a7ebaa6a",
         "languages": "3a8d42ad01e01492ef4f7a44baf50bbaa34184e82870e129a3bcdb499224e246",
         "transcriptLanguages": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-        "length": "9ef725baf86bc0043027996263ec111e389c9d304868514ccbf4ecb136d93405",
-        "releaseDates": "25ecffba57305aba9444ae481e5876746c5c2e6ff42aa75074fbaddf74f4215d",
+        "length": "05908ea0879d276ead591e4ec058438d0129653dbd42a5584d39917842743e42",
+        "releaseDates": "38e7f684961cc911d29073e4cb762b1c53ec0f915a83b697fc8dbc1e650194f3",
         "credits": "bae0e8cac524c1a485d439fe5f7f3b8dde0425cb396027c4431e383f2a80ce12",
         "creators": "44d454d378990d2170e87be8d3064e348362fbb7608f09563bc39ce8eefc26c2",
         "cast": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "availability": "4a026402c0761d5d1890d0b441d1216ac6b09aebd37753c585d4932564a0f4c5",
-        "verification": "c8308c08eda174545867d714b350c798add154eabb51540e9b26048883144656"
+        "verification": "6f80110f49407a4b2d0392fc5eb77cd66ab5b551e774b50873c4f609db684faf",
+        "provenance": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
       },
       "optionalGaps": [
         "Structured creator/cast/production credits were not exposed by the sources.",
@@ -626,11 +670,13 @@
         "reviewedBy": "codex-catalog-expansion",
         "inputRevision": 2
       }
-    }
+    },
+    "objectiveNote": "Formats, episode count, lifecycle, and final release date were reviewed against official FIS series and episode pages on 2026-12-01. The RSS feed also carries Captain Afterland and Afterlore, so feed-wide episode counts and later dates are excluded from FIS-specific fields.",
+    "objectiveVerifiedAt": "2026-12-01"
   },
   "featured": false,
   "createdAt": "2026-08-14",
-  "updatedAt": "2026-09-17",
+  "updatedAt": "2026-12-01",
   "creatorId": "slipgate-nine-entertainment",
   "discovery": {
     "voiceStyle": "primarily-acted",

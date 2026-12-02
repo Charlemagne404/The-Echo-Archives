@@ -22,6 +22,7 @@
     studio: 0.9,
     network: 0.55,
   };
+  const indexedComparisonContexts = new WeakSet();
 
   // Keep the matching policy separate from the dimension weights. This makes
   // the conservative candidate gate easy to tune without hiding thresholds in
@@ -247,6 +248,8 @@
   ]);
 
   const DIMENSION_BY_ID = new Map(DIMENSION_DEFINITIONS.map((definition) => [definition.id, definition]));
+  const DISPLAY_VALUE_CACHE_LIMIT = 4096;
+  const NORMALIZED_VALUE_CACHE_LIMIT = 8192;
   const METADATA_SCORE_WEIGHT = DIMENSION_DEFINITIONS
     .filter((definition) => definition.coverageEligible)
     .reduce((total, definition) => total + definition.weight, 0);
@@ -255,13 +258,20 @@
     return Array.isArray(value) ? value : [];
   }
 
-  function normalizeValue(value) {
-    return String(value || "")
+  function normalizeValue(value, cache = null) {
+    const raw = String(value || "");
+    if (cache instanceof Map && cache.has(raw)) return cache.get(raw);
+    const normalized = raw
       .normalize("NFKD")
       .replace(/[\u0300-\u036f]/g, "")
       .trim()
       .toLowerCase()
       .replace(/[\s_]+/g, "-");
+    if (cache instanceof Map) {
+      if (cache.size >= NORMALIZED_VALUE_CACHE_LIMIT) cache.delete(cache.keys().next().value);
+      cache.set(raw, normalized);
+    }
+    return normalized;
   }
 
   function normalizeText(value) {
@@ -285,21 +295,22 @@
       .filter(Boolean);
   }
 
-  function normalizeSetValues(value) {
+  function normalizeSetValues(value, context = null) {
     const values = new Map();
     asArray(value).forEach((entry) => {
       const display = normalizeText(entry);
-      const key = normalizeValue(display);
+      const key = normalizeValue(display, context?.normalizedStringCache);
       if (key && !values.has(key)) values.set(key, display);
     });
     return values;
   }
 
-  function displayValue(value) {
+  function displayValue(value, cache = null) {
     const text = normalizeText(value).replace(/[-_]+/g, " ");
     if (!text) return "";
+    if (cache instanceof Map && cache.has(text)) return cache.get(text);
 
-    return text
+    const formatted = text
       .split(/\s+/)
       .map((part) => {
         if (/^sci$/i.test(part)) return "Sci";
@@ -309,6 +320,11 @@
       })
       .join(" ")
       .replace(/^Sci Fi$/i, "Sci-fi");
+    if (cache instanceof Map) {
+      if (cache.size >= DISPLAY_VALUE_CACHE_LIMIT) cache.delete(cache.keys().next().value);
+      cache.set(text, formatted);
+    }
+    return formatted;
   }
 
   function round(value, places = 3) {
@@ -356,9 +372,10 @@
     inactive: "Inactive",
   });
 
-  function getReleaseState(show) {
-    const completion = normalizeValue(show?.completionStatus);
-    const release = normalizeValue(show?.releaseStatus);
+  function getReleaseState(show, context = null) {
+    const normalizationCache = context?.normalizedStringCache;
+    const completion = normalizeValue(show?.completionStatus, normalizationCache);
+    const release = normalizeValue(show?.releaseStatus, normalizationCache);
 
     if (completion === "finished" || release === "completed") return "finished";
     if (completion === "ongoing" || release === "active") return "ongoing";
@@ -368,12 +385,12 @@
     return "";
   }
 
-  function getExplicitFictionProfile(show) {
+  function getExplicitFictionProfile(show, context = null) {
     const sourceMaterial = normalizeText(show?.content?.sourceMaterial);
     const classificationLabels = [
       ...asArray(show?.genres),
       ...asArray(show?.formats),
-    ].map((value) => normalizeValue(value));
+    ].map((value) => normalizeValue(value, context?.normalizedStringCache));
     const nonFiction = /\bnon[\s-]?fiction\b/i.test(sourceMaterial)
       || classificationLabels.some((value) => /^(?:non-?fiction|documentary)$/.test(value));
     const fiction = /\bfiction\b/i.test(sourceMaterial) && !/\bnon[\s-]?fiction\b/i.test(sourceMaterial)
@@ -385,20 +402,20 @@
     return "";
   }
 
-  function getRecommendationPerformanceMode(show) {
-    const voiceStyle = normalizeValue(show?.discovery?.voiceStyle);
+  function getRecommendationPerformanceMode(show, context = null) {
+    const voiceStyle = normalizeValue(show?.discovery?.voiceStyle, context?.normalizedStringCache);
     if (voiceStyle === "primarily-acted") return "acted";
     if (voiceStyle === "primarily-narrated") return "narrated";
     if (voiceStyle === "mixed") return "";
 
-    const formats = normalizeSetValues(show?.formats);
+    const formats = normalizeSetValues(show?.formats, context);
     if (formats.has("full-cast") && !formats.has("narrated")) return "acted";
     if (formats.has("narrated") && !formats.has("full-cast")) return "narrated";
     return "";
   }
 
-  function getRecommendationNarrativeStructure(show) {
-    const formats = normalizeSetValues(show?.formats);
+  function getRecommendationNarrativeStructure(show, context = null) {
+    const formats = normalizeSetValues(show?.formats, context);
     const episodic = formats.has("episodic");
     const serialized = formats.has("serialized");
     if (episodic !== serialized) return episodic ? "episodic" : "serialized";
@@ -406,13 +423,13 @@
     return formats.has("anthology") ? "anthology" : "";
   }
 
-  function getRecommendationLevel(show, field, levels) {
-    let value = normalizeValue(show?.discovery?.[field]);
-    if (!value && field === "intensity") value = normalizeValue(show?.content?.intensity);
+  function getRecommendationLevel(show, field, levels, context = null) {
+    let value = normalizeValue(show?.discovery?.[field], context?.normalizedStringCache);
+    if (!value && field === "intensity") value = normalizeValue(show?.content?.intensity, context?.normalizedStringCache);
     return Object.prototype.hasOwnProperty.call(levels, value) ? levels[value] : null;
   }
 
-  function createRecommendationFit(source, target) {
+  function createRecommendationFit(source, target, context = null) {
     const conflicts = [];
     const blockers = [];
     let penalty = 0;
@@ -421,8 +438,8 @@
       conflicts.push({ dimension, label, penalty: round(weight, 2) });
     };
 
-    const sourceFictionProfile = getExplicitFictionProfile(source);
-    const targetFictionProfile = getExplicitFictionProfile(target);
+    const sourceFictionProfile = getExplicitFictionProfile(source, context);
+    const targetFictionProfile = getExplicitFictionProfile(target, context);
     if (
       sourceFictionProfile
       && targetFictionProfile
@@ -433,35 +450,35 @@
       blockers.push("fiction-profile-mismatch");
     }
 
-    const sourceTones = normalizeSetValues(source?.tones);
-    const targetTones = normalizeSetValues(target?.tones);
+    const sourceTones = normalizeSetValues(source?.tones, context);
+    const targetTones = normalizeSetValues(target?.tones, context);
     const sharesTone = [...sourceTones.keys()].some((value) => targetTones.has(value));
     if (sourceTones.size > 0 && targetTones.size > 0 && !sharesTone) {
       addConflict("tone", "Different stated tone", EXPERIENCE_CONFLICT_PENALTIES.tone);
     }
 
-    const sourcePerformance = getRecommendationPerformanceMode(source);
-    const targetPerformance = getRecommendationPerformanceMode(target);
+    const sourcePerformance = getRecommendationPerformanceMode(source, context);
+    const targetPerformance = getRecommendationPerformanceMode(target, context);
     if (sourcePerformance && targetPerformance && sourcePerformance !== targetPerformance) {
       addConflict("performance", "Different primary performance style", EXPERIENCE_CONFLICT_PENALTIES.performance);
     }
 
-    const sourceStructure = getRecommendationNarrativeStructure(source);
-    const targetStructure = getRecommendationNarrativeStructure(target);
+    const sourceStructure = getRecommendationNarrativeStructure(source, context);
+    const targetStructure = getRecommendationNarrativeStructure(target, context);
     if (sourceStructure && targetStructure && sourceStructure !== targetStructure) {
       addConflict("narrativeStructure", "Different narrative structure", EXPERIENCE_CONFLICT_PENALTIES.narrativeStructure);
     }
 
     const intensityLevels = { low: 0, medium: 1, high: 2 };
-    const sourceIntensity = getRecommendationLevel(source, "intensity", intensityLevels);
-    const targetIntensity = getRecommendationLevel(target, "intensity", intensityLevels);
+    const sourceIntensity = getRecommendationLevel(source, "intensity", intensityLevels, context);
+    const targetIntensity = getRecommendationLevel(target, "intensity", intensityLevels, context);
     if (sourceIntensity !== null && targetIntensity !== null && Math.abs(sourceIntensity - targetIntensity) === 2) {
       addConflict("intensity", "Different stated intensity", EXPERIENCE_CONFLICT_PENALTIES.intensityPerStep * 2);
     }
 
     const commitmentLevels = { short: 0, medium: 1, long: 2, "deep-dive": 3 };
-    const sourceCommitment = getRecommendationLevel(source, "commitment", commitmentLevels);
-    const targetCommitment = getRecommendationLevel(target, "commitment", commitmentLevels);
+    const sourceCommitment = getRecommendationLevel(source, "commitment", commitmentLevels, context);
+    const targetCommitment = getRecommendationLevel(target, "commitment", commitmentLevels, context);
     if (sourceCommitment !== null && targetCommitment !== null) {
       const gap = Math.abs(sourceCommitment - targetCommitment);
       if (gap >= 2) {
@@ -508,7 +525,7 @@
     return null;
   }
 
-  function normalizeExperienceTokens(value) {
+  function normalizeExperienceTokens(value, displayCache = null) {
     return new Map(
       normalizeText(value)
         .normalize("NFKD")
@@ -517,19 +534,19 @@
         .split(/[^a-z0-9]+/)
         .map((token) => token.trim())
         .filter((token) => token.length >= 4 && !SHOWS_LIKE_GENERIC_TEXT_TOKENS.has(token))
-        .map((token) => [token, displayValue(token)]),
+        .map((token) => [token, displayValue(token, displayCache)]),
     );
   }
 
-  function createSupplementalTextSignal(id, label, sourceValue, targetValue, sourceName) {
+  function createSupplementalTextSignal(id, label, sourceValue, targetValue, sourceName, displayCache = null, normalizationCache = null) {
     const sourceText = normalizeText(sourceValue);
     const targetText = normalizeText(targetValue);
     if (!sourceText || !targetText) return null;
 
-    const sourceTokens = normalizeExperienceTokens(sourceText);
-    const targetTokens = normalizeExperienceTokens(targetText);
+    const sourceTokens = normalizeExperienceTokens(sourceText, displayCache);
+    const targetTokens = normalizeExperienceTokens(targetText, displayCache);
     const sharedTokens = [...sourceTokens.keys()].filter((token) => targetTokens.has(token));
-    const exact = normalizeValue(sourceText) === normalizeValue(targetText);
+    const exact = normalizeValue(sourceText, normalizationCache) === normalizeValue(targetText, normalizationCache);
     const overlap = sharedTokens.length / Math.max(sourceTokens.size, targetTokens.size, 1);
     if (!exact && (sharedTokens.length === 0 || overlap < 0.34)) return null;
 
@@ -544,11 +561,11 @@
       source: sourceName,
       values,
       strength: round(exact ? 1 : clamp(0.45 + (overlap * 0.55)), 3),
-      text: `${label}: ${joinHumanValues(values)}`,
+      text: `${label}: ${joinHumanValues(values, normalizationCache)}`,
     };
   }
 
-  function createSupplementalExperienceSignals(source, target) {
+  function createSupplementalExperienceSignals(source, target, displayCache = null, normalizationCache = null) {
     return [
       createSupplementalTextSignal(
         "setting",
@@ -556,6 +573,8 @@
         source?.content?.setting,
         target?.content?.setting,
         "content.setting",
+        displayCache,
+        normalizationCache,
       ),
       createSupplementalTextSignal(
         "storyStructure",
@@ -563,6 +582,8 @@
         source?.content?.pov,
         target?.content?.pov,
         "content.pov",
+        displayCache,
+        normalizationCache,
       ),
     ].filter(Boolean);
   }
@@ -647,13 +668,13 @@
   }
 
   function getNormalizedDimensionValues(record, definition, context) {
-    if (!context.normalizedValuesByRecord) return normalizeSetValues(getDefinitionValues(record, definition));
+    if (!context.normalizedValuesByRecord) return normalizeSetValues(getDefinitionValues(record, definition), context);
     let values = context.normalizedValuesByRecord.get(record);
     if (!values) {
       values = new Map();
       context.normalizedValuesByRecord.set(record, values);
     }
-    if (!values.has(definition.id)) values.set(definition.id, normalizeSetValues(getDefinitionValues(record, definition)));
+    if (!values.has(definition.id)) values.set(definition.id, normalizeSetValues(getDefinitionValues(record, definition), context));
     return values.get(definition.id);
   }
 
@@ -696,7 +717,7 @@
     };
   }
 
-  function createSetDimension(definition, source, target, context) {
+  function createSetDimension(definition, source, target, context, discoveryCohesion) {
     const leftValues = getNormalizedDimensionValues(source, definition, context);
     const rightValues = getNormalizedDimensionValues(target, definition, context);
     const available = leftValues.size > 0 && rightValues.size > 0;
@@ -716,13 +737,13 @@
     // than a rarer catalog value. The reason remains the actual shared value.
     const distinctivenessFactor = 0.3 + (0.7 * distinctiveness);
     const cohesionBoost = definition.coverageGroup === "discovery"
-      ? 1 + (0.16 * Number(context.discoveryCohesion || 0))
+      ? 1 + (0.16 * Number(discoveryCohesion || 0))
       : 1;
     const contribution = Math.min(
       definition.weight,
       definition.weight * overlapRatio * distinctivenessFactor * cohesionBoost,
     );
-    const values = sharedKeys.map((key) => displayValue(leftValues.get(key) || rightValues.get(key))).filter(Boolean);
+    const values = sharedKeys.map((key) => displayValue(leftValues.get(key) || rightValues.get(key), context.displayValueCache)).filter(Boolean);
 
     return createDimensionBase(definition, {
       available: true,
@@ -889,8 +910,8 @@
 
   function createReleaseProfileDimension(source, target, context) {
     const definition = DIMENSION_BY_ID.get("releaseProfile");
-    const left = getReleaseState(source);
-    const right = getReleaseState(target);
+    const left = getReleaseState(source, context);
+    const right = getReleaseState(target, context);
     const available = Boolean(left && right);
 
     if (!available || left !== right) {
@@ -901,7 +922,7 @@
     const distinctiveness = signalDistinctiveness(frequency, context.showCount);
     const distinctivenessFactor = 0.3 + (0.7 * distinctiveness);
     const contribution = definition.weight * distinctivenessFactor;
-    const label = RELEASE_STATE_LABELS[left] || displayValue(left);
+    const label = RELEASE_STATE_LABELS[left] || displayValue(left, context.displayValueCache);
 
     return createDimensionBase(definition, {
       available: true,
@@ -966,7 +987,7 @@
     });
   }
 
-  function createRatingDimension(source, target) {
+  function createRatingDimension(source, target, context = {}) {
     const definition = DIMENSION_BY_ID.get("ratingProfile");
     const comparable = RATING_FIELDS
       .filter((field) => getRatingNumber(source?.ratings?.[field]) !== null && getRatingNumber(target?.ratings?.[field]) !== null)
@@ -990,15 +1011,15 @@
         source: "ratings",
         includedInScore: false,
         fields: comparable.map((entry) => entry.field),
-        values: comparable.map((entry) => `${displayValue(entry.field)} ${entry.left}/${entry.right}`),
-        text: `Comparable archive rating profile across ${comparable.map((entry) => displayValue(entry.field)).join(", ")}.`,
+        values: comparable.map((entry) => `${displayValue(entry.field, context.displayValueCache)} ${entry.left}/${entry.right}`),
+        text: `Comparable archive rating profile across ${comparable.map((entry) => displayValue(entry.field, context.displayValueCache)).join(", ")}.`,
       }] : [],
     });
   }
 
   function hasRecordDimensionValue(record, definition, context) {
     if (definition.id === "entity") return getEntityEntries(record).length > 0;
-    if (definition.id === "releaseProfile") return Boolean(getReleaseState(record));
+    if (definition.id === "releaseProfile") return Boolean(getReleaseState(record, context));
     if (definition.id === "episodeLength") return getEpisodeLength(record) !== null;
     if (definition.id === "catalogLength") return getCatalogLength(record) !== null;
     if (definition.id === "sharedCollection") return (context.collectionsByShow.get(record?.id) || []).length > 0;
@@ -1083,8 +1104,9 @@
   function compareShows(source, target, context = {}) {
     if (!source || !target || source.id === target.id) return null;
 
+    const isIndexedComparisonContext = indexedComparisonContexts.has(context);
     const comparisonContext = context && context.frequencies
-      ? { ...context }
+      ? (isIndexedComparisonContext ? context : { ...context })
       : {
         showCount: 2,
         frequencies: createFrequencyIndex([source, target]),
@@ -1093,7 +1115,8 @@
         identityKeysByShow: new Map(),
       };
 
-    comparisonContext.discoveryCohesion = getDiscoveryCohesion(source, target, comparisonContext);
+    const discoveryCohesion = getDiscoveryCohesion(source, target, comparisonContext);
+    if (!isIndexedComparisonContext) comparisonContext.discoveryCohesion = discoveryCohesion;
 
     if (!comparisonContext.coverageDefinitions) {
       comparisonContext.coverageDefinitions = DIMENSION_DEFINITIONS.filter((definition) => definition.coverageEligible);
@@ -1107,16 +1130,21 @@
       createEntityDimension(source, target, comparisonContext),
       ...DIMENSION_DEFINITIONS
         .filter((definition) => definition.field || definition.path)
-        .map((definition) => createSetDimension(definition, source, target, comparisonContext)),
+        .map((definition) => createSetDimension(definition, source, target, comparisonContext, discoveryCohesion)),
       createReleaseProfileDimension(source, target, comparisonContext),
       createEpisodeLengthDimension(source, target),
       createCatalogLengthDimension(source, target),
       createSharedCollectionDimension(source, target, comparisonContext),
-      createRatingDimension(source, target),
+      createRatingDimension(source, target, comparisonContext),
     ];
-    const collectionSignals = createSupplementalExperienceSignals(source, target);
+    const collectionSignals = createSupplementalExperienceSignals(
+      source,
+      target,
+      comparisonContext.displayValueCache,
+      comparisonContext.normalizedStringCache,
+    );
     const score = round(dimensions.reduce((total, dimension) => total + dimension.contribution, 0), 1);
-    const recommendationFit = createRecommendationFit(source, target);
+    const recommendationFit = createRecommendationFit(source, target, comparisonContext);
     const metadataDimensions = dimensions.filter((dimension) => dimension.coverageEligible);
     const metadataMatches = metadataDimensions.filter((dimension) => dimension.matched);
     const metadataCoverage = createComparisonMetadataCoverage(source, target, dimensions, comparisonContext);
@@ -1137,7 +1165,7 @@
       targetMetadataCoverage: metadataCoverage.targetMetadataCoverage,
       sourceMetadataAvailableWeight: metadataCoverage.sourceMetadataAvailableWeight,
       targetMetadataAvailableWeight: metadataCoverage.targetMetadataAvailableWeight,
-      discoveryCohesion: comparisonContext.discoveryCohesion,
+      discoveryCohesion,
       collectionSignals,
       recommendationFit,
       nearDuplicate: areNearDuplicates(source, target, comparisonContext),
@@ -1151,11 +1179,11 @@
     };
   }
 
-  function joinHumanValues(values) {
+  function joinHumanValues(values, normalizationCache = null) {
     const unique = [];
     const seen = new Set();
     asArray(values).map(normalizeText).filter(Boolean).forEach((value) => {
-      const key = normalizeValue(value);
+      const key = normalizeValue(value, normalizationCache);
       if (seen.has(key)) return;
       seen.add(key);
       unique.push(value);
@@ -1166,9 +1194,9 @@
     return `${unique.slice(0, -1).join(", ")}, and ${unique.at(-1)}`;
   }
 
-  function formatPublicReasonGroup(dimension, reasons) {
+  function formatPublicReasonGroup(dimension, reasons, normalizationCache = null) {
     const values = reasons.flatMap((reason) => asArray(reason.values)).filter(Boolean);
-    const joinedValues = joinHumanValues(values);
+    const joinedValues = joinHumanValues(values, normalizationCache);
     if (!joinedValues) return normalizeText(reasons[0]?.text);
 
     if (dimension === "entity") {
@@ -1185,7 +1213,7 @@
           const plural = roleValues.length === 1
             ? roleLabel
             : roleLabel === "production company" ? "production companies" : `${roleLabel}s`;
-          return `Shared ${plural}: ${joinHumanValues(roleValues)}`;
+          return `Shared ${plural}: ${joinHumanValues(roleValues, normalizationCache)}`;
         })
         .join("; ");
     }
@@ -1238,7 +1266,7 @@
         dimension,
         contribution: Math.max(...reasons.map((reason) => Number(reason.contribution) || 0)),
         values: reasons.flatMap((reason) => asArray(reason.values)),
-        text: formatPublicReasonGroup(dimension, reasons),
+        text: formatPublicReasonGroup(dimension, reasons, options.normalizationCache),
       }))
       .filter((reason) => normalizeText(reason.text))
       .sort((left, right) => {
@@ -1255,7 +1283,7 @@
       .join(" · ");
   }
 
-  function getSimilarityFeatureProfile(similarity) {
+  function getSimilarityFeatureProfile(similarity, normalizationCache = null) {
     const profile = new Map();
     asArray(similarity?.dimensions)
       .filter((dimension) => dimension.matched && dimension.id !== "editorial")
@@ -1263,7 +1291,7 @@
         const factor = DIVERSITY_DIMENSION_FACTORS[dimension.id] || 0.5;
         const values = dimension.reasons
           .flatMap((reason) => asArray(reason.values))
-          .map(normalizeValue)
+          .map((value) => normalizeValue(value, normalizationCache))
           .filter(Boolean);
         const keys = values.length > 0 ? values.map((value) => `${dimension.id}:${value}`) : [`${dimension.id}:matched`];
         const tokenWeight = factor / keys.length;
@@ -1331,11 +1359,13 @@
     };
   }
 
-  function getShowsLikeFeatureProfile(similarity) {
-    const profile = getSimilarityFeatureProfile(similarity);
+  function getShowsLikeFeatureProfile(similarity, normalizationCache = null) {
+    const profile = getSimilarityFeatureProfile(similarity, normalizationCache);
     asArray(similarity?.collectionSignals).forEach((signal) => {
       const factor = SHOWS_LIKE_SUPPLEMENTAL_FACTORS[signal?.id] || 0.5;
-      const values = asArray(signal?.values).map(normalizeValue).filter(Boolean);
+      const values = asArray(signal?.values)
+        .map((value) => normalizeValue(value, normalizationCache))
+        .filter(Boolean);
       const keys = values.length > 0 ? values.map((value) => `${signal.id}:${value}`) : [`${signal.id}:matched`];
       const tokenWeight = factor / keys.length;
       keys.forEach((key) => profile.set(key, Math.max(profile.get(key) || 0, tokenWeight)));
@@ -1354,10 +1384,10 @@
       || String(left.show?.id || "").localeCompare(String(right.show?.id || ""), "en");
   }
 
-  function selectDiverseShowsLikeCandidates(candidates, limit) {
+  function selectDiverseShowsLikeCandidates(candidates, limit, normalizationCache = null) {
     const remaining = [...candidates].sort(compareShowsLikeCandidateOrder);
     const selected = [];
-    const profiles = new Map(remaining.map((candidate) => [candidate.show.id, getShowsLikeFeatureProfile(candidate.similarity)]));
+    const profiles = new Map(remaining.map((candidate) => [candidate.show.id, getShowsLikeFeatureProfile(candidate.similarity, normalizationCache)]));
     const selectionLimit = Math.max(0, Number.isFinite(Number(limit)) ? Number(limit) : remaining.length);
 
     while (remaining.length > 0 && selected.length < selectionLimit) {
@@ -1411,10 +1441,10 @@
       || String(left.show?.id || "").localeCompare(String(right.show?.id || ""), "en");
   }
 
-  function selectDiverseCandidates(candidates, limit) {
+  function selectDiverseCandidates(candidates, limit, normalizationCache = null) {
     const remaining = [...candidates].sort(compareCandidateOrder);
     const selected = [];
-    const profiles = new Map(remaining.map((candidate) => [candidate.show.id, getSimilarityFeatureProfile(candidate.similarity)]));
+    const profiles = new Map(remaining.map((candidate) => [candidate.show.id, getSimilarityFeatureProfile(candidate.similarity, normalizationCache)]));
 
     while (remaining.length > 0 && selected.length < limit) {
       let bestIndex = 0;
@@ -1662,6 +1692,7 @@
     const episodeLengthPostings = [];
     const catalogLengthPostings = new Map([["episodes", []], ["seasons", []]]);
     const featuresByShowId = new Map();
+    const normalizedValuesByRecord = new WeakMap();
     const editorialEvidenceByShow = new Map(publicShows.map((show) => [show.id, new Map()]));
     const incomingSimilarByShow = new Map(publicShows.map((show) => [show.id, []]));
     const similarityCollectionsByAnchor = new Map();
@@ -1685,10 +1716,11 @@
     publicShows.forEach((show) => {
       const setValuesByDimension = new Map();
       setDefinitions.forEach((definition) => {
-        const keys = [...normalizeSetValues(getDefinitionValues(show, definition)).keys()];
-        setValuesByDimension.set(definition.id, keys);
-        keys.forEach((key) => addPosting(valuePostings.get(definition.id), key, show.id));
+        const values = normalizeSetValues(getDefinitionValues(show, definition));
+        setValuesByDimension.set(definition.id, values);
+        values.forEach((_displayValue, key) => addPosting(valuePostings.get(definition.id), key, show.id));
       });
+      normalizedValuesByRecord.set(show, setValuesByDimension);
 
       const entityKeys = [...new Set(getEntityEntries(show).map((entity) => entity.role + ":" + entity.id))];
       entityKeys.forEach((key) => addPosting(entityPostings, key, show.id));
@@ -1800,7 +1832,7 @@
       const sourceFeatures = featuresByShowId.get(source.id);
       sourceFeatures.setValuesByDimension.forEach((values, dimensionId) => {
         const postings = valuePostings.get(dimensionId);
-        values.forEach((value) => markMatches(postings.get(value), dimensionId));
+        for (const value of values.keys()) markMatches(postings.get(value), dimensionId);
       });
       sourceFeatures.entityKeys.forEach((key) => markMatches(entityPostings.get(key), "entity"));
       if (sourceFeatures.releaseState) markMatches(releasePostings.get(sourceFeatures.releaseState), "releaseProfile");
@@ -1822,20 +1854,41 @@
         matchesByShowId.set(targetId, dimensions);
       });
 
-      return [...matchesByShowId].filter(([showId, dimensionIds]) => {
-        if (!includePartial && dimensionIds.has("editorial")) return true;
-        const metadataDimensions = [...dimensionIds].filter((id) => id !== "editorial");
-        if (includePartial) return metadataDimensions.length > 0 || dimensionIds.has("editorial");
-        const anchorCount = [...dimensionIds].filter((id) => DIMENSION_BY_ID.get(id)?.anchor).length;
-        return metadataDimensions.length >= minimumMetadataDimensions && anchorCount >= minimumAnchorDimensions;
-      }).map(([showId]) => showById.get(showId)).filter(Boolean);
+      // Preserve Map insertion order without per-candidate filter arrays.
+      const candidates = [];
+      for (const [showId, dimensionIds] of matchesByShowId) {
+        const editorialMatch = dimensionIds.has("editorial");
+        if (!includePartial && editorialMatch) {
+          const show = showById.get(showId);
+          if (show) candidates.push(show);
+          continue;
+        }
+
+        let metadataDimensionCount = 0;
+        let anchorCount = 0;
+        for (const dimensionId of dimensionIds) {
+          if (dimensionId === "editorial") continue;
+          metadataDimensionCount += 1;
+          if (DIMENSION_BY_ID.get(dimensionId)?.anchor) anchorCount += 1;
+        }
+
+        const eligible = includePartial
+          ? metadataDimensionCount > 0 || editorialMatch
+          : metadataDimensionCount >= minimumMetadataDimensions && anchorCount >= minimumAnchorDimensions;
+        if (!eligible) continue;
+        const show = showById.get(showId);
+        if (show) candidates.push(show);
+      }
+      return candidates;
     }
 
     const context = {
       // One index owns one immutable catalogue snapshot. Rebuild the index
       // when records change; weak keys bound derived data to that snapshot.
-      normalizedValuesByRecord: new WeakMap(),
+      normalizedValuesByRecord,
       recordCoverageCache: new WeakMap(),
+      displayValueCache: new Map(),
+      normalizedStringCache: new Map(),
       showCount: publicShows.length,
       catalogShowById: showById,
       editorialEvidenceByShow,
@@ -1855,6 +1908,7 @@
     context.metadataCoverageDenominatorWeight = context.coverageDefinitions
       .filter((definition) => context.coverageDefinitionIds.has(definition.id))
       .reduce((total, definition) => total + definition.weight, 0);
+    indexedComparisonContexts.add(context);
     const publicMatchCache = new Map();
 
     function compare(sourceOrId, targetOrId) {
@@ -1914,15 +1968,18 @@
     function passesSimilarityThreshold(similarity, { minimumScore, minimumMetadataDimensions, minimumAnchorDimensions, includePartial = false } = {}) {
       if (!similarity) return false;
       if (includePartial) return similarity.score > 0;
-      const anchorMatches = similarity.dimensions.filter((dimension) => dimension.anchor && dimension.matched);
+      let anchorMatchCount = 0;
+      for (const dimension of similarity.dimensions) {
+        if (dimension.anchor && dimension.matched) anchorMatchCount += 1;
+      }
       return similarity.curatedEvidence || (
         similarity.score >= minimumScore
         && similarity.metadataMatches.length >= minimumMetadataDimensions
-        && anchorMatches.length >= minimumAnchorDimensions
+        && anchorMatchCount >= minimumAnchorDimensions
       );
     }
 
-    function getSimilarShows(sourceOrId, options = {}) {
+    function getSimilarShowCandidates(sourceOrId, options = {}, sortResults = true) {
       const source = typeof sourceOrId === "string" ? showById.get(sourceOrId) : sourceOrId;
       if (!source || !normalizeText(source.id)) return [];
 
@@ -1950,28 +2007,40 @@
       );
       const includePartial = options.includePartial === true;
 
-      return getIndexedCandidates(source, {
+      const candidates = getIndexedCandidates(source, {
         minimumScore,
         minimumMetadataDimensions,
         minimumAnchorDimensions,
         includePartial,
-      })
-        .filter((candidate) => candidate.id !== source.id)
-        .map((candidate) => ({ show: candidate, similarity: compareShows(source, candidate, context) }))
-        .filter(({ similarity }) => passesSimilarityThreshold(similarity, {
+      });
+      const matches = [];
+      for (const candidate of candidates) {
+        if (candidate.id === source.id) continue;
+        const similarity = compareShows(source, candidate, context);
+        if (!passesSimilarityThreshold(similarity, {
           minimumScore,
           minimumMetadataDimensions,
           minimumAnchorDimensions,
           includePartial,
-        }))
-        .sort((left, right) => {
-          const scoreDifference = right.similarity.score - left.similarity.score;
-          if (scoreDifference !== 0) return scoreDifference;
-          const coverageDifference = right.similarity.metadataCoverage - left.similarity.metadataCoverage;
-          if (coverageDifference !== 0) return coverageDifference;
-          return String(left.show.title || left.show.id).localeCompare(String(right.show.title || right.show.id), "en") || left.show.id.localeCompare(right.show.id, "en");
-        })
-        .slice(0, limit);
+        })) continue;
+        matches.push({ show: candidate, similarity });
+      }
+
+      // Public matches apply their own rank and diversity ordering after their
+      // additional gates, so that path can skip this generic similarity sort.
+      if (sortResults) matches.sort((left, right) => {
+        const scoreDifference = right.similarity.score - left.similarity.score;
+        if (scoreDifference !== 0) return scoreDifference;
+        const coverageDifference = right.similarity.metadataCoverage - left.similarity.metadataCoverage;
+        if (coverageDifference !== 0) return coverageDifference;
+        return String(left.show.title || left.show.id).localeCompare(String(right.show.title || right.show.id), "en") || left.show.id.localeCompare(right.show.id, "en");
+      });
+
+      return matches.length <= limit ? matches : matches.slice(0, limit);
+    }
+
+    function getSimilarShows(sourceOrId, options = {}) {
+      return getSimilarShowCandidates(sourceOrId, options);
     }
 
     function getPublicSimilarityMatches(sourceOrId, options = {}) {
@@ -2001,48 +2070,68 @@
       const minimumRecordMetadataCoverage = sparseSource
         ? PUBLIC_MATCH_POLICY.sparseMinimumRecordMetadataCoverage
         : PUBLIC_MATCH_POLICY.minimumRecordMetadataCoverage;
-      const candidates = Array.isArray(options.precomputedCandidates)
+      const candidates = hasPrecomputedCandidates
         ? options.precomputedCandidates
-        : getSimilarShows(source.id, {
+        : getSimilarShowCandidates(source.id, {
           limit: publicShows.length,
           minimumScore,
           minimumMetadataDimensions: PUBLIC_MATCH_POLICY.minimumMetadataDimensions,
           minimumAnchorDimensions: PUBLIC_MATCH_POLICY.minimumAnchorDimensions,
-        });
+        }, false);
 
-      const matches = candidates
-        .filter(({ similarity }) => passesSimilarityThreshold(similarity, {
+      // Keep public-facing precomputed input read-only; generated candidates
+      // are private to this call and can be compacted in place.
+      const matches = hasPrecomputedCandidates ? [] : candidates;
+      let matchCount = 0;
+      for (let index = 0; index < candidates.length; index += 1) {
+        if (!(index in candidates)) continue;
+        const candidate = candidates[index];
+        const { similarity } = candidate;
+        if (hasPrecomputedCandidates && !passesSimilarityThreshold(similarity, {
           minimumScore,
           minimumMetadataDimensions: PUBLIC_MATCH_POLICY.minimumMetadataDimensions,
           minimumAnchorDimensions: PUBLIC_MATCH_POLICY.minimumAnchorDimensions,
-        }))
-        .filter(({ show, similarity }) => {
+        })) continue;
+        if (
+          similarity.curatedEvidence
+          || similarity.nearDuplicate
+          || similarity.recommendationFit?.blocked
+        ) continue;
+        if (similarity.metadataCoverage < minimumMetadataCoverage) continue;
+        if (similarity.sourceMetadataCoverage < minimumRecordMetadataCoverage) continue;
+        if (similarity.targetMetadataCoverage < minimumRecordMetadataCoverage) continue;
+
+        let discoveryMatchCount = 0;
+        let specificMatchCount = 0;
+        for (const id of similarity.metadataMatches) {
+          if (DISCOVERY_DIMENSION_SET.has(id)) discoveryMatchCount += 1;
+          if (PUBLIC_SPECIFIC_DIMENSION_SET.has(id)) specificMatchCount += 1;
+        }
+        if (discoveryMatchCount < PUBLIC_MATCH_POLICY.minimumDiscoveryDimensions) continue;
+        if (specificMatchCount < PUBLIC_MATCH_POLICY.minimumSpecificDimensions) continue;
+
+        if (Number(similarity.catalogShowCount || 0) < 10) {
+          matches[matchCount] = candidate;
+          matchCount += 1;
+          continue;
+        }
+
+        let distinctiveSpecificMatchCount = 0;
+        for (const dimension of similarity.dimensions) {
           if (
-            similarity.curatedEvidence
-            || similarity.nearDuplicate
-            || similarity.recommendationFit?.blocked
-          ) return false;
-          if (similarity.metadataCoverage < minimumMetadataCoverage) return false;
-          if (similarity.sourceMetadataCoverage < minimumRecordMetadataCoverage) return false;
-          if (similarity.targetMetadataCoverage < minimumRecordMetadataCoverage) return false;
-
-          const discoveryMatches = similarity.metadataMatches.filter((id) => DISCOVERY_DIMENSION_SET.has(id));
-          if (discoveryMatches.length < PUBLIC_MATCH_POLICY.minimumDiscoveryDimensions) return false;
-
-          const specificMatches = similarity.metadataMatches.filter((id) => PUBLIC_SPECIFIC_DIMENSION_SET.has(id));
-          if (specificMatches.length < PUBLIC_MATCH_POLICY.minimumSpecificDimensions) return false;
-
-          if (Number(similarity.catalogShowCount || 0) < 10) return true;
-
-          const distinctiveSpecificMatches = similarity.dimensions.filter((dimension) => (
             DISCOVERY_DIMENSION_SET.has(dimension.id)
             && dimension.matched
             && Number(dimension.distinctiveness || 0) >= PUBLIC_MATCH_POLICY.minimumSpecificDistinctiveness
-          ));
-          return distinctiveSpecificMatches.length >= PUBLIC_MATCH_POLICY.minimumDistinctiveSpecificDimensions;
-        });
+          ) distinctiveSpecificMatchCount += 1;
+        }
+        if (distinctiveSpecificMatchCount >= PUBLIC_MATCH_POLICY.minimumDistinctiveSpecificDimensions) {
+          matches[matchCount] = candidate;
+          matchCount += 1;
+        }
+      }
+      if (!hasPrecomputedCandidates) matches.length = matchCount;
       const diverseMatches = diversify
-        ? selectDiverseCandidates(matches, limit)
+        ? selectDiverseCandidates(matches, limit, context.normalizedStringCache)
         : matches.sort(compareCandidateOrder).slice(0, limit);
 
       const publicMatches = diverseMatches
@@ -2050,8 +2139,8 @@
           show,
           similarity,
           rankingScore: getPublicSimilarityRankingScore(similarity),
-          reasons: getPublicSimilarityReasons(similarity),
-          explanation: buildPublicSimilarityExplanation(similarity),
+          reasons: getPublicSimilarityReasons(similarity, { normalizationCache: context.normalizedStringCache }),
+          explanation: buildPublicSimilarityExplanation(similarity, { normalizationCache: context.normalizedStringCache }),
           confidence: similarity.sourceMetadataCoverage < PUBLIC_MATCH_POLICY.sparseCoverageThreshold
             || similarity.targetMetadataCoverage < PUBLIC_MATCH_POLICY.sparseCoverageThreshold
             ? "limited-metadata"
@@ -2131,6 +2220,7 @@
       const rankedAuthoredRecommendations = selectDiverseShowsLikeCandidates(
         authoredRecommendations,
         authoredRecommendations.length,
+        context.normalizedStringCache,
       );
       const fallbackSlots = Math.max(0, SHOWS_LIKE_TARGET_COUNT - rankedAuthoredRecommendations.length);
       const computedRecommendations = fallbackSlots > 0
@@ -2159,6 +2249,7 @@
               };
             }),
           fallbackSlots,
+          context.normalizedStringCache,
         ).map((recommendation) => {
           seen.add(recommendation.show.id);
           return recommendation;

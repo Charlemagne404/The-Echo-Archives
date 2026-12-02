@@ -135,6 +135,7 @@ export function renderSearchResultsMarkup(results, selectedShowId, query, highli
       class="submit-search-result ${index === highlightIndex ? "is-highlighted" : ""}"
       data-show-option-id="${escapeAttribute(show.id)}"
       role="option"
+      tabindex="-1"
       aria-selected="${String(index === highlightIndex || selectedShowId === show.id)}"
     >
       <span class="submit-search-result-topline">

@@ -155,6 +155,7 @@ test("prepared Better Stack files contain no credentials and preserve backup ord
   const heartbeatEnv = fs.readFileSync(path.join(ROOT, "deploy/better-stack-heartbeat.env.example"), "utf8");
   const dropIn = fs.readFileSync(path.join(ROOT, "deploy/echo-archives-offsite-backup-heartbeat.conf"), "utf8");
   const backupScript = fs.readFileSync(path.join(ROOT, "deploy/echo-archives-offsite-backup.sh"), "utf8");
+  const backupWorkflow = fs.readFileSync(path.join(ROOT, "deploy/offsite-backup-workflow.js"), "utf8");
   const plan = fs.readFileSync(path.join(ROOT, "deploy/MONITORING_PLAN.md"), "utf8");
 
   assert.match(accountEnv, /^BETTER_STACK_API_TOKEN=(?:$|CHANGE_ME_[A-Z_]+)$/m);
@@ -162,12 +163,14 @@ test("prepared Better Stack files contain no credentials and preserve backup ord
   assert.doesNotMatch(`${accountEnv}\n${heartbeatEnv}`, /api\/v1\/heartbeat\/[A-Za-z0-9_-]{8,}/);
   assert.match(dropIn, /ExecStartPost=.*notify-better-stack-heartbeat\.js success/);
   assert.match(dropIn, /ExecStopPost=.*notify-better-stack-heartbeat\.js systemd-result/);
-  assert.ok(backupScript.indexOf("check-database-backup.js") < backupScript.indexOf("restic check"));
+  const backupImplementation = `${backupScript}\n${backupWorkflow}`;
+  assert.ok(backupImplementation.indexOf("check-database-backup.js") < backupImplementation.indexOf('["check", "--quiet"]'));
   assert.ok(
-    backupScript.indexOf("restic check") <
-      backupScript.indexOf('mv -Tf -- "${MARKER_TEMP}" "${SUCCESS_MARKER}"'),
+    backupImplementation.indexOf('["check", "--quiet"]') <
+      backupImplementation.indexOf("publishSuccessMarker(successMarker, snapshotId)"),
   );
-  assert.doesNotMatch(backupScript, /install .*MARKER_TEMP.*SUCCESS_MARKER/);
+  assert.match(backupWorkflow, /retentionEnabled = false/);
+  assert.doesNotMatch(backupWorkflow, /RESTIC_PASSWORD[^_A-Z]/);
   assert.match(plan, /alerts@echoarchives\.net/);
   assert.match(plan, /normal multi-location/i);
 });

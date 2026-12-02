@@ -2561,7 +2561,7 @@
     "popularity": {},
     "featured": false,
     "createdAt": "2026-06-01",
-    "updatedAt": "2026-09-14"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "wolf-359",
@@ -4928,7 +4928,8 @@
     "genres": [
       "horror",
       "mystery",
-      "thriller"
+      "thriller",
+      "drama"
     ],
     "tones": [
       "dark",
@@ -5021,7 +5022,7 @@
     "ratings": {},
     "popularity": {},
     "createdAt": "2026-06-30",
-    "updatedAt": "2026-09-14"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "case-63",
@@ -9886,7 +9887,9 @@
     "completionStatus": "unclear",
     "genres": [
       "drama",
-      "sci-fi"
+      "sci-fi",
+      "horror",
+      "supernatural"
     ],
     "tones": [
       "dark",
@@ -9952,7 +9955,7 @@
     "popularity": {},
     "featured": false,
     "createdAt": "2026-07-21",
-    "updatedAt": "2026-09-17"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "the-sheridan-tapes",
@@ -11541,7 +11544,9 @@
     "releaseStatus": "active",
     "completionStatus": "ongoing",
     "genres": [
-      "drama"
+      "drama",
+      "supernatural",
+      "horror"
     ],
     "tones": [
       "dark",
@@ -11611,7 +11616,7 @@
     "popularity": {},
     "featured": false,
     "createdAt": "2026-07-21",
-    "updatedAt": "2026-07-21"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "super-suits",
@@ -19754,8 +19759,8 @@
     ],
     "status": "published",
     "reviewStatus": "indexed-only",
-    "releaseStatus": "active",
-    "completionStatus": "ongoing",
+    "releaseStatus": "completed",
+    "completionStatus": "finished",
     "genres": [
       "drama",
       "sci-fi"
@@ -19765,7 +19770,10 @@
       "cinematic",
       "weird"
     ],
-    "formats": [],
+    "formats": [
+      "full-cast",
+      "serialized"
+    ],
     "discovery": {
       "voiceStyle": "primarily-acted",
       "narrativeFocus": "plot-driven",
@@ -19823,7 +19831,7 @@
     "popularity": {},
     "featured": false,
     "createdAt": "2026-08-14",
-    "updatedAt": "2026-09-17"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "attention-hellmart-shoppers",
@@ -20870,7 +20878,8 @@
     "completionStatus": "unclear",
     "genres": [
       "drama",
-      "comedy"
+      "comedy",
+      "horror"
     ],
     "tones": [
       "funny",
@@ -20942,7 +20951,7 @@
     "popularity": {},
     "featured": false,
     "createdAt": "2026-08-14",
-    "updatedAt": "2026-09-17"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "tales-from-wolf-mountain",
@@ -22225,7 +22234,9 @@
     "releaseStatus": "unknown",
     "completionStatus": "unclear",
     "genres": [
-      "drama"
+      "drama",
+      "mystery",
+      "horror"
     ],
     "tones": [
       "dark",
@@ -22302,7 +22313,7 @@
     "popularity": {},
     "featured": false,
     "createdAt": "2026-08-14",
-    "updatedAt": "2026-09-17"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "dust",
@@ -34135,7 +34146,9 @@
     "releaseStatus": "unknown",
     "completionStatus": "unclear",
     "genres": [
-      "drama"
+      "drama",
+      "sci-fi",
+      "horror"
     ],
     "tones": [],
     "formats": [
@@ -34170,7 +34183,7 @@
     "popularity": {},
     "featured": false,
     "createdAt": "2026-08-15",
-    "updatedAt": "2026-08-15"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "the-midnight-hour",
@@ -50256,7 +50269,9 @@
       "sci-fi"
     ],
     "tones": [],
-    "formats": [],
+    "formats": [
+      "full-cast"
+    ],
     "tags": [],
     "aliases": [
       "The Sherwood Society"
@@ -50286,7 +50301,7 @@
     "popularity": {},
     "featured": false,
     "createdAt": "2026-08-15",
-    "updatedAt": "2026-08-15"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "world-devotion-project",
@@ -55418,7 +55433,10 @@
       "sci-fi"
     ],
     "tones": [],
-    "formats": [],
+    "formats": [
+      "full-cast",
+      "serialized"
+    ],
     "tags": [],
     "aliases": [
       "Captain Kayato and the Catsairs"
@@ -55448,7 +55466,7 @@
     "popularity": {},
     "featured": false,
     "createdAt": "2026-08-15",
-    "updatedAt": "2026-08-15"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "the-heron",
@@ -61626,7 +61644,8 @@
     "genres": [
       "horror",
       "thriller",
-      "drama"
+      "drama",
+      "supernatural"
     ],
     "tones": [
       "dark",
@@ -61697,7 +61716,7 @@
     "popularity": {},
     "featured": false,
     "createdAt": "2026-09-06",
-    "updatedAt": "2026-09-14"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "alba-salix-royal-physician",

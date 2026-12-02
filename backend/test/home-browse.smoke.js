@@ -1374,3 +1374,202 @@ test("homepage most popular band uses 4-up on desktop and 2-up at narrower width
     await mobilePage.close();
   }
 });
+
+test("back-to-top stays out of browse and show reading paths across desktop and narrow widths", async () => {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    hasTouch: true,
+    reducedMotion: "reduce",
+  });
+  const widths = [1440, 1024, 600, 390, 375, 360];
+  const routes = ["/", `/shows/${encodeURIComponent(firstShowId)}`];
+
+  try {
+    for (const route of routes) {
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: width <= 600 ? 844 : 900 });
+        await gotoSmokePage(page, `${baseUrl}${route}`, { waitUntil: "networkidle" });
+        await page.evaluate(() => window.scrollTo({ top: 900, behavior: "instant" }));
+        await page.waitForFunction(() => window.scrollY > 420);
+        if (width <= 959) {
+          await page.waitForFunction(
+            () => document.getElementById("backToTop")?.classList.contains("is-mobile-reading-hidden"),
+            undefined,
+            { timeout: 3_000 },
+          );
+          await page.waitForFunction(
+            () => {
+              const button = document.getElementById("backToTop");
+              return button && Number.parseFloat(getComputedStyle(button).opacity) === 0;
+            },
+            undefined,
+            { timeout: 3_000 },
+          );
+        }
+
+        const state = await page.locator("#backToTop").evaluate((button) => ({
+          hiddenForReading: button.classList.contains("is-mobile-reading-hidden"),
+          opacity: Number.parseFloat(getComputedStyle(button).opacity) || 0,
+          visibility: getComputedStyle(button).visibility,
+          pointerEvents: getComputedStyle(button).pointerEvents,
+        }));
+
+        if (width <= 959) {
+          assert.equal(state.hiddenForReading, true, `${route} at ${width}px should hide the floating control while scrolling down`);
+          assert.equal(state.opacity, 0, `${route} at ${width}px should not cover browse content`);
+          assert.equal(state.pointerEvents, "none", `${route} at ${width}px should not intercept card controls`);
+          assert.notEqual(state.visibility, "hidden", `${route} at ${width}px keeps the control available to keyboard focus`);
+        } else {
+          assert.equal(state.hiddenForReading, false, `${route} at ${width}px keeps desktop back-to-top behavior`);
+          assert.ok(state.opacity > 0);
+        }
+
+        if (route === "/" && width === 390) {
+          const button = page.locator("#backToTop");
+          await button.focus();
+          assert.equal(await button.evaluate((node) => document.activeElement === node), true);
+          await page.waitForFunction(
+            () => Number.parseFloat(getComputedStyle(document.querySelector("#backToTop")).opacity) > 0,
+            undefined,
+            { timeout: 3_000 },
+          );
+          await button.press("Enter");
+          await page.waitForFunction(() => window.scrollY <= 1);
+        }
+      }
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test("show hero keeps alternate listening services discoverable on desktop and mobile", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+
+  try {
+    await gotoSmokePage(page, `${baseUrl}/shows/derelict`, { waitUntil: "networkidle" });
+    const providerGroup = page.getByRole("group", { name: "More ways to listen" });
+    await providerGroup.waitFor({ state: "visible" });
+    assert.equal(await page.getByRole("link", { name: "Listen on Spotify" }).count(), 1);
+    assert.equal(await page.getByRole("link", { name: "Open the official website" }).count(), 1);
+    assert.equal(await page.getByRole("link", { name: "Open the RSS feed" }).count(), 1);
+    assert.equal(await providerGroup.locator("a").count(), 3, "the primary Apple URL and duplicate provider URLs are omitted");
+
+    const desktop = await page.evaluate(() => {
+      const primary = document.querySelector(".detail-listen-action");
+      const row = document.querySelector(".detail-listen-alternates");
+      const primaryRect = primary?.getBoundingClientRect();
+      const rowRect = row?.getBoundingClientRect();
+      return {
+        primaryBottom: primaryRect?.bottom || 0,
+        primaryHeight: primaryRect?.height || 0,
+        rowTop: rowRect?.top || 0,
+        alternateHeights: Array.from(row?.querySelectorAll("a") || []).map((link) => link.getBoundingClientRect().height),
+        hrefs: Array.from(row?.querySelectorAll("a") || []).map((link) => link.href),
+        primaryHref: primary?.href || "",
+      };
+    });
+    assert.ok(desktop.rowTop >= desktop.primaryBottom, "alternates sit below the dominant primary listening action");
+    assert.ok(desktop.primaryHeight >= Math.max(...desktop.alternateHeights));
+    assert.equal(new Set(desktop.hrefs).size, desktop.hrefs.length);
+    assert.ok(desktop.hrefs.every((href) => href && href !== desktop.primaryHref));
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobile = await providerGroup.evaluate((group) => {
+      const row = group.getBoundingClientRect();
+      return {
+        rowLeft: row.left,
+        rowRight: row.right,
+        alternateBounds: Array.from(group.querySelectorAll("a")).map((link) => {
+          const rect = link.getBoundingClientRect();
+          return { left: rect.left, right: rect.right, height: rect.height };
+        }),
+        scrollWidth: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
+      };
+    });
+    assert.ok(mobile.rowLeft >= 0 && mobile.rowRight <= 390);
+    assert.ok(mobile.alternateBounds.every((bounds) => bounds.height >= 44 && bounds.left >= 0 && bounds.right <= 390));
+    assert.ok(mobile.scrollWidth <= mobile.viewportWidth + 1, "the provider row does not cause horizontal page overflow");
+  } finally {
+    await page.close();
+  }
+});
+
+test("show search stays usable when homepage collection data is unavailable", async () => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    serviceWorkers: "block",
+  });
+  const page = await context.newPage();
+  const targetShow = showFixtures.find((show) => show.title === "Midnight Burger");
+  assert.ok(targetShow, "the fixture includes Midnight Burger for the search regression");
+
+  try {
+    await context.route("**/data/collections.json*", async (route) => {
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "unavailable" }) });
+    });
+    await gotoSmokePage(page, `${baseUrl}/`, { waitUntil: "networkidle" });
+    await waitForHydratedHomeLayout(page);
+
+    assert.equal(await page.locator("#filterToggle").isDisabled(), false);
+    assert.equal(await page.locator("#search").isDisabled(), false);
+    assert.equal(await page.locator("#collectionDataUnavailableNote").isVisible(), true);
+    assert.equal(await page.locator("#collectionDataUnavailableNote").getAttribute("role"), "status");
+    assert.equal(await page.locator("#collectionDataUnavailableNote").getAttribute("aria-live"), "polite");
+    assert.match(await page.locator("#collectionDataUnavailableNote").innerText(), /collections are temporarily unavailable/i);
+    assert.notEqual(await page.locator("#homeCollectionCount").innerText(), "0", "the outage must not be reported as an empty catalogue");
+    assert.equal(await page.locator("#collections").isHidden(), true);
+    assert.equal(await page.locator("#favoriteRoutes").isHidden(), true);
+
+    await page.locator("#search").fill("midnight burger");
+    const targetCard = page.locator(`#podcast-grid a[data-discovery-show-id="${targetShow.id}"]:visible`).first();
+    await targetCard.waitFor({ state: "visible" });
+    assert.match(await targetCard.innerText(), /Midnight Burger/i);
+    assert.equal(await page.locator("#filterToggle").isDisabled(), false);
+  } finally {
+    await page.close();
+    await context.close();
+  }
+});
+
+test("homepage reports a search-index failure without waiting for slow collections", async () => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    serviceWorkers: "block",
+  });
+  const page = await context.newPage();
+  let markCollectionsRequested;
+  const collectionsRequested = new Promise((resolve) => {
+    markCollectionsRequested = resolve;
+  });
+  let releaseCollections;
+  const collectionsGate = new Promise((resolve) => {
+    releaseCollections = resolve;
+  });
+  let collectionResponseReleased = false;
+
+  try {
+    await context.route("**/data/search-index.json*", async (route) => {
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "unavailable" }) });
+    });
+    await context.route("**/data/collections.json*", async (route) => {
+      markCollectionsRequested();
+      await collectionsGate;
+      collectionResponseReleased = true;
+      await route.continue();
+    });
+    await gotoSmokePage(page, `${baseUrl}/`, { waitUntil: "domcontentloaded", waitForAppReady: false });
+    await collectionsRequested;
+    await page.waitForFunction(
+      () => /could not load right now|archive data could not load/i.test(document.getElementById("resultsSummary")?.textContent || ""),
+      undefined,
+      { timeout: 2_000 },
+    );
+    assert.equal(collectionResponseReleased, false, "the error state renders while the collections request is still pending");
+  } finally {
+    releaseCollections();
+    await page.close();
+    await context.close();
+  }
+});

@@ -12,6 +12,7 @@ import {
   isAbortError,
   readFilters,
   readSelectedSubmissionId,
+  revealMaintainerDetail,
   renderSelectOptions,
   resolveSelectedSubmissionId,
   runMaintainerAction,
@@ -21,14 +22,6 @@ import {
   syncFiltersToUrl,
 } from "../maintainer/page-helpers.js";
 import { renderDetailPane, renderQueueList, renderReportContent, renderSummaryCards } from "../maintainer/render.js";
-
-const COMPACT_WORKSPACE_QUERY = "(max-width: 720px)";
-
-function revealCompactDetail(elements) {
-  if (!window.matchMedia(COMPACT_WORKSPACE_QUERY).matches) return;
-  elements.detailCard?.scrollIntoView({ block: "start", behavior: "auto" });
-  window.requestAnimationFrame(() => elements.detailHeading?.focus({ preventScroll: true }));
-}
 
 function hideWorkspaceControls(auth, elements) {
   auth.logoutButtons.forEach((button) => { button.hidden = true; });
@@ -208,7 +201,7 @@ export async function initializeMaintainerPage() {
         });
       });
 
-      if (focusDetail) revealCompactDetail(elements);
+      if (focusDetail) revealMaintainerDetail(elements);
     } catch (error) {
       if (isAbortError(error)) return;
       if (error instanceof MaintainerAuthError) {

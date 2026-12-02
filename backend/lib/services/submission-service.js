@@ -1,5 +1,8 @@
+const { createHash } = require("node:crypto");
+
 const SUBMISSION_TYPES = ["show", "correction", "listener-review", "creator-verification"];
 const SUBMISSION_TYPE_SET = new Set(SUBMISSION_TYPES);
+const IDEMPOTENCY_KEY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SPOILER_LEVELS = new Set(["spoiler-free", "light-spoilers", "full-spoilers"]);
 const MODERATION_STATUSES = ["new", "in-review", "accepted", "rejected", "needs-follow-up"];
 const MODERATION_STATUS_SET = new Set(MODERATION_STATUSES);
@@ -16,6 +19,7 @@ const CREATOR_PAGE_ISSUES = new Set(["missing-page", "name-or-alias", "organizat
 const ENTITY_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const VERIFICATION_METHODS = new Set(["official-domain-email", "website", "social-account", "press-kit", "other"]);
 const LEGAL_DOCUMENT_VERSION = "2026-09-15";
+const MAX_SUBMISSION_JSON_DEPTH = 100;
 const LINK_LABELS = {
   apple: "Apple Podcasts",
   rss: "RSS Feed",
@@ -31,6 +35,69 @@ const LINK_LABELS = {
 
 function trimString(value, maxLength = 2000) {
   return String(value || "").trim().slice(0, maxLength);
+}
+
+function stableJson(value) {
+  const chunks = [];
+  const stack = [{ kind: "value", value, depth: 0 }];
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (item.kind === "text") {
+      chunks.push(item.value);
+      continue;
+    }
+
+    if (Array.isArray(item.value)) {
+      if (item.depth >= MAX_SUBMISSION_JSON_DEPTH) {
+        const error = new Error("Submission payload nesting is too deep.");
+        error.statusCode = 400;
+        throw error;
+      }
+      chunks.push("[");
+      stack.push({ kind: "text", value: "]" });
+      for (let index = item.value.length - 1; index >= 0; index -= 1) {
+        stack.push({ kind: "value", value: item.value[index], depth: item.depth + 1 });
+        if (index > 0) stack.push({ kind: "text", value: "," });
+      }
+      continue;
+    }
+
+    if (item.value && typeof item.value === "object") {
+      if (item.depth >= MAX_SUBMISSION_JSON_DEPTH) {
+        const error = new Error("Submission payload nesting is too deep.");
+        error.statusCode = 400;
+        throw error;
+      }
+      const keys = Object.keys(item.value).sort();
+      chunks.push("{");
+      stack.push({ kind: "text", value: "}" });
+      for (let index = keys.length - 1; index >= 0; index -= 1) {
+        const key = keys[index];
+        stack.push({ kind: "value", value: item.value[key], depth: item.depth + 1 });
+        stack.push({ kind: "text", value: `${JSON.stringify(key)}:` });
+        if (index > 0) stack.push({ kind: "text", value: "," });
+      }
+      continue;
+    }
+
+    chunks.push(JSON.stringify(item.value));
+  }
+  return chunks.join("");
+}
+
+function hashSubmissionBody(rawBody) {
+  return createHash("sha256").update(stableJson(rawBody)).digest("hex");
+}
+
+function normalizeIdempotencyKey(value) {
+  const key = typeof value === "string" ? value.trim() : "";
+  if (!key) return "";
+  if (!IDEMPOTENCY_KEY_PATTERN.test(key)) {
+    const error = new Error("Idempotency-Key must be a UUID.");
+    error.statusCode = 400;
+    throw error;
+  }
+  return key.toLowerCase();
 }
 
 function trimStringArray(value, { maxItems = 12, maxItemLength = 120, splitPattern = null } = {}) {
@@ -366,7 +433,18 @@ function createMaintainerNotFoundError() {
 }
 
 function resolveSubmissionType(rawBody = {}) {
-  return SUBMISSION_TYPE_SET.has(rawBody?.submissionType) ? rawBody.submissionType : "show";
+  const provided = rawBody?.submissionType;
+  if (provided === undefined || provided === null || (typeof provided === "string" && !provided.trim())) {
+    return "show";
+  }
+
+  const submissionType = typeof provided === "string" ? provided.trim() : "";
+  if (!SUBMISSION_TYPE_SET.has(submissionType)) {
+    const error = new Error("Choose a valid submission type.");
+    error.statusCode = 400;
+    throw error;
+  }
+  return submissionType;
 }
 
 function resolveExistingShowId(rawBody = {}) {
@@ -420,6 +498,8 @@ function normalizeCommonFields(rawBody = {}, requestContext = {}) {
   return {
     intakeVersion: normalizeIntakeVersion(rawBody),
     submissionType,
+    idempotencyKey: requestContext?.idempotencyKey || "",
+    idempotencyHash: requestContext?.idempotencyHash || "",
     existingShowId,
     creatorName,
     contactEmail,
@@ -629,6 +709,8 @@ function createShowSubmissionHandler({ store }) {
         }),
         sourceIp: common.sourceIp,
         userAgent: common.userAgent,
+        idempotencyKey: common.idempotencyKey,
+        idempotencyHash: common.idempotencyHash,
       }),
     );
   };
@@ -710,6 +792,8 @@ function createCorrectionSubmissionHandler({ store }) {
         }),
         sourceIp: common.sourceIp,
         userAgent: common.userAgent,
+        idempotencyKey: common.idempotencyKey,
+        idempotencyHash: common.idempotencyHash,
       }),
     );
   };
@@ -773,6 +857,8 @@ function createListenerReviewSubmissionHandler({ store }) {
         provenance: withLegalAcknowledgement(common),
         sourceIp: common.sourceIp,
         userAgent: common.userAgent,
+        idempotencyKey: common.idempotencyKey,
+        idempotencyHash: common.idempotencyHash,
       }),
     );
   };
@@ -897,6 +983,8 @@ function createCreatorVerificationSubmissionHandler({ store }) {
         provenance: withLegalAcknowledgement(common, provenance),
         sourceIp: common.sourceIp,
         userAgent: common.userAgent,
+        idempotencyKey: common.idempotencyKey,
+        idempotencyHash: common.idempotencyHash,
       }),
     );
   };
@@ -927,10 +1015,25 @@ function createSubmissionService({
   };
 
   function submit(rawBody = {}, requestContext = {}) {
-    const common = normalizeCommonFields(rawBody, requestContext);
+    if (trimString(rawBody?.website, 200)) {
+      return createFilteredResult();
+    }
+
+    const idempotencyKey = normalizeIdempotencyKey(requestContext?.idempotencyKey);
+    const idempotencyHash = idempotencyKey ? hashSubmissionBody(rawBody) : "";
+    const common = normalizeCommonFields(rawBody, {
+      ...requestContext,
+      idempotencyKey,
+      idempotencyHash,
+    });
 
     if (common.honeypot) {
       return createFilteredResult();
+    }
+
+    if (common.idempotencyKey && typeof store.getIdempotentSubmission === "function") {
+      const existing = store.getIdempotentSubmission(common.idempotencyKey, common.idempotencyHash);
+      if (existing) return createAcceptedResult(existing);
     }
 
     rateLimiter?.check("submissions", common.sourceIp);
@@ -981,7 +1084,10 @@ function createSubmissionService({
       throw createMaintainerNotFoundError();
     }
 
-    return toMaintainerSubmission(submission);
+    return {
+      ...toMaintainerSubmission(submission),
+      events: store.listSubmissionEvents?.(trimmedId) || [],
+    };
   }
 
   function reviewForMaintainer(id = "", rawUpdates = {}) {

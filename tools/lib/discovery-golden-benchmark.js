@@ -37,6 +37,18 @@ const ASSERTION_KEYS = [
   "unresolvedPhrases",
   "sparseOutcome",
 ];
+const PUBLIC_SHOW_RETRIEVAL_MODES = new Set([
+  "archive-search",
+  "similarity",
+  "typed-entity-relationship",
+  "typed-entity-lookup",
+]);
+
+function retrievalModeMatchesSurface(surface, retrievalMode) {
+  if (surface === "collections-search") return retrievalMode === "collections";
+  if (surface === "local-library") return retrievalMode === "local-library-intent";
+  return surface === "show-search" && PUBLIC_SHOW_RETRIEVAL_MODES.has(retrievalMode);
+}
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"));
@@ -338,8 +350,17 @@ function evaluateSupportedAssertion(key, spec, caseDefinition, execution, contex
     return { metric: "v1IntentRecognition", passed, actual, expected: { queryKind: spec.queryKind, structuredClauseGroup: spec.structuredClauseGroup } };
   }
   if (key === "routeRecognition") {
-    const passed = caseDefinition.surface === spec.surface;
-    return { metric: "routeRecognition", passed, actual: caseDefinition.surface, expected: spec.surface };
+    const intent = execution.discovery?.intent || {};
+    const retrievalMode = execution.discovery?.retrievalTrace?.mode || null;
+    const actualSurface = intent.surface || null;
+    const modeMatches = retrievalModeMatchesSurface(spec.surface, retrievalMode);
+    const passed = actualSurface === spec.surface && modeMatches;
+    return {
+      metric: "routeRecognition",
+      passed,
+      actual: { surface: actualSurface, retrievalMode },
+      expected: { surface: spec.surface, retrievalMode: spec.surface === "collections-search" ? "collections" : "public-show-search" },
+    };
   }
   if (key === "entityEvidenceV1") {
     const candidateIds = results.slice(0, spec.k || 5).map((result) => result.id);
@@ -501,8 +522,23 @@ function evaluateDiscoveryAssertion(key, spec, caseDefinition, execution, contex
     return { metric: "discoveryHardConstraintViolationsAtK", passed: violations.length === 0, checkedResults: checkedIds.length, violations, k: spec.k };
   }
   if (key === "routeRecognition") {
-    const actual = intent.kind === "personal-library-status" ? "local-library" : caseDefinition.surface;
-    return { metric: "discoveryRouteRecognition", passed: actual === spec.surface, actual, expected: spec.surface };
+    const actual = intent.kind === "personal-library-status" ? "local-library" : intent.surface;
+    const retrievalMode = result.retrievalTrace?.mode || null;
+    const modeMatches = retrievalModeMatchesSurface(spec.surface, retrievalMode);
+    const passed = actual === spec.surface && modeMatches;
+    return {
+      metric: "discoveryRouteRecognition",
+      passed,
+      actual: { surface: actual || null, retrievalMode },
+      expected: {
+        surface: spec.surface,
+        retrievalMode: spec.surface === "local-library"
+          ? "local-library-intent"
+          : spec.surface === "collections-search"
+            ? "collections"
+            : "public-show-search",
+      },
+    };
   }
   if (key === "ambiguity") {
     const ambiguity = intent.ambiguities.find((entry) => entry.resolution === spec.resolution);

@@ -108,7 +108,7 @@ test("mobile launch viewport matrix keeps discovery and creator layouts inside t
   const page = await browser.newPage({ hasTouch: true });
   const checks = [
     { width: 320, height: 568, routes: ["/"] },
-    { width: 360, height: 800, routes: ["/"] },
+    { width: 360, height: 800, routes: ["/", "/for-creators"] },
     { width: 390, height: 844, routes: ["/", "/for-creators"] },
     { width: 430, height: 932, routes: ["/"] },
     { width: 568, height: 320, routes: ["/"] },

@@ -3,6 +3,7 @@ const test = require("node:test");
 
 const {
   buildPublicSimilarityExplanation,
+  compareShows,
   createSimilarityIndex,
   DIMENSION_DEFINITIONS,
   MATCH_POLICY,
@@ -347,6 +348,25 @@ test("public computed matches require enriched factual overlap and explain thems
     similarity: { ...match.similarity, score: 0 },
   };
   assert.deepEqual(index.getPublicSimilarityMatches("left", { precomputedCandidates: [belowFloor] }), []);
+});
+
+test("public matching leaves frozen sparse precomputed candidates unchanged", () => {
+  const left = show("left", { title: "Left Show" });
+  const right = show("right", { title: "Right Show" });
+  const index = createSimilarityIndex({ shows: [left, right] });
+  const [candidate] = index.getSimilarShows("left", {
+    limit: index.shows.length,
+    minimumScore: 0,
+    minimumMetadataDimensions: 0,
+    minimumAnchorDimensions: 0,
+  });
+  const precomputedCandidates = Object.freeze([, Object.freeze(candidate)]);
+  const originalCandidates = precomputedCandidates.slice();
+
+  const matches = index.getPublicSimilarityMatches("left", { precomputedCandidates });
+
+  assert.deepEqual(matches.map((entry) => entry.show.id), ["right"]);
+  assert.deepEqual(precomputedCandidates, originalCandidates);
 });
 
 test("public computed matches reject sparse and broad genre-format-runtime neighbors", () => {
@@ -1049,4 +1069,57 @@ test("warm similarity results remain deterministic and rebuilding invalidates de
   assert.notDeepEqual(changed, initial);
   assert.ok(changed.score < initial.score);
   assert.deepEqual(index.compare("source", "neighbor"), initial);
+});
+
+test("indexed comparisons keep discovery cohesion local to each pair", () => {
+  const source = show("source", {
+    tones: ["uneasy"],
+    themes: ["isolation"],
+    tags: ["signal-in-the-ice"],
+    bestFor: ["long-walks"],
+  });
+  const distinctive = show("distinctive", {
+    tones: ["uneasy"],
+    themes: ["isolation"],
+    tags: ["signal-in-the-ice"],
+    bestFor: ["long-walks"],
+  });
+  const unrelated = show("unrelated", {
+    tones: ["comic"],
+    themes: ["farce"],
+    tags: ["improv"],
+    bestFor: ["short-commute"],
+    discovery: {
+      voiceStyle: "primarily-narrated",
+      narrativeFocus: "episodic",
+      commitment: "short",
+      intensity: "low",
+    },
+    content: { intensity: "low" },
+  });
+  const index = createSimilarityIndex({ shows: [source, distinctive, unrelated] });
+  const first = index.compare("source", "distinctive");
+  const second = index.compare("source", "unrelated");
+
+  assert.ok(first.discoveryCohesion > second.discoveryCohesion);
+  assert.deepEqual(index.compare("source", "distinctive"), first);
+});
+
+test("direct comparisons leave caller-owned contexts unchanged", () => {
+  const source = show("source");
+  const target = show("target", { tones: ["dark", "uneasy"], themes: ["mystery"] });
+  const index = createSimilarityIndex({ shows: [source, target] });
+  const context = Object.freeze({
+    showCount: index.shows.length,
+    frequencies: index.fieldFrequencies,
+    similarityCollections: [],
+    collectionsByShow: new Map([[source.id, []], [target.id, []]]),
+    identityKeysByShow: new Map(),
+  });
+  const originalKeys = Object.keys(context);
+
+  assert.deepEqual(compareShows(source, target, context), index.compare(source, target));
+  assert.deepEqual(Object.keys(context), originalKeys);
+  assert.equal(Object.hasOwn(context, "discoveryCohesion"), false);
+  assert.equal(Object.hasOwn(context, "coverageDefinitions"), false);
 });

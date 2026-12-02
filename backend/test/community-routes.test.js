@@ -350,6 +350,7 @@ test("published review pages paginate listener reviews and helpful votes use the
     assert.equal(firstPayload.reviews[0].id, context.review.id);
     assert.equal(firstPayload.scoreSummary.voiceActing.isPublic, false);
     assert.equal(firstPayload.scoreSummary.voiceActing.ratingCount, 1);
+    assert.equal(firstPayload.scoreSummary.voiceActing.averageRating, null);
     assert.deepEqual(firstPayload.listenerReviewScore, { averageRating: 8, reviewCount: 1 });
 
     const scoreSummaryResponse = await fetch(`${context.baseUrl}/api/reviews/scores/summary?showIds=impact-winter,unknown-show`);

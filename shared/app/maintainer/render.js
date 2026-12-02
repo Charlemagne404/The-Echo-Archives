@@ -174,6 +174,63 @@ export function renderQueueList({ items = [], selectedId = "" }) {
   return items.map((submission) => renderListItem(submission, submission.id === selectedId)).join("");
 }
 
+function submissionEventLabel(eventType) {
+  return ({
+    "submission-created": "Submission received",
+    "review-updated": "Review fields saved",
+    "status-changed": "Status changed",
+    "submission-accepted": "Submission accepted",
+    "submission-rejected": "Submission rejected",
+    "priority-changed": "Priority changed",
+    "import-linked": "Linked to an import candidate",
+    "submission-resolved": "Resolved to a published show",
+    "publication-restored": "Publication state restored after recovery",
+    "listener-review-saved": "Listener review changes saved",
+    "listener-review-published": "Listener review published",
+    "listener-review-unpublished": "Listener review unpublished",
+  })[eventType] || "Submission event";
+}
+
+function renderSubmissionHistory(events = []) {
+  const rows = Array.isArray(events) ? events : [];
+  return `
+    <section class="maintainer-detail-section" aria-labelledby="submission-history-title">
+      <h3 id="submission-history-title">Submission history</h3>
+      <p class="maintainer-panel-meta">Showing up to 50 events recorded since tracking began. Older actions are not available.</p>
+      ${rows.length ? `
+        <ol class="maintainer-submission-history">
+          ${rows.map((event) => {
+            const details = [];
+            if (event.previousStatus && event.nextStatus && event.previousStatus !== event.nextStatus) {
+              details.push(`Status: ${formatStatus(event.previousStatus)} → ${formatStatus(event.nextStatus)}`);
+            }
+            if (event.previousPriority && event.nextPriority && event.previousPriority !== event.nextPriority) {
+              details.push(`Priority: ${formatPriority(event.previousPriority)} → ${formatPriority(event.nextPriority)}`);
+            }
+            if (event.candidateId) details.push(`Candidate: ${event.candidateId}`);
+            if (event.showId) details.push(`Show: ${event.showId}`);
+
+            const actor = event.actorKind === "maintainer-session"
+              ? `Authenticated maintainer session${event.actorLabel ? ` · claimed label (not verified): ${event.actorLabel}` : " · shared credentials; individual identity not recorded"}`
+              : event.actorKind === "public"
+                ? "Public submission"
+                : `System${event.actorLabel ? ` · ${event.actorLabel}` : ""}`;
+
+            return `
+              <li>
+                <strong>${escapeHtml(submissionEventLabel(event.eventType))}</strong>
+                ${details.length ? `<span class="maintainer-history-detail">${escapeHtml(details.join(" · "))}</span>` : ""}
+                <time class="maintainer-panel-meta" datetime="${escapeHtml(event.createdAt || "")}">${escapeHtml(formatDateTime(event.createdAt))}</time>
+                <span class="maintainer-history-actor">${escapeHtml(actor)}</span>
+              </li>
+            `;
+          }).join("")}
+        </ol>
+      ` : `<p class="maintainer-panel-meta">No lifecycle events are recorded yet.</p>`}
+    </section>
+  `;
+}
+
 export function renderDetailPane({ submission = null, storedReviewer = "", publicReview = null }) {
   if (!submission) {
     return `
@@ -238,6 +295,8 @@ export function renderDetailPane({ submission = null, storedReviewer = "", publi
           <p class="maintainer-panel-meta">${escapeHtml(submission.reviewedAt ? `Last reviewed ${formatDateTime(submission.reviewedAt)}` : "No review timestamp yet.")}</p>
         </div>
       </form>
+
+      ${renderSubmissionHistory(submission.events)}
 
       ${submission.submissionType === "show" && submission.status !== "rejected" ? `
         <section class="maintainer-detail-section">

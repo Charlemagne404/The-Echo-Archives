@@ -199,9 +199,9 @@ function createCollectionService({
     return collection;
   }
 
-  function detailForCollection(collection, catalogRecords) {
+  function detailForCollection(collection, catalogRecords, membershipRecords = null) {
     const showsById = new Map(catalogRecords.map((show) => [show.id, show]));
-    const memberships = store.listMemberships(collection.id);
+    const memberships = membershipRecords || store.listMemberships(collection.id);
     const fallbackMemberships = memberships.length > 0 ? memberships : asArray(collection.showIds).map((showId, rank) => ({
       collectionId: collection.id,
       showId,
@@ -774,16 +774,18 @@ function createCollectionService({
     const kind = collectionSourceKind(collection);
     const automation = kind === "editorial" ? null : normalizeAutomation(collection.automation, kind);
     const storedMemberships = store.listMemberships(collection.id);
+    let memberships = storedMemberships;
 
-    // Import/update hooks normally populate the operational membership table.
-    // Populate it lazily as well so a freshly deployed catalogue can explain
-    // automated memberships accurately before its first catalogue update.
+    // A detail read can be triggered by an authenticated cross-origin
+    // navigation when browser-origin metadata is absent. Calculate missing
+    // memberships for the response, but never populate the operational table
+    // from this GET request.
     if (automation && storedMemberships.length === 0) {
       const calculation = await calculateCollection(collection, catalogRecords);
-      store.replaceMemberships(collection.id, calculation.membershipRows, { runId: null });
+      memberships = calculation.membershipRows;
     }
 
-    return detailForCollection(collection, catalogRecords);
+    return detailForCollection(collection, catalogRecords, memberships);
   }
 
   return {

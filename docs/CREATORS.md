@@ -139,8 +139,12 @@ derived from that same search-index payload; there is no new search endpoint.
 
 Show facts use structured public relationships first. Unmigrated shows retain
 the old Creator / network fallback. When only a company/network is migrated,
-unmigrated individual creator credits remain plain text. Compound legacy credit
-strings are suppressed in the structured presentation.
+unmigrated individual creator credits remain plain text. When a linked creator
+matches a complete name in a grouped legacy creator credit, the public facts
+retain the remaining credited names as text in source order, and structured
+data includes those text values alongside the linked creator. This display-only
+matching does not rewrite legacy source fields or create relationships. Pipe
+and slash strings without a matching linked creator remain suppressed.
 
 More from uses explicit membership only, requires at least three other
 published shows, and renders at most four cards. It selects one entity by

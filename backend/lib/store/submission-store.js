@@ -1,4 +1,5 @@
 const { randomUUID } = require("node:crypto");
+const { createSubmissionEventStore } = require("./submission-event-store");
 
 const PRIORITY_ORDER_SQL = `
   CASE priority
@@ -14,6 +15,7 @@ function escapeLikePattern(value = "") {
 }
 
 function createSubmissionStore({ db }) {
+  const submissionEvents = createSubmissionEventStore({ db });
   const statements = {
     insertShowSubmission: db.prepare(`
       INSERT INTO show_submissions (
@@ -57,6 +59,15 @@ function createSubmissionStore({ db }) {
         @sourceIp,
         @userAgent
       )
+    `),
+    getSubmissionIdempotency: db.prepare(`
+      SELECT payload_hash, submission_id
+      FROM submission_idempotency
+      WHERE idempotency_key = ?
+    `),
+    insertSubmissionIdempotency: db.prepare(`
+      INSERT INTO submission_idempotency (idempotency_key, payload_hash, submission_id)
+      VALUES (?, ?, ?)
     `),
     getShowSubmission: db.prepare(`
       SELECT
@@ -104,6 +115,31 @@ function createSubmissionStore({ db }) {
           WHERE published_listener_reviews.submission_id = show_submissions.id
             AND published_listener_reviews.is_published = 1
         )
+    `),
+    deleteExpiredSubmissionIdempotency: db.prepare(`
+      DELETE FROM submission_idempotency
+      WHERE datetime(created_at) <= datetime(@cutoff)
+    `),
+    deleteRedactedSubmissionIdempotency: db.prepare(`
+      DELETE FROM submission_idempotency
+      WHERE submission_id IN (
+        SELECT show_submissions.id
+        FROM show_submissions
+        WHERE datetime(COALESCE(show_submissions.reviewed_at, show_submissions.submitted_at)) <= datetime(@cutoff)
+          AND EXISTS (
+            SELECT 1
+            FROM published_listener_reviews
+            WHERE published_listener_reviews.submission_id = show_submissions.id
+              AND published_listener_reviews.is_published = 1
+          )
+      )
+    `),
+    deleteExpiredSubmissionEvents: db.prepare(`
+      DELETE FROM submission_events
+      WHERE submission_id IN (
+        SELECT id FROM show_submissions
+        WHERE datetime(COALESCE(reviewed_at, submitted_at)) <= datetime(@cutoff)
+      )
     `),
     redactExpiredPublishedSubmissions: db.prepare(`
       UPDATE show_submissions
@@ -201,31 +237,79 @@ function createSubmissionStore({ db }) {
   }
 
   function createShowSubmission(payload) {
-    const id = randomUUID();
+    const idempotencyKey = String(payload.idempotencyKey || "");
+    const payloadHash = String(payload.idempotencyHash || "");
+    if (Boolean(idempotencyKey) !== Boolean(payloadHash)) {
+      throw new TypeError("Submission idempotency requires both a key and payload hash.");
+    }
 
-    statements.insertShowSubmission.run({
-      id,
-      status: payload.status || "new",
-      priority: payload.priority || "normal",
-      submissionType: payload.submissionType || "show",
-      existingShowId: payload.existingShowId || "",
-      showTitle: payload.showTitle,
-      creatorName: payload.creatorName || "",
-      contactEmail: payload.contactEmail,
-      officialSite: payload.officialSite || "",
-      rssOrListenLink: payload.rssOrListenLink || "",
-      genres: payload.genres || "",
-      notes: payload.notes || "",
-      payloadJson: JSON.stringify(payload.payload || {}),
-      provenanceJson: JSON.stringify(payload.provenance || {}),
-      reviewNotes: payload.reviewNotes || "",
-      reviewedBy: payload.reviewedBy || "",
-      reviewedAt: payload.reviewedAt || null,
-      sourceIp: payload.sourceIp || "",
-      userAgent: payload.userAgent || "",
+    const create = db.transaction(() => {
+      if (idempotencyKey) {
+        const existing = findIdempotentSubmission(idempotencyKey, payloadHash);
+        if (existing) return existing;
+      }
+
+      const id = randomUUID();
+      statements.insertShowSubmission.run({
+        id,
+        status: payload.status || "new",
+        priority: payload.priority || "normal",
+        submissionType: payload.submissionType || "show",
+        existingShowId: payload.existingShowId || "",
+        showTitle: payload.showTitle,
+        creatorName: payload.creatorName || "",
+        contactEmail: payload.contactEmail,
+        officialSite: payload.officialSite || "",
+        rssOrListenLink: payload.rssOrListenLink || "",
+        genres: payload.genres || "",
+        notes: payload.notes || "",
+        payloadJson: JSON.stringify(payload.payload || {}),
+        provenanceJson: JSON.stringify(payload.provenance || {}),
+        reviewNotes: payload.reviewNotes || "",
+        reviewedBy: payload.reviewedBy || "",
+        reviewedAt: payload.reviewedAt || null,
+        sourceIp: payload.sourceIp || "",
+        userAgent: payload.userAgent || "",
+      });
+
+      if (idempotencyKey) {
+        statements.insertSubmissionIdempotency.run(idempotencyKey, payloadHash, id);
+      }
+
+      submissionEvents.record({
+        submissionId: id,
+        eventType: "submission-created",
+        actorKind: "public",
+        nextStatus: payload.status || "new",
+        nextPriority: payload.priority || "normal",
+      });
+
+      return hydrateSubmission(statements.getShowSubmission.get(id));
     });
 
-    return hydrateSubmission(statements.getShowSubmission.get(id));
+    return create.immediate();
+  }
+
+  function findIdempotentSubmission(idempotencyKey, payloadHash) {
+    if (!idempotencyKey) return null;
+    const existing = statements.getSubmissionIdempotency.get(idempotencyKey);
+    if (!existing) return null;
+    if (existing.payload_hash !== payloadHash) {
+      const error = new Error("This submission retry key was already used for different form data.");
+      error.statusCode = 409;
+      error.code = "idempotency_key_reused";
+      throw error;
+    }
+
+    const submission = getShowSubmission(existing.submission_id);
+    if (submission) {
+      Object.defineProperty(submission, "idempotentReplay", { value: true });
+    }
+    return submission;
+  }
+
+  function getIdempotentSubmission(idempotencyKey, payloadHash) {
+    return findIdempotentSubmission(String(idempotencyKey || ""), String(payloadHash || ""));
   }
 
   function getShowSubmission(id) {
@@ -312,70 +396,97 @@ function createSubmissionStore({ db }) {
   }
 
   function updateShowSubmissionReview(id, updates = {}) {
-    const fields = [];
-    const values = [];
+    const update = db.transaction(() => {
+      const previous = getShowSubmission(id);
+      if (!previous) return null;
 
-    if (Object.hasOwn(updates, "status")) {
-      fields.push("status = ?");
-      values.push(updates.status || "new");
-    }
+      const fields = [];
+      const values = [];
+      if (Object.hasOwn(updates, "status")) {
+        fields.push("status = ?");
+        values.push(updates.status || "new");
+      }
+      if (Object.hasOwn(updates, "priority")) {
+        fields.push("priority = ?");
+        values.push(updates.priority || "normal");
+      }
+      if (Object.hasOwn(updates, "reviewNotes")) {
+        fields.push("review_notes = ?");
+        values.push(updates.reviewNotes || "");
+      }
+      if (Object.hasOwn(updates, "reviewedBy")) {
+        fields.push("reviewed_by = ?");
+        values.push(updates.reviewedBy || "");
+      }
+      if (fields.length === 0) return previous;
 
-    if (Object.hasOwn(updates, "priority")) {
-      fields.push("priority = ?");
-      values.push(updates.priority || "normal");
-    }
+      fields.push("reviewed_at = ?");
+      values.push(new Date().toISOString(), id);
+      const result = db.prepare(`
+        UPDATE show_submissions
+        SET ${fields.join(", ")}
+        WHERE id = ?
+      `).run(...values);
+      if (result.changes === 0) return null;
 
-    if (Object.hasOwn(updates, "reviewNotes")) {
-      fields.push("review_notes = ?");
-      values.push(updates.reviewNotes || "");
-    }
+      const submission = getShowSubmission(id);
+      const statusChanged = previous.status !== submission.status;
+      const priorityChanged = previous.priority !== submission.priority;
+      const eventType = statusChanged
+        ? submission.status === "rejected" ? "submission-rejected"
+          : submission.status === "accepted" ? "submission-accepted"
+            : "status-changed"
+        : priorityChanged ? "priority-changed" : "review-updated";
+      submissionEvents.record({
+        submissionId: id,
+        eventType,
+        actorKind: "maintainer-session",
+        actorLabel: Object.hasOwn(updates, "reviewedBy") ? updates.reviewedBy : "",
+        previousStatus: previous.status,
+        nextStatus: submission.status,
+        previousPriority: previous.priority,
+        nextPriority: submission.priority,
+        candidateId: submission.import_candidate_id,
+        showId: submission.import_resolved_show_id,
+      });
+      return submission;
+    });
 
-    if (Object.hasOwn(updates, "reviewedBy")) {
-      fields.push("reviewed_by = ?");
-      values.push(updates.reviewedBy || "");
-    }
-
-    if (fields.length === 0) {
-      return getShowSubmission(id);
-    }
-
-    fields.push("reviewed_at = ?");
-    values.push(new Date().toISOString());
-    values.push(id);
-
-    const result = db.prepare(`
-      UPDATE show_submissions
-      SET ${fields.join(", ")}
-      WHERE id = ?
-    `).run(...values);
-
-    if (result.changes === 0) {
-      return null;
-    }
-
-    return getShowSubmission(id);
+    return update.immediate();
   }
 
   function purgePersonalData({
     now = new Date(),
     networkRetentionDays = 30,
     personalRetentionDays = 180,
+    idempotencyRetentionDays = 30,
   } = {}) {
     const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
     const safeNowMs = Number.isFinite(nowMs) ? nowMs : Date.now();
     const networkCutoff = new Date(safeNowMs - Math.max(1, networkRetentionDays) * 24 * 60 * 60 * 1000).toISOString();
     const personalCutoff = new Date(safeNowMs - Math.max(1, personalRetentionDays) * 24 * 60 * 60 * 1000).toISOString();
+    const idempotencyCutoff = new Date(safeNowMs - Math.max(1, idempotencyRetentionDays) * 24 * 60 * 60 * 1000).toISOString();
 
-    return db.transaction(() => ({
-      networkRowsRedacted: statements.redactSubmissionNetworkData.run({ cutoff: networkCutoff }).changes,
-      submissionsDeleted: statements.deleteExpiredSubmissions.run({ cutoff: personalCutoff }).changes,
-      publishedSubmissionRowsRedacted: statements.redactExpiredPublishedSubmissions.run({ cutoff: personalCutoff }).changes,
-    }))();
+    return db.transaction(() => {
+      const idempotencyRowsExpired = statements.deleteExpiredSubmissionIdempotency.run({ cutoff: idempotencyCutoff }).changes;
+      const idempotencyRowsRedacted = statements.deleteRedactedSubmissionIdempotency.run({ cutoff: personalCutoff }).changes;
+      const submissionEventsDeleted = statements.deleteExpiredSubmissionEvents.run({ cutoff: personalCutoff }).changes;
+      return {
+        networkRowsRedacted: statements.redactSubmissionNetworkData.run({ cutoff: networkCutoff }).changes,
+        submissionsDeleted: statements.deleteExpiredSubmissions.run({ cutoff: personalCutoff }).changes,
+        publishedSubmissionRowsRedacted: statements.redactExpiredPublishedSubmissions.run({ cutoff: personalCutoff }).changes,
+        submissionEventsDeleted,
+        idempotencyRowsExpired,
+        idempotencyRowsRedacted,
+      };
+    })();
   }
 
   return {
     createShowSubmission,
+    getIdempotentSubmission,
     getShowSubmission,
+    listSubmissionEvents: submissionEvents.listForSubmission,
     listShowSubmissions,
     purgePersonalData,
     updateShowSubmissionReview,

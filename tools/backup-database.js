@@ -93,31 +93,41 @@ async function main() {
   }
 
   fs.mkdirSync(path.dirname(destinationPath), { recursive: true, mode: 0o700 });
-
   const Database = getDatabaseConstructor();
+  let stagingDirectory = "";
   let sourceDatabase;
   let backupDatabase;
 
   try {
+    stagingDirectory = fs.mkdtempSync(path.join(path.dirname(destinationPath), ".echo-archives-backup-"));
+    fs.chmodSync(stagingDirectory, 0o700);
+    const stagedBackupPath = path.join(stagingDirectory, path.basename(destinationPath));
     sourceDatabase = new Database(sourcePath, { fileMustExist: true, readonly: true });
     sourceDatabase.pragma("busy_timeout = 5000");
     assertIntegrity(sourceDatabase, "Source database");
-    await sourceDatabase.backup(destinationPath);
+    await sourceDatabase.backup(stagedBackupPath);
     sourceDatabase.close();
     sourceDatabase = null;
 
-    fs.chmodSync(destinationPath, 0o600);
-    backupDatabase = new Database(destinationPath, { fileMustExist: true, readonly: true });
+    fs.chmodSync(stagedBackupPath, 0o600);
+    backupDatabase = new Database(stagedBackupPath, { fileMustExist: true, readonly: true });
     assertIntegrity(backupDatabase, "Backup database");
     backupDatabase.close();
     backupDatabase = null;
+
+    const backupDescriptor = fs.openSync(stagedBackupPath, "r+");
+    try { fs.fsyncSync(backupDescriptor); } finally { fs.closeSync(backupDescriptor); }
+    // A hard link publishes the already verified file atomically and refuses
+    // to replace a destination created by a concurrent backup process.
+    fs.linkSync(stagedBackupPath, destinationPath);
+    const directoryDescriptor = fs.openSync(path.dirname(destinationPath), "r");
+    try { fs.fsyncSync(directoryDescriptor); } finally { fs.closeSync(directoryDescriptor); }
   } catch (error) {
     sourceDatabase?.close();
     backupDatabase?.close();
-    if (fs.existsSync(destinationPath)) {
-      fs.rmSync(destinationPath, { force: true });
-    }
     throw error;
+  } finally {
+    if (stagingDirectory) fs.rmSync(stagingDirectory, { recursive: true, force: true });
   }
 
   const size = fs.statSync(destinationPath).size;

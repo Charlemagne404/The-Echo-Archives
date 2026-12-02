@@ -18,7 +18,7 @@ function orderedShows(entity, shows) {
   return getEntityShows(entity.id, shows).sort((a, b) => a.title.localeCompare(b.title, "en") || a.id.localeCompare(b.id, "en"));
 }
 
-const ENTITY_DIRECTORY_TITLE = "Audio Drama Creators & Production Companies | The Echo Archives";
+const ENTITY_DIRECTORY_TITLE = "Audio Drama Production Companies, Studios & Networks | The Echo Archives";
 const ENTITY_SEO_LABELS = {
   person: "Audio Drama Creator",
   "production-company": "Audio Drama Production Company",
@@ -86,7 +86,7 @@ function buildEntitySeoTitle(entity = null) {
 function buildEntitySeoDescription(entity = null, shows = [], collections = [], entities = []) {
   if (!entity) {
     const directory = getPublicDirectoryEntities(entities, shows);
-    return truncateDescription(`These ${directory.length} production companies, studios, and networks have source-backed links to shows in the archive. Individual creators stay linked from their show pages.`);
+    return truncateDescription(`These ${directory.length} production companies, studios, and networks connect to archive shows. Find credited writers, actors, and narrators in search and show credits.`);
   }
 
   const profile = getEntityPageProfile(entity, shows, collections);
@@ -231,7 +231,7 @@ function renderDirectoryControls(entities, activeFilter, activeSort, query = "")
 }
 
 function renderDirectoryHero({ directoryEntities, catalogues, featured, connectedShowCount, latestReviewedAt, query, entityType, sort, description }) {
-  return `<section class="hero-shell entity-hero-shell" id="creatorsHero" aria-labelledby="creatorsHeroTitle"><div class="hero-panel creators-hero-panel entity-hero-panel"><div class="hero-copy entity-hero-copy"><span class="entity-directory-kicker">Creator directory · organizations</span><h1 id="creatorsHeroTitle">Production companies, studios &amp; networks</h1><p>${description}</p><div class="entity-featured-rail"><div class="home-hero-actions entity-featured-routes" aria-label="Featured creator organizations">${featured.map((entity, index) => renderEntityShortcut(entity, catalogues.get(entity.id), index)).join("")}</div></div></div><div class="entity-hero-toolbar"><form class="entity-search" role="search" action="/creators" method="get"><label class="entity-search-label" for="entitySearch">Search production companies, studios, and networks</label><div class="entity-search-control"><div class="entity-search-field"><span class="entity-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="m15.6 15.6 5 5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" /></svg></span><input id="entitySearch" type="search" name="q" value="${escapeHtml(query)}" placeholder="Try 7 Lamb or Fool &amp; Scholar" autocomplete="off" aria-controls="entityGrid" /></div></div></form>${renderDirectoryControls(directoryEntities, entityType, sort, query)}</div><section class="archive-trust-grid entity-trust-grid" aria-label="Creator organization directory snapshot"><p class="archive-trust-item"><strong>${directoryEntities.length}</strong> <span>creator organizations</span></p><p class="archive-trust-item"><strong>${connectedShowCount}</strong> <span>connected shows</span></p><p class="archive-trust-item entity-trust-updated"><span>Last reviewed</span> <strong>${formatEntityDate(latestReviewedAt)}</strong></p></section></div></section>`;
+  return `<section class="hero-shell entity-hero-shell" id="creatorsHero" aria-labelledby="creatorsHeroTitle"><div class="hero-panel creators-hero-panel entity-hero-panel"><div class="hero-copy entity-hero-copy"><span class="entity-directory-kicker">Organization directory</span><h1 id="creatorsHeroTitle">Production companies, studios &amp; networks</h1><p>${description}</p><div class="entity-featured-rail"><div class="home-hero-actions entity-featured-routes" aria-label="Featured creator organizations">${featured.map((entity, index) => renderEntityShortcut(entity, catalogues.get(entity.id), index)).join("")}</div></div></div><div class="entity-hero-toolbar"><form class="entity-search" role="search" action="/creators" method="get"><label class="entity-search-label" for="entitySearch">Search production companies, studios, and networks</label><div class="entity-search-control"><div class="entity-search-field"><span class="entity-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="m15.6 15.6 5 5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" /></svg></span><input id="entitySearch" type="search" name="q" value="${escapeHtml(query)}" placeholder="Try 7 Lamb or Fool &amp; Scholar" autocomplete="off" aria-controls="entityGrid" /></div></div></form>${renderDirectoryControls(directoryEntities, entityType, sort, query)}</div><section class="archive-trust-grid entity-trust-grid" aria-label="Creator organization directory snapshot"><p class="archive-trust-item"><strong>${directoryEntities.length}</strong> <span>creator organizations</span></p><p class="archive-trust-item"><strong>${connectedShowCount}</strong> <span>connected shows</span></p><p class="archive-trust-item entity-trust-updated"><span>Last reviewed</span> <strong>${formatEntityDate(latestReviewedAt)}</strong></p></section></div></section>`;
 }
 
 function renderDirectoryBrowseSection({ shows, sorted, matches, query, hasActiveState, visibleCount, initialResults, emptyCopy }) {
@@ -257,7 +257,7 @@ function renderDirectoryFaqItem(kicker, question, answer) {
 }
 
 function renderDirectoryFaq() {
-  return `<section class="page-card entity-faq creator-faq-section" aria-labelledby="entityFaqTitle"><div class="creator-section-header entity-faq-heading"><div><span class="page-card-kicker">Creator directory guide</span><h2 id="entityFaqTitle">Questions about the Creators index</h2><p>What is listed here, how connections are checked, and where to send a correction.</p></div></div><div class="creator-faq-list entity-faq-list">${renderDirectoryFaqItem("Directory", "What is included in the Creators directory?", "It lists production companies, studios, and networks with source-backed connections to published shows in The Echo Archives. Individual people can still appear as credited creators on show pages without becoming organization cards.")}${renderDirectoryFaqItem("Sources", "How are creator connections checked?", "Each public entity has a review date and source evidence in the archive registry. A connection describes a factual credit or affiliation; it does not mean the creator approved an archive rating, review, or recommendation.")}${renderDirectoryFaqItem("Boundaries", "What is the difference between Creators and For creators?", 'Creators is the listener-facing catalogue of the teams behind shows. <a href="/for-creators">For creators</a> explains how to submit a show, request a factual correction, or ask for creator verification.')}</div></section>`;
+  return `<section class="page-card entity-faq creator-faq-section" aria-labelledby="entityFaqTitle"><div class="creator-section-header entity-faq-heading"><div><span class="page-card-kicker">Directory guide</span><h2 id="entityFaqTitle">Questions about Studios &amp; Networks</h2><p>What is listed here, how connections are checked, and where to send a correction.</p></div></div><div class="creator-faq-list entity-faq-list">${renderDirectoryFaqItem("Directory", "What is included in this directory?", "It lists production companies, studios, and networks with source-backed connections to published shows in The Echo Archives. Find individual writers, actors, narrators, and other credited creators through archive search or the credits on a show page.")}${renderDirectoryFaqItem("Sources", "How are creator connections checked?", "Each public entity has a review date and source evidence in the archive registry. A connection describes a factual credit or affiliation; it does not mean the creator approved an archive rating, review, or recommendation.")}${renderDirectoryFaqItem("Boundaries", "What is the difference between Studios &amp; Networks and For creators?", '<a href="/creators">Studios &amp; Networks</a> is the listener-facing catalogue of production organizations. <a href="/for-creators">For creators</a> explains how to submit a show, request a factual correction, or ask for creator verification.')}</div></section>`;
 }
 
 function stripDirectoryKicker(markup) {
@@ -343,10 +343,10 @@ function enhancedDirectoryContent(entities, shows, query, options = {}) {
     query,
     entityType,
     sort,
-    description: "Explore the companies, studios, and networks connected to shows in the archive. Open a profile to browse its titles.",
+    description: "This directory lists production companies, studios, and networks connected to shows in the archive. Find individual writers, actors, narrators, and other credited creators through archive search or the credits on a show page. Open an organization profile to browse its titles.",
   });
   const browse = renderDirectoryBrowseSection({ shows, sorted, matches, query, hasActiveState, visibleCount, initialResults, emptyCopy });
-  const footer = '<p class="entity-footnote">For show submissions and creator verification, visit <a href="/for-creators">For creators</a>.</p>';
+  const footer = '<p class="entity-footnote">This directory covers production organizations. To find individual writers, actors, narrators, and other credited creators, use <a href="/">archive search</a> or follow show credits. For show submissions and creator verification, visit <a href="/for-creators">For creators</a>.</p>';
   return stripDirectoryKicker(`${hero}${browse}${footer}${renderDirectoryFaq()}`);
 }
 
@@ -368,7 +368,7 @@ function enhancedDetailContent(entity, shows, collections, entities) {
     ? `<div class="entity-detail-signals"><span class="entity-detail-signals-label">Genres, tags, and status</span>${genreLabels.length ? `<span><strong>Genres</strong> ${escapeHtml(genreLabels.join(" · "))}</span>` : ""}${tagLabels.length ? `<span><strong>Tags</strong> ${escapeHtml(tagLabels.join(" · "))}</span>` : ""}${profile.statuses.length ? `<span><strong>Status</strong> ${escapeHtml(profile.statuses.join(" · "))}</span>` : ""}</div>`
     : "";
   const genreSummary = genreLabels.length ? ` Catalogued genres include ${genreLabels.join(", ")}.` : "";
-  const directoryLinkLabel = entity.type === "person" ? "Browse organizations" : "Browse all organizations";
+  const directoryLinkLabel = "Browse studios & networks";
   const relatedSummary = linkedCollections.length > related.length
     ? `Showing ${related.length} of ${linkedCollections.length} collections that include these shows.`
     : "Collections that include these shows.";

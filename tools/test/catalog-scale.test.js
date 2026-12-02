@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const { createScaleDataset } = require("../lib/catalog-scale-fixtures");
-const { percentile } = require("../benchmark-catalog-scale");
+const { parseArgs, percentile, summarizeCpuProfile } = require("../benchmark-catalog-scale");
 const { createSimilarityIndex } = require("../../shared/archive-similarity");
 const archiveSearch = require("../../shared/archive-search");
 
@@ -10,6 +10,59 @@ test("scale benchmark percentiles use the nearest-rank estimator", () => {
   assert.equal(percentile([5, 1, 4, 2, 3], 0.95), 5);
   assert.equal(percentile([5, 1, 4, 2, 3], 0.5), 3);
   assert.equal(percentile([], 0.95), 0);
+});
+
+test("scale benchmark search warm-up and measurement counts are configurable", () => {
+  const options = parseArgs([
+    "--sizes", "25000",
+    "--search-warmup-iterations", "3",
+    "--search-iterations", "20",
+  ]);
+  assert.equal(options.searchWarmupIterations, 3);
+  assert.equal(options.searchIterations, 20);
+  assert.equal(options.sizes[0], 25_000);
+
+  assert.throws(() => parseArgs(["--search-warmup-iterations", "-1"]), /non-negative integer/);
+  assert.throws(() => parseArgs(["--search-iterations", "0"]), /positive integer/);
+});
+
+test("scale benchmark accepts a bounded CPU-profile query and iteration count", () => {
+  const options = parseArgs([
+    "--sizes", "100",
+    "--profile-query", "synthetic creator",
+    "--profile-iterations", "4",
+  ]);
+  assert.equal(options.profileQuery, "synthetic creator");
+  assert.equal(options.profileIterations, 4);
+  assert.throws(() => parseArgs(["--profile-iterations", "0"]), /positive integer/);
+  assert.throws(() => parseArgs(["--profile-query", "x".repeat(2001)]), /2,000 characters/);
+});
+
+test("CPU-profile summary aggregates sampled self time by source location and function", () => {
+  const summary = summarizeCpuProfile({
+    nodes: [
+      { id: 1, callFrame: { functionName: "scoreCatalog", url: "file:///search.js", lineNumber: 12 } },
+      { id: 2, callFrame: { functionName: "sort", url: "file:///search.js", lineNumber: 20 } },
+    ],
+    samples: [1, 2, 1, 99],
+    timeDeltas: [1000, 2500, 3000, 900],
+  });
+  assert.deepEqual(summary, [
+    {
+      url: "file:///search.js",
+      lineNumber: 13,
+      functionName: "scoreCatalog",
+      samples: 2,
+      selfMilliseconds: 4,
+    },
+    {
+      url: "file:///search.js",
+      lineNumber: 21,
+      functionName: "sort",
+      samples: 1,
+      selfMilliseconds: 2.5,
+    },
+  ]);
 });
 
 function expectedSimilarShows(index, sourceId, options = {}) {

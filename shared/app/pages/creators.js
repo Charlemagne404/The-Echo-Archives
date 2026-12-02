@@ -7,7 +7,7 @@ export async function initializeForCreatorsPage() {
   updateDocumentMetadata({
     title: "For Audio Drama Creators | The Echo Archives",
     description:
-      "Audio drama and fiction podcast creators can submit shows, correct factual metadata, add official links, and request creator verification.",
+      "Audio drama and fiction podcast creators can suggest improvements to Echo, submit shows, correct factual metadata, add official links, and request show-scoped verification.",
     path: "/for-creators",
     image: DEFAULT_SOCIAL_IMAGE,
   });

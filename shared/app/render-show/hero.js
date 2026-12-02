@@ -90,6 +90,7 @@ export function renderDetailHero(show, reviewData = {}) {
                   ? `<a class="detail-primary-action detail-listen-action" href="${escapeHtml(primaryLink.href)}" ${renderListenDiscoveryAttributes(show, primaryLink.key, "primary", "show_page_hero")} target="_blank" rel="noreferrer">${getPrimaryListenActionLabel(primaryLink.key, escapeHtml(primaryLink.label))}</a>`
                   : hasListenLinks ? '<a class="detail-primary-action detail-listen-action" href="#facts-links" data-detail-anchor>Find listen links</a>' : ""
               }
+              ${renderHeroListenAlternates(show, primaryLink)}
               <div class="detail-action-secondary-group">
                 ${archiveTarget ? `<a class="detail-secondary-action" href="${archiveTarget}" data-detail-anchor>${show.reviewStatus === "full-review" ? "Archive review" : "Archive note"}</a>` : ""}
                 ${hasListenLinks ? '<a class="detail-secondary-action" href="#facts-links" data-detail-anchor>Facts &amp; links</a>' : ""}
@@ -203,6 +204,35 @@ function getHeroPrimaryListenLink(show) {
   }
 
   return null;
+}
+
+function renderHeroListenAlternates(show, primaryLink) {
+  if (!primaryLink) return "";
+
+  const links = show.listenLinks || {};
+  const seenHrefs = new Set([String(primaryLink.href || "").trim()]);
+  const alternates = HERO_LINK_ORDER
+    .filter((key) => key !== primaryLink.key)
+    .map((key) => ({
+      key,
+      href: String(links[key] || "").trim(),
+      label: HERO_LINK_LABELS[key] || toDisplayTag(key),
+    }))
+    .filter(({ href }) => {
+      if (!href || seenHrefs.has(href)) return false;
+      seenHrefs.add(href);
+      return true;
+    });
+
+  if (alternates.length === 0) return "";
+
+  const ariaLabels = {
+    apple: "Listen on Apple Podcasts",
+    spotify: "Listen on Spotify",
+    website: "Open the official website",
+    rss: "Open the RSS feed",
+  };
+  return `<div class="detail-listen-alternates" role="group" aria-label="More ways to listen"><span class="detail-listen-alternates-label">Also available</span><div class="detail-link-chip-row">${alternates.map(({ key, href, label }) => `<a class="detail-link-chip detail-listen-alternate" href="${escapeHtml(href)}" aria-label="${escapeHtml(ariaLabels[key] || `Open ${label}`)}" ${renderListenDiscoveryAttributes(show, key, "alternate", "show_page_hero")} target="_blank" rel="noreferrer">${escapeHtml(label)}</a>`).join("")}</div></div>`;
 }
 
 function getArchiveTarget(show) {

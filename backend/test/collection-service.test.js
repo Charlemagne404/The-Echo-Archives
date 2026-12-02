@@ -240,6 +240,42 @@ test("automated rule collections expand when a newly published show matches", as
   }
 });
 
+test("maintainer collection detail computes missing automated memberships without persisting them", async () => {
+  const context = createContext({
+    collections: [{
+      id: "completed-sci-fi",
+      title: "Completed Sci-Fi",
+      description: "Finished science fiction.",
+      kind: "rule-based",
+      automation: {
+        mode: "rule",
+        criteria: { all: [
+          { field: "completionStatus", operator: "equals", value: "finished" },
+          { field: "genres", operator: "includes", value: "sci-fi" },
+        ], any: [], not: [] },
+      },
+      showIds: ["finished-signal", "finished-station"],
+      showReasons: {},
+      coverShowIds: [],
+      intentTags: [],
+      updatedAt: "2026-08-16",
+    }],
+  });
+  try {
+    const before = context.db.prepare("SELECT COUNT(*) AS count FROM collection_memberships WHERE collection_id = ?")
+      .get("completed-sci-fi").count;
+    const detail = await context.service.getForMaintainer("completed-sci-fi");
+    const after = context.db.prepare("SELECT COUNT(*) AS count FROM collection_memberships WHERE collection_id = ?")
+      .get("completed-sci-fi").count;
+
+    assert.equal(before, 0);
+    assert.deepEqual(detail.memberships.map((entry) => entry.showId), ["finished-signal", "finished-station"]);
+    assert.equal(after, 0);
+  } finally {
+    cleanup(context);
+  }
+});
+
 test("semantic memberships retain confidence and keep borderline matches out of the public snapshot", async () => {
   const context = createContext({
     semantic: true,

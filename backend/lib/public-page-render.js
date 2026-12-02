@@ -455,6 +455,42 @@ function replaceElementText(html, id, value) {
   return html.replace(pattern, (_match, opening, closing) => `${opening}${escapeHtml(value)}${closing}`);
 }
 
+function injectArchiveStats(html, stats = {}) {
+  const values = {
+    creatorsCreatorCount: Number(stats.creatorCount) || 0,
+    creatorsShowCount: Number(stats.showCount) || 0,
+    creatorsMetadataCount: Number(stats.metadataCheckedCount) || 0,
+    creatorsReviewCount: Number(stats.fullReviewCount) || 0,
+    creatorsLastUpdated: formatArchiveDate(stats.latestUpdatedAt),
+  };
+  return Object.entries(values).reduce(
+    (rendered, [id, value]) => replaceElementText(rendered, id, value),
+    html,
+  );
+}
+
+function formatArchiveDate(value) {
+  const text = String(value || "").trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!match) return text ? "Date needs review" : "Not listed yet";
+
+  const date = new Date(`${text}T00:00:00Z`);
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getUTCFullYear() !== Number(match[1]) ||
+    date.getUTCMonth() !== Number(match[2]) - 1 ||
+    date.getUTCDate() !== Number(match[3])
+  ) {
+    return "Date needs review";
+  }
+  return new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
+
 function replaceElementContents(html, id, value) {
   const pattern = new RegExp(`(<([a-z][a-z0-9-]*)[^>]*\\bid="${escapeRegExp(id)}"[^>]*>)[\\s\\S]*?(<\\/\\2>)`, "i");
   return html.replace(pattern, (_match, opening, _tagName, closing) => `${opening}${value}${closing}`);
@@ -650,5 +686,6 @@ module.exports = {
   injectJsonBootstrap,
   injectNoIndex,
   injectStructuredData,
+  injectArchiveStats,
   safeJson,
 };

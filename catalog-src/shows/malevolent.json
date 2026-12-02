@@ -35,7 +35,8 @@
   "genres": [
     "horror",
     "mystery",
-    "thriller"
+    "thriller",
+    "drama"
   ],
   "tones": [
     "dark",
@@ -137,7 +138,7 @@
   ],
   "cast": [],
   "createdAt": "2026-06-30",
-  "updatedAt": "2026-09-14",
+  "updatedAt": "2026-12-01",
   "similarReasons": {
     "the-white-vault": "Keeps the dread intense while turning the threat colder and more environmental.",
     "tower-4": "A quieter paranoia branch if the voice-driven unease is the part you want to keep.",
@@ -170,7 +171,8 @@
       "https://www.malevolent.ca/blog/",
       "https://podcasts.apple.com/us/podcast/malevolent/id1525652021",
       "https://feeds.acast.com/public/shows/62691b95c9c07f0012550c9c",
-      "https://www.malevolent.ca/for-your-consideration/"
+      "https://www.malevolent.ca/for-your-consideration/",
+      "https://www.malevolent.ca/about/"
     ],
     "sourceCategories": [
       "Fiction",

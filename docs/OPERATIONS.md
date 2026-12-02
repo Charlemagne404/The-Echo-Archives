@@ -22,16 +22,14 @@ user and group are host-specific. The service never runs from this checkout.
 
 ## Current Release Status
 
-This runbook reflects the current 2.0 candidate implementation and generated
-catalog snapshot through **2026-09-20**. The repository contains the
-static-first product, creator discovery, rich Discovery 2.0 queries, and an
-opt-in browser-local Listener Library alongside protected submission, import,
-elevation, and collection-maintainer workflows. The generated catalog snapshot
-has 752 published shows, 517 imported records, 228 indexed-only records, 7 full
-reviews, and 54 runtime collections (47 authored plus 7 generated similarity
-companions). Gate B is complete with zero catalog blockers; six missing RSS
-links and eight runtime gaps are explicitly documented, alongside 29
-research-gap records.
+The product and operations narrative below is a dated 2.0 candidate record.
+For current catalog counts and evidence, use the canonical generated report in
+[`docs/generated/catalog-status.md`](generated/catalog-status.md), whose latest
+authored update is **2026-10-04**. That report records 752 published shows, 517
+imported records, 227 indexed-only records, 8 full reviews, and 54 runtime
+collections (47 authored plus 7 generated similarity companions). Gate B is
+complete with zero catalog blockers; six missing RSS links, eight runtime gaps,
+and 30 research-gap records are documented there.
 
 The Listener Library has no server-side table or API and is not included in
 server database backups. Browser site-data clearing removes its IndexedDB data;
@@ -365,6 +363,9 @@ writes mode-`0600`, timestamped SQLite files under
 `/var/backups/echo-archives/`. Promotion takes an additional verified backup
 immediately before switching production. No retention deletion is automatic in
 the local timer; off-site retention is applied only after a verified restore.
+Backups are built and integrity-checked in a private same-filesystem staging
+directory, then atomically published under their final `.sqlite` name, so the
+off-site selector cannot mistake an in-progress copy for a completed backup.
 
 `tools/check-database-backup.js` selects the newest `.sqlite` by modification
 time when given `--directory`; it does not search older files after validation
@@ -398,76 +399,89 @@ Before trusting the backup process for launch, copy one backup to a temporary lo
 ### Encrypted Raspberry Pi backup
 
 The production off-host destination is the dedicated Restic SFTP repository on
-the Raspberry Pi. The root-only configuration is intentionally kept outside the
-checkout:
+the Raspberry Pi through Tailscale. Credentials stay outside the checkout:
 
 - `/etc/echo-archives/pi-restic.env`
 - `/etc/echo-archives/pi-restic-password`
 - `/root/.ssh/echo-archives-pi-backup`
-- `/usr/local/sbin/echo-archives-pi-backup`
+- `/usr/local/sbin/echo-archives-offsite-restore`
+- `/usr/local/lib/echo-archives/offsite-backup-workflow.js`
 
-The root-owned manual script is retained for supervised diagnostics but is not
-referenced by automatic units because it creates a redundant fresh local backup.
+Do not print or copy the environment, password, or SSH identity into logs,
+commands, or project files.
 
 `echo-archives-offsite-backup.timer` is the only canonical automatic Pi backup
-timer. It runs at approximately 04:00 local time, after the local SQLite timer's
-03:15–03:30 window. Its oneshot service waits for `network-online.target` and
-`tailscaled.service`, proves Tailscale and root SSH reachability, selects the
-newest completed local `.sqlite` backup, and verifies a protected byte-for-byte
-staging copy in its systemd-managed state directory, outside Restic's active
-cache tree. A backup older than six hours is rejected,
-so a failed local-backup run cannot silently upload yesterday's database. The
-job builds a stable encrypted recovery inventory from that copy, importer cover
-staging, the production environment, the active Caddyfile, Echo systemd units,
-all runtime-writable publication directories and generated catalog/status files,
-and the private monitor configuration. It uploads only that stable state copy,
-requires the backup summary and snapshot metadata to match it, restores and
-byte-verifies the exact recovery subfolder, compares the exact restored tree with
-its manifest, applies the reviewed Restic retention policy, requires `restic
-check` to succeed, removes all unencrypted staging, and only then atomically
-publishes a success marker containing the full snapshot ID. It never opens the
-live database or creates a second local database backup.
+timer. It is scheduled for about 04:00 local time, after the local SQLite timer's
+03:15–03:30 window. Its oneshot service waits for network and Tailscale, proves
+root SSH reachability, selects the newest completed local `.sqlite` backup, and
+verifies a protected byte-for-byte staging copy. A backup older than six hours
+is rejected. The staged recovery inventory includes the database copy, importer
+cover staging, private runtime configuration, active unit files, and the
+runtime-writable publication paths. It never opens the live database or creates
+a second local database backup.
 
-The Restic password and SSH identity are bootstrap credentials and must have a
-separately tested owner-controlled recovery copy; storing them only inside the
-repository they unlock is not recovery.
+The off-site job follows this order: verify the initialized repository is
+reachable, acquire a host-local lock, upload a snapshot, run `restic check`,
+verify exact snapshot metadata, restore and verify representative files, then
+optionally apply retention and finally update the success marker. Restore
+verification selects exactly one SQLite backup plus
+`publication/data/archive-stats.json`, restores them beneath a mode-0700
+isolated state directory, checks SQLite integrity and foreign keys, parses the
+JSON file, and removes only that temporary directory. A failed step preserves
+the prior success marker and prevents all retention operations.
 
-Retention groups snapshots by host and `echo-archives` tag rather than by
-source path, because timestamped local backup filenames change every day.
+The backup script defaults to `ECHO_APPLY_RETENTION=0`. Without an explicit
+systemd drop-in, it preserves every remote snapshot and every local backup. The
+existing policy remains 7 daily, 5 weekly, 12 monthly, and 2 yearly remote
+snapshots, plus 30-day local retention with at least 7 copies. Only after the
+first no-prune backup and restore drill pass and the owner approves deletion
+may `/etc/systemd/system/echo-archives-offsite-backup.service.d/retention.conf`
+set `ECHO_APPLY_RETENTION=1`. The service then runs Restic retention and local
+retention only after the new snapshot passed its check and restore verification.
+The workflow rechecks that exact authorization after the shell preflight and
+before backup operations, then holds the resulting mode for that invocation.
+Removing the drop-in disables retention for subsequent invocations; it does not
+cancel retention already authorized for an in-progress run.
 
-`ProtectHome=read-only` is intentional. Do not add the live database or any
-broad home/repository path to `ReadWritePaths`. The off-site service receives
-write access only to its Restic cache, monitoring state, and the exact completed
-backup directory because it applies the owner-approved 30-day retention only
-after upload and remote verification. It never writes the live database.
+`ProtectHome=read-only` is intentional. Do not add the live database or a broad
+home/repository path to `ReadWritePaths`. The existing completed-backup write
+path is used only by the explicit local-retention path.
 
-The guarded first-time completion and repeat restore-drill procedure is:
+`deploy/complete-pi-backup-setup.sh --install-only` backs up existing installed
+files, installs tooling and unit templates, validates them, and reloads the
+systemd manager. It does not run a backup or restore, apply retention, start the
+service, or enable the timer. After reviewing the installed files and confirming
+the timer remains disabled, the first operation is a no-prune service run:
 
 ```bash
-sudo "${ECHO_SOURCE_ROOT:-/srv/echo-archives/source}/deploy/complete-pi-backup-setup.sh" --apply
+sudo "${ECHO_SOURCE_ROOT:-/srv/echo-archives/source}/deploy/complete-pi-backup-setup.sh" --install-only
+sudo systemctl start echo-archives-offsite-backup.service
+sudo systemctl show echo-archives-offsite-backup.service -p Result -p ExecMainStatus
+sudo sed -n '1,2p' /var/lib/echo-archives-monitoring/offsite-backup-success
 ```
 
-If the restore drill has already passed and only the automatic service needs
-repair, use the repair-only mode. It validates the recorded successful restore
-and does not repeat it:
+Use the full `snapshot_id` from the marker or journal for the separate selected
+restore drill:
 
 ```bash
-sudo "${ECHO_SOURCE_ROOT:-/srv/echo-archives/source}/deploy/complete-pi-backup-setup.sh" --repair-automation
+sudo /usr/local/sbin/echo-archives-offsite-restore FULL_64_CHARACTER_SNAPSHOT_ID
 ```
 
-It does not initialize a repository or restore over production. It selects the
-last successful Echo-tagged snapshot pinned by the success marker, ignoring
-newer failed-run orphans, and restores it beneath a unique `/var/tmp`
-directory, validates SQLite integrity, foreign keys, and required non-empty
-tables, then starts an isolated application as `echo-archives` on loopback port 3911
-against that restored copy. The drill requires healthy application state,
-matching catalog counts, and a representative rendered show page before
-removing only the temporary restore. It installs the canonical unit pair, runs
-the service, requires a new snapshot, checks retention and repository
-integrity, enables the timer, rejects competing Echo Archives Pi automation,
-and requires zero failed systemd units. The last successful result is recorded
-without credentials or content at
-`/var/lib/echo-archives-monitoring/pi-backup-readiness`.
+Keep retention disabled until that command passes and the owner approves the
+policy. Install the retention drop-in, run one reviewed service execution, and
+enable the daily timer as separate operations:
+
+```bash
+sudo install -d -o root -g root -m 0755 /etc/systemd/system/echo-archives-offsite-backup.service.d
+sudo install -o root -g root -m 0644 "${ECHO_SOURCE_ROOT:-/srv/echo-archives/source}/deploy/echo-archives-offsite-backup-retention.conf" /etc/systemd/system/echo-archives-offsite-backup.service.d/retention.conf
+sudo systemctl daemon-reload
+sudo systemctl start echo-archives-offsite-backup.service
+sudo systemctl enable --now echo-archives-offsite-backup.timer
+```
+
+If backup, repository check, snapshot, or restore verification fails, leave the
+timer disabled and do not install the retention drop-in. The prior success
+marker and all recovery points remain untouched on those failures.
 
 Routine checks:
 

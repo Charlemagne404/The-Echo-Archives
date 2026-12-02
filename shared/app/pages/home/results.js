@@ -1,10 +1,9 @@
 import { createEntitySearchResults } from "./entity-results.js";
+import { createNoResultsStateController } from "./empty-state.js";
 import { syncCommunityCardBadges } from "../../community.js";
-import { ARCHIVIST_ENABLED } from "../../constants.js";
 import { createDiscoveryHistoryController } from "../../discovery-history.js";
 import { setShowDiscoveryMarker, syncShowCardPresentation } from "../../render-cards.js";
 import { bucketDiscoveryPosition, getDiscoveryContentProfile } from "../../discovery-analytics.js";
-import { createCollectionHref } from "../../urls.js";
 import { getSavedHomeResultLimit, HOME_RESULTS_PAGE_SIZE, persistHomeResultLimit } from "./state.js";
 import { buildBrowseUrlState, syncBrowseUrlState } from "./url-state.js";
 import { formatResultsSummaryPrefix, matchesSelectedFilters, renderActiveBrowseState, syncHomeControls } from "./filters.js";
@@ -25,6 +24,7 @@ export function createHomeResultsController({
   filterOptionsByGroup,
   getDescriptors,
   getSelectedCollection,
+  collectionsAvailable = true,
   mostPopularController,
   previewController,
   searchPerformanceCache,
@@ -36,6 +36,7 @@ export function createHomeResultsController({
   onResultsRendered = () => {},
 }) {
   const renderEntityResults = createEntitySearchResults(elements.archiveGrid, shows);
+  const syncNoResultsState = createNoResultsStateController({ elements, collectionsAvailable });
   const showsById = new Map(shows.map((show) => [show.id, show]));
   const archiveOrderById = new Map(shows.map((show, index) => [show.id, index]));
   const applyExplicitSearchSort = createSearchSortApplier({ state, archiveOrderById });
@@ -90,51 +91,6 @@ export function createHomeResultsController({
     return personalContext?.enabled === true
       && Array.isArray(personalContext.entries)
       && personalContext.entries.length > 0;
-  }
-
-  function syncNoResultsState(isActive, discoveryResult = null, collectionRoutes = []) {
-    const mount = elements.noResultsMount;
-    if (!(mount instanceof HTMLElement)) return;
-    const existing = mount.querySelector("#noResultsMsg");
-    if (!isActive) {
-      existing?.remove();
-      return;
-    }
-    existing?.remove();
-    const state = document.createElement("div");
-    state.id = "noResultsMsg";
-    state.className = "empty-state-card";
-    const archivistAction = ARCHIVIST_ENABLED
-      ? '<button class="quick-filter" type="button" data-open-chat data-chat-initial-prompt="Help me find something finished or easy to jump into.">Ask the Archivist</button>'
-      : "";
-    const message = discoveryResult?.outcome === "requires-personal-context"
-      ? "This request depends on private listening history, which public search does not use."
-      : discoveryResult?.outcome === "needs-clarification"
-        ? "That request needs a clearer choice. Edit the search or filters to choose what you mean."
-        : discoveryResult?.outcome === "no-results"
-          ? "No shows met every requested condition. Edit the search or filters to broaden it; Echo kept those conditions strict."
-          : collectionRoutes.length
-            ? "That query matches a curated collection. Open its existing listening path."
-            : "Nothing matched that search. Try a broader term, clear a filter, or browse collections.";
-    state.innerHTML = `
-      <p>${message}</p>
-      <div class="empty-state-actions">
-        <button id="clearResultsState" class="quick-filter" type="button">Clear filters</button>
-        <a class="collection-action" href="/collections">Browse collections</a>
-        ${archivistAction}
-        <a class="collection-action" href="/submit">Submit or correct a show</a>
-      </div>`;
-    const actions = state.querySelector(".empty-state-actions");
-    collectionRoutes.slice(0, 3).forEach((collection) => {
-      const link = document.createElement("a");
-      link.className = "collection-action";
-      link.href = createCollectionHref(collection.id);
-      link.textContent = `Open ${collection.title}`;
-      link.dataset.discoveryCollectionId = collection.id;
-      link.dataset.discoverySurface = "home_collection_results";
-      actions?.prepend(link);
-    });
-    mount.appendChild(state);
   }
 
   function hasMoreResults() {

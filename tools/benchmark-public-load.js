@@ -32,6 +32,15 @@ function percentile(values, q) {
   return sorted[Math.max(0, Math.ceil(sorted.length * q) - 1)] || 0;
 }
 
+function summarizeTimings(values) {
+  return {
+    requests: values.length,
+    p50Ms: +percentile(values, .5).toFixed(1),
+    p95Ms: +percentile(values, .95).toFixed(1),
+    maxMs: +percentile(values, 1).toFixed(1),
+  };
+}
+
 async function main() {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "echo-public-load-"));
   const port = await freePort();
@@ -80,6 +89,9 @@ async function main() {
     const pool = profile === "browse" ? browse : profile === "search" ? searches : ["crawler", "links"].includes(profile) ? paths : mixed;
     const initialCount = ["crawler", "links"].includes(profile) && count === 0 ? pool.length : count;
     const timings = [];
+    const slowestRequests = [];
+    const routeVisits = new Map();
+    const visitTimings = { first: [], repeat: [] };
     const statuses = {};
     const linkedPaths = new Set();
     const broken = [];
@@ -88,6 +100,11 @@ async function main() {
     const cheerio = profile === "links" ? require(path.join(root, "backend", "node_modules", "cheerio")) : null;
     const start = performance.now();
     const resourceSamples = [];
+    function recordRequest(route, elapsedMs, status, visit) {
+      slowestRequests.push({ route, elapsedMs: +elapsedMs.toFixed(1), status, visit });
+      slowestRequests.sort((a, b) => b.elapsedMs - a.elapsedMs);
+      if (slowestRequests.length > 10) slowestRequests.length = 10;
+    }
     function sampleResources() {
       try {
         const output = execFileSync("ps", ["-o", "rss=,time=", "-p", String(server.pid)], { encoding: "utf8" }).trim().split(/\s+/);
@@ -104,12 +121,18 @@ async function main() {
       async function worker() {
         while (next < routes.length) {
           const route = routes[next++];
+          const priorVisits = routeVisits.get(route) || 0;
+          routeVisits.set(route, priorVisits + 1);
+          const visit = priorVisits === 0 ? "first" : "repeat";
           const started = performance.now();
           try {
             const response = await fetch(`${origin}${route}`, { signal: AbortSignal.timeout(15000) });
             const body = collectLinks && response.headers.get("content-type")?.includes("text/html") ? await response.text() : null;
             if (body === null) await response.arrayBuffer();
-            timings.push(performance.now() - started);
+            const elapsedMs = performance.now() - started;
+            timings.push(elapsedMs);
+            visitTimings[visit].push(elapsedMs);
+            recordRequest(route, elapsedMs, response.status, visit);
             statuses[response.status] = (statuses[response.status] || 0) + 1;
             if (response.status >= 400) broken.push(`${route} (${response.status})`);
             if (body !== null && response.ok) {
@@ -141,6 +164,9 @@ async function main() {
               });
             }
           } catch {
+            const elapsedMs = performance.now() - started;
+            visitTimings[visit].push(elapsedMs);
+            recordRequest(route, elapsedMs, "networkError", visit);
             statuses.networkError = (statuses.networkError || 0) + 1;
             broken.push(`${route} (network error)`);
           }
@@ -156,7 +182,7 @@ async function main() {
     sampleResources();
     let rssKb = null;
     try { rssKb = Number(execFileSync("ps", ["-o", "rss=", "-p", String(server.pid)], { encoding: "utf8" }).trim()); } catch { /* optional */ }
-    console.log(JSON.stringify({ profile, catalogueRoutes: paths.length, uniqueInternalLinks: profile === "links" ? linkedPaths.size : null, concurrency, requests: total, startupMs: +startupMs.toFixed(1), elapsedMs: +elapsedMs.toFixed(1), requestsPerSecond: +(total * 1000 / elapsedMs).toFixed(1), p50Ms: +percentile(timings, .5).toFixed(1), p95Ms: +percentile(timings, .95).toFixed(1), p99Ms: +percentile(timings, .99).toFixed(1), statuses, seoFailures: seoFailures.slice(0, 30), broken: broken.slice(0, 30), resourceSamples, rssMb: rssKb ? +(rssKb / 1024).toFixed(1) : null }));
+    console.log(JSON.stringify({ profile, catalogueRoutes: paths.length, uniqueInternalLinks: profile === "links" ? linkedPaths.size : null, concurrency, requests: total, startupMs: +startupMs.toFixed(1), elapsedMs: +elapsedMs.toFixed(1), requestsPerSecond: +(total * 1000 / elapsedMs).toFixed(1), p50Ms: +percentile(timings, .5).toFixed(1), p95Ms: +percentile(timings, .95).toFixed(1), p99Ms: +percentile(timings, .99).toFixed(1), statuses, routeVisitLatency: { first: summarizeTimings(visitTimings.first), repeat: summarizeTimings(visitTimings.repeat) }, slowestRequests, seoFailures: seoFailures.slice(0, 30), broken: broken.slice(0, 30), resourceSamples, rssMb: rssKb ? +(rssKb / 1024).toFixed(1) : null }));
     if (broken.length || seoFailures.length) process.exitCode = 1;
   } finally {
     server.kill("SIGTERM");

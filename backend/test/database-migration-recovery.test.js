@@ -19,6 +19,7 @@ const RESET_MIGRATION = "community-device-voting-reset-2026-06-21";
 const STATUS_MIGRATION = "catalog-import-v2-statuses-2026-07-14";
 const FTS_MIGRATION = "catalog-import-v2-fts-backfill-2026-07-14";
 const ANALYTICS_MIGRATION = "first-party-analytics-2026-09-15";
+const IMPORT_RETENTION_MIGRATION = "catalog-import-copy-retention-owners-2026-12-02";
 
 const REQUIRED_TABLES = [
   "app_migrations",
@@ -28,6 +29,7 @@ const REQUIRED_TABLES = [
   "rating_events",
   "community_abuse_events",
   "show_submissions",
+  "submission_events",
   "published_listener_reviews",
   "listener_review_helpful_votes",
   "catalog_import_candidates",
@@ -52,6 +54,11 @@ const REQUIRED_TABLES = [
   "analytics_events",
   "analytics_visitors",
   "catalog_import_candidates_fts",
+  "catalog_import_retention_queue",
+  "catalog_import_retention_state",
+  "catalog_import_retention_source_owners",
+  "catalog_import_retention_cache_owners",
+  "catalog_import_retention_unsafe_candidates",
 ];
 
 const REQUIRED_INDEXES = [
@@ -66,6 +73,7 @@ const REQUIRED_INDEXES = [
   "idx_rating_events_podcast",
   "idx_show_submissions_status",
   "idx_show_submissions_import_candidate",
+  "idx_submission_events_timeline",
   "idx_catalog_import_candidates_status",
   "idx_catalog_import_candidates_scope",
   "idx_catalog_import_candidates_source",
@@ -75,12 +83,30 @@ const REQUIRED_INDEXES = [
   "idx_catalog_discovery_jobs_claim",
   "idx_collection_memberships_collection",
   "idx_collection_memberships_show",
+  "idx_catalog_import_retention_queue_candidate",
+  "idx_catalog_import_retention_source_owner_id",
+  "idx_catalog_import_retention_cache_owner_key",
+  "idx_catalog_import_candidates_duplicate_ref",
+  "idx_catalog_import_candidates_last_run",
+  "idx_catalog_import_jobs_run",
+  "idx_catalog_import_evidence_submission_owner",
+  "idx_catalog_import_sources_key_candidate",
 ];
 
 const REQUIRED_FTS_TRIGGERS = [
   "catalog_import_candidates_fts_insert",
   "catalog_import_candidates_fts_delete",
   "catalog_import_candidates_fts_update",
+];
+
+const REQUIRED_RETENTION_TRIGGERS = [
+  "catalog_import_retention_queue_insert",
+  "catalog_import_retention_queue_update",
+  "catalog_import_retention_objective_owner_insert",
+  "catalog_import_retention_objective_owner_update",
+  "catalog_import_retention_evidence_owner_insert",
+  "catalog_import_retention_evidence_owner_update",
+  "catalog_import_retention_evidence_owner_delete",
 ];
 
 // Snapshot of the real 9f17ec21 state: device voting exists, but import-v2,
@@ -375,6 +401,7 @@ function assertCurrentSchema(db) {
       "facts_reviewed_revision", "discovery_source_id", "discovery_run_id",
     ],
     catalog_import_sources: ["http_status", "etag", "last_modified", "payload_hash", "payload_gzip", "raw_truncated", "raw_compacted"],
+    catalog_import_field_evidence: ["source_submission_id"],
     catalog_import_runs: ["updated_at", "started_at", "completed_at"],
     published_listener_reviews: ["voice_acting_score", "sound_design_score", "story_score", "characters_score", "ads_score", "length_score"],
   })) {
@@ -386,6 +413,7 @@ function assertCurrentSchema(db) {
   for (const index of REQUIRED_INDEXES) assert.ok(indexes.has(index), `missing index ${index}`);
   const triggers = sqliteNames(db, "trigger");
   for (const trigger of REQUIRED_FTS_TRIGGERS) assert.ok(triggers.has(trigger), `missing trigger ${trigger}`);
+  for (const trigger of REQUIRED_RETENTION_TRIGGERS) assert.ok(triggers.has(trigger), `missing trigger ${trigger}`);
   assertDatabaseIntegrity(db);
 }
 
@@ -680,7 +708,7 @@ test("historical pre-import-v2 schema migrates, preserves records, and rebuilds 
   try {
     db = openDatabase(dbPath);
     assertCurrentSchema(db);
-    assertMigrationMarkers(db, [RESET_MIGRATION, STATUS_MIGRATION, FTS_MIGRATION, ANALYTICS_MIGRATION]);
+    assertMigrationMarkers(db, [RESET_MIGRATION, STATUS_MIGRATION, FTS_MIGRATION, ANALYTICS_MIGRATION, IMPORT_RETENTION_MIGRATION]);
 
     assert.deepEqual(db.prepare(`
       SELECT id, title, created_at, updated_at, metadata_json
@@ -768,12 +796,70 @@ test("pre-device-voting historical state migrates with its explicit rating reset
   try {
     db = openDatabase(dbPath);
     assertCurrentSchema(db);
-    assertMigrationMarkers(db, [RESET_MIGRATION, STATUS_MIGRATION, FTS_MIGRATION, ANALYTICS_MIGRATION]);
+    assertMigrationMarkers(db, [RESET_MIGRATION, STATUS_MIGRATION, FTS_MIGRATION, ANALYTICS_MIGRATION, IMPORT_RETENTION_MIGRATION]);
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM rating_submissions").get().count, 0);
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM rating_events").get().count, 0);
     assert.equal(db.prepare("SELECT title FROM podcasts WHERE id = ?").get("pre-device-show").title, "Pre-device Show");
     assert.equal(db.prepare("SELECT notes FROM show_submissions WHERE id = ?").get("pre-device-submission").notes, "Non-rating data should survive the device-voting migration.");
     assert.equal(db.prepare("SELECT priority FROM show_submissions WHERE id = ?").get("pre-device-submission").priority, "normal");
+  } finally {
+    db?.close();
+    cleanupRoot(root);
+  }
+});
+
+test("import evidence provenance column migrates without rewriting legacy evidence", () => {
+  const root = createTempRoot("import-evidence-provenance-migration");
+  const dbPath = path.join(root, "community.sqlite");
+  let db = openDatabase(dbPath);
+  try {
+    const importStore = createImportStore({ db });
+    const candidate = importStore.createCandidate({ id: "legacy-evidence-candidate", title: "Legacy Evidence" });
+    importStore.appendFieldEvidence(candidate.id, [{
+      fieldName: "title",
+      value: "Legacy Evidence",
+      sourceType: "submission",
+      method: "listener-submission",
+    }]);
+    const existing = db.prepare("SELECT id, value_json FROM catalog_import_field_evidence WHERE candidate_id = ?").get(candidate.id);
+
+    db.exec(`
+      DROP TRIGGER catalog_import_retention_queue_insert;
+      DROP TRIGGER catalog_import_retention_queue_update;
+      DROP TRIGGER catalog_import_retention_objective_owner_insert;
+      DROP TRIGGER catalog_import_retention_objective_owner_update;
+      DROP TRIGGER catalog_import_retention_evidence_owner_insert;
+      DROP TRIGGER catalog_import_retention_evidence_owner_update;
+      DROP TRIGGER catalog_import_retention_evidence_owner_delete;
+      DROP INDEX idx_catalog_import_candidates_duplicate_ref;
+      DROP INDEX idx_catalog_import_candidates_last_run;
+      DROP INDEX idx_catalog_import_jobs_run;
+      DROP INDEX idx_catalog_import_evidence_submission_owner;
+      DROP INDEX idx_catalog_import_sources_key_candidate;
+      DROP TABLE catalog_import_retention_unsafe_candidates;
+      DROP TABLE catalog_import_retention_cache_owners;
+      DROP TABLE catalog_import_retention_source_owners;
+      DROP TABLE catalog_import_retention_state;
+      DROP TABLE catalog_import_retention_queue;
+      DELETE FROM app_migrations
+      WHERE id IN (
+        'catalog-import-copy-retention-owners-2026-12-02',
+        'catalog-import-retention-cache-owner-index-2026-12-02'
+      );
+    `);
+    db.exec("ALTER TABLE catalog_import_field_evidence DROP COLUMN source_submission_id");
+    db.close();
+    db = openDatabase(dbPath);
+
+    assertCurrentSchema(db);
+    assert.deepEqual(db.prepare(`
+      SELECT id, value_json, source_submission_id
+      FROM catalog_import_field_evidence WHERE candidate_id = ?
+    `).get(candidate.id), {
+      ...existing,
+      source_submission_id: "",
+    });
+    assert.equal(createImportStore({ db }).getCandidate(candidate.id).fieldEvidence[0].sourceSubmissionId, "");
   } finally {
     db?.close();
     cleanupRoot(root);

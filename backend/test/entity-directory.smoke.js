@@ -52,6 +52,9 @@ for (const width of [1440, 1024, 768, 390, 320]) {
       await page.locator('[data-entity-filter="all"]').click();
       assert.ok((await page.getByRole("searchbox").boundingBox()).width > 100);
       assert.equal(await page.locator("h1").innerText(), "Production companies, studios & networks");
+      assert.match(await page.locator(".entity-hero-copy").innerText(), /individual writers, actors, narrators, and other credited creators through archive search/i);
+      await page.locator(".entity-faq details").first().locator("summary").click();
+      assert.match(await page.locator(".entity-faq").innerText(), /Find individual writers, actors, narrators, and other credited creators through archive search or the credits on a show page/i);
       assert.equal(await page.locator(".entity-seo-intro").count(), 0);
       assert.equal(await page.locator(".entity-faq details").count(), 3);
       const nav = width < 960 ? ".site-mobile-primary-nav" : ".site-nav";
@@ -61,6 +64,7 @@ for (const width of [1440, 1024, 768, 390, 320]) {
           ? ["/", "/collections", "/creators", "/submit"]
           : ["/", "/collections", "/creators", "/about", "/submit", "/for-creators"],
       );
+      assert.equal(await page.locator(`${nav} a[href="/creators"]`).innerText(), "Studios & Networks");
       assert.ok(await page.locator(`${nav} a[href="/submit"]`).isVisible());
       assert.ok(await page.locator(`${nav} a[href="/creators"][aria-current="page"]`).isVisible());
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));

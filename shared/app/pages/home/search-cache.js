@@ -24,7 +24,9 @@ export function createHomeSearchPerformanceCache({
   discoveryAdapter = null,
   catalogueRevision = "",
 }) {
-  const activeSimilarityIndex = similarityIndex || archiveSimilarity?.createSimilarityIndex?.({ shows, collections }) || null;
+  let activeSimilarityIndex = similarityIndex
+    || archiveSimilarity?.createSimilarityIndex?.({ shows: addRuntimeEvidence(shows, runtimeEvidence), collections })
+    || null;
   const activeDiscoveryAdapter = discoveryAdapter || createHomeDiscoveryAdapter({
     shows,
     runtimeEvidence,
@@ -33,9 +35,7 @@ export function createHomeSearchPerformanceCache({
     similarityIndex: activeSimilarityIndex,
     catalogueRevision: catalogueRevision || `${globalThis.document?.body?.dataset.searchIndexVersion || "search"}:${globalThis.document?.body?.dataset.collectionsVersion || "collections"}`,
   });
-  let personalSimilarityIndex = similarityIndex
-    || archiveSimilarity?.createSimilarityIndex?.({ shows: addRuntimeEvidence(shows, runtimeEvidence), collections })
-    || null;
+  let personalSimilarityIndex = activeSimilarityIndex;
   let personalizeDiscoveryResult = createPersonalDiscoveryPersonalizer({
     shows,
     similarityIndex: personalSimilarityIndex,
@@ -43,18 +43,22 @@ export function createHomeSearchPerformanceCache({
   });
   if (runtimeEvidencePromise && typeof runtimeEvidencePromise.then === "function") {
     void runtimeEvidencePromise.then((records) => {
-      activeDiscoveryAdapter?.setRuntimeEvidence(records);
+      let nextSimilarityIndex = activeSimilarityIndex;
       if (!similarityIndex && archiveSimilarity?.createSimilarityIndex && Array.isArray(records) && records.length) {
-        personalSimilarityIndex = archiveSimilarity.createSimilarityIndex({
+        nextSimilarityIndex = archiveSimilarity.createSimilarityIndex({
           shows: addRuntimeEvidence(shows, records),
           collections,
         });
+        activeSimilarityIndex = nextSimilarityIndex;
+        personalSimilarityIndex = nextSimilarityIndex;
+        activeDiscoveryAdapter?.setSimilarityIndex?.(nextSimilarityIndex);
         personalizeDiscoveryResult = createPersonalDiscoveryPersonalizer({
           shows,
           similarityIndex: personalSimilarityIndex,
           scope: "search",
         });
       }
+      activeDiscoveryAdapter?.setRuntimeEvidence(records, nextSimilarityIndex);
     });
   }
   const collectionShowIdSets = new Map();

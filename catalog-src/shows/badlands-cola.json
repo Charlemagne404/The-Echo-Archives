@@ -26,7 +26,9 @@
     "pocketCasts": ""
   },
   "genres": [
-    "drama"
+    "drama",
+    "mystery",
+    "horror"
   ],
   "tones": [
     "dark",
@@ -603,6 +605,16 @@
           "sources": [
             "https://anchor.fm/s/9b66e068/podcast/rss"
           ]
+        },
+        "genres": {
+          "confidence": 1,
+          "method": "official-show-description",
+          "sources": [
+            {
+              "sourceType": "website",
+              "sourceUrl": "https://www.badlandscola.com/"
+            }
+          ]
         }
       },
       "importedAt": "2026-08-14T20:55:26.940Z",
@@ -626,15 +638,15 @@
         "title": "b3e107d75461554b3514b8a679bbc3b32bf38c829cf15b51c0c0f924c2dd93f6",
         "subtitle": "a437e226c1a5e297645396cee3872a3bea5eca6707d684eedd7e7d654ee21bd5",
         "description": "c7eca9825827ffb0c8c81919f88d2fbc3e9ea596bf05c173bbb4f19a6fd7a985",
-        "cover": "a0af75ef1d0849c16fee5fd05197fe83b2f0520a33d84114958c9463b83a3265",
+        "cover": "c1141c251cb80fb6e660dbd49f0b1fc82161b26ff220b2e2cde5f9fa3eff71f6",
         "coverAlt": "3601b31210703edd1451b12add86404e980d091c182979240e3f37ef24202e83",
         "releaseStatus": "eb8bf0d80db323992f6b634aab492b1e6d9e96a8e87a511c2a0db75ab929452c",
         "completionStatus": "683144a12969e0fd85512737e57b4db93ed15ee760906165a5516d581a77889a",
         "listenLinks": "6ba21b3e126ccd8d401b34ef0d7531e731d911511af1e1dfcc01eb065e065663",
         "officialLinks": "d1401d8e6ebf2695dc5519cfe96fa4e55d08374aebb089cfe34e2b9f2191e0c9",
-        "genres": "6622d62da884ea6da9425137a8d761ce6764ab863087e55fb0d1dba4a063a2c7",
-        "tags": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-        "formats": "1c319a0f33cd7d85a56f7b7241121abbf6e328882129afb94f9f1ed347756b3a",
+        "genres": "5d8f7c439a5907113db28203040f0e828d7b243b5287379119b80ba1a5cd4dbc",
+        "tags": "e6a016f07791b8cffd1f90c37a93093cf506efe902ea7d44eeec848aab0b237a",
+        "formats": "ccaff2679ec0db605a0aeac580f22995748c5dd17e29543a880dac4383bdff9e",
         "aliases": "80e19e71e683cdd0db9c956cfa79b59971cc164636fcb78fb5277a4edf7811d9",
         "languages": "3a8d42ad01e01492ef4f7a44baf50bbaa34184e82870e129a3bcdb499224e246",
         "transcriptLanguages": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -644,7 +656,8 @@
         "creators": "0c91a440a2e71e6fd6012ecc6c2757e3eeb69c5b36c85722596c5b5d0f07c671",
         "cast": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "availability": "4a026402c0761d5d1890d0b441d1216ac6b09aebd37753c585d4932564a0f4c5",
-        "verification": "f38de5a1f534a728af87a2f889231af0304a71e386a1a424eb454e83e38fefba"
+        "verification": "365f64b045030ddb252c52b60b2e967353d805f9ce0c3a9bdcf6cc9e74f2ca55",
+        "provenance": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
       },
       "optionalGaps": [
         "Structured creator/cast/production credits were not exposed by the sources.",
@@ -665,7 +678,7 @@
   },
   "featured": false,
   "createdAt": "2026-08-14",
-  "updatedAt": "2026-09-17",
+  "updatedAt": "2026-12-01",
   "creatorId": "renee-taylor-klint",
   "networkId": "badlands-cola",
   "discovery": {

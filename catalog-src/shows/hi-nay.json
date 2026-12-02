@@ -20,7 +20,9 @@
     "pocketCasts": ""
   },
   "genres": [
-    "drama"
+    "drama",
+    "supernatural",
+    "horror"
   ],
   "tones": [
     "dark",
@@ -142,7 +144,8 @@
       "https://shows.acast.com/hi-nay/episodes/episode-88-nasagip-saved",
       "https://shows.acast.com/hi-nay",
       "https://feeds.acast.com/public/shows/hi-nay",
-      "https://podcasts.apple.com/us/podcast/hi-nay/id1549371727?uo=4"
+      "https://podcasts.apple.com/us/podcast/hi-nay/id1549371727?uo=4",
+      "https://hinaypod.com/"
     ],
     "sourceCategories": [
       "Fiction",
@@ -789,6 +792,16 @@
             "https://shows.acast.com/hi-nay/episodes",
             "https://shows.acast.com/hi-nay/episodes/episode-88-nasagip-saved"
           ]
+        },
+        "genres": {
+          "confidence": 1,
+          "method": "official-show-description",
+          "sources": [
+            {
+              "sourceType": "website",
+              "sourceUrl": "https://hinaypod.com/"
+            }
+          ]
         }
       },
       "importedAt": "2026-07-21T13:55:20.746Z",
@@ -818,9 +831,9 @@
         "completionStatus": "25af55abd9733b4a44e08264a88a5da7699b432f9f869faf2427fae79e10423a",
         "listenLinks": "1a13b42a1f5b763be58a70f989e62774e81a7076b11c0ddf285d33fd2fe673de",
         "officialLinks": "cb935e69657a7f082ae81d61ef9c35e233bd414444004737aa945f196b0d54d1",
-        "genres": "6622d62da884ea6da9425137a8d761ce6764ab863087e55fb0d1dba4a063a2c7",
-        "tags": "fe9dbd10b86859e86ef0927f866219057264fcf52331f157e7930197b42ca632",
-        "formats": "58b03f4f054184434d0359b395ad0e9d2bd2f75383131e39a28ea0b64abd6911",
+        "genres": "7ccc6097ffbd207609338b79e7f3d9b97a3cb31b14ba7da2764df459c98a5157",
+        "tags": "65ff43ec70d99a48ec26f4e2de40d3dc880f8571ade47f3a5745aca2185ad422",
+        "formats": "51adfc96ac0fbe8134bb0261e28ee1e387ff0f9c3aa32a1fbe925943cd4e0f0f",
         "aliases": "c2e9e5c34cf5ada398b8885fa4e43c930276fdd89a41eabb936cefb5cbdd4a9d",
         "languages": "3a8d42ad01e01492ef4f7a44baf50bbaa34184e82870e129a3bcdb499224e246",
         "transcriptLanguages": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -830,7 +843,8 @@
         "creators": "c48e52ac465cf8f1402bb344e0c647a2ce3c458364c321f9f2ffa507daacf52b",
         "cast": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "availability": "4a026402c0761d5d1890d0b441d1216ac6b09aebd37753c585d4932564a0f4c5",
-        "verification": "424f3a1dbc80566f6ad8690992f6d0bf573d45f08594dd91d55ce61c4bd52e37"
+        "verification": "424f3a1dbc80566f6ad8690992f6d0bf573d45f08594dd91d55ce61c4bd52e37",
+        "provenance": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
       },
       "optionalGaps": [
         "Structured creator/cast/production credits were not exposed by the sources.",
@@ -840,7 +854,7 @@
   },
   "featured": false,
   "createdAt": "2026-07-21",
-  "updatedAt": "2026-07-21",
+  "updatedAt": "2026-12-01",
   "creatorId": "motzie-dapul",
   "discovery": {
     "voiceStyle": "mixed",

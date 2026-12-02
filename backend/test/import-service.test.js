@@ -14,16 +14,25 @@ const { readCatalogSource } = require("../../tools/lib/catalog-source");
 
 const repositoryRoot = path.resolve(__dirname, "../..");
 const coverBytes = fs.readFileSync(path.join(repositoryRoot, "images/covers/archive-81.jpg"));
+const alternateCoverBytes = fs.readFileSync(path.join(repositoryRoot, "images/covers/alice-isnt-dead.jpg"));
 
 function writeJson(filePath, value) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-function createTempImportContext({ shows = [], collections = [], fetchImpl, onPublished = null } = {}) {
+function createTempImportContext({
+  shows = [],
+  collections = [],
+  fetchImpl,
+  onPublished = null,
+  staticRootForTempDir = null,
+  stagingRootForTempDir = null,
+} = {}) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "echo-import-v2-"));
   const dbPath = path.join(tempDir, "community.sqlite");
-  const siteRoot = path.join(tempDir, "site");
+  const siteRoot = typeof staticRootForTempDir === "function" ? staticRootForTempDir(tempDir) : path.join(tempDir, "site");
+  const stagingRoot = typeof stagingRootForTempDir === "function" ? stagingRootForTempDir(tempDir) : "";
   writeJson(path.join(siteRoot, "data/shows.json"), shows);
   writeJson(path.join(siteRoot, "data/collections.json"), collections);
   const db = openDatabase(dbPath);
@@ -35,6 +44,7 @@ function createTempImportContext({ shows = [], collections = [], fetchImpl, onPu
     config: {
       DB_PATH: dbPath,
       DATA_ROOT: tempDir,
+      ...(stagingRoot ? { IMPORT_STAGING_ROOT: stagingRoot } : {}),
       PODCAST_INDEX_API_KEY: "",
       PODCAST_INDEX_API_SECRET: "",
       PODCAST_INDEX_USER_AGENT: "Echo Import Tests",
@@ -53,6 +63,42 @@ function cleanup(context) {
   context.service.stop();
   context.db.close();
   fs.rmSync(context.tempDir, { recursive: true, force: true });
+}
+
+function createServiceWithCatalogCommitFailure(context) {
+  const serviceModulePath = require.resolve("../lib/services/import-service");
+  const catalogSourceModule = require("../../tools/lib/catalog-source");
+  const originalServiceModule = require.cache[serviceModulePath];
+  const originalWriter = catalogSourceModule.writeShowRecordsAtomically;
+  catalogSourceModule.writeShowRecordsAtomically = (...args) => {
+    const transaction = originalWriter(...args);
+    const commit = transaction.commit;
+    transaction.commit = () => {
+      commit();
+      throw new Error("simulated catalog commit failure");
+    };
+    return transaction;
+  };
+  delete require.cache[serviceModulePath];
+  let createService;
+  try {
+    createService = require(serviceModulePath).createImportService;
+  } finally {
+    catalogSourceModule.writeShowRecordsAtomically = originalWriter;
+    delete require.cache[serviceModulePath];
+    if (originalServiceModule) require.cache[serviceModulePath] = originalServiceModule;
+  }
+  return createService({
+    store: context.store,
+    staticRoot: context.siteRoot,
+    config: {
+      DB_PATH: path.join(context.tempDir, "community.sqlite"),
+      DATA_ROOT: context.tempDir,
+      IMPORT_AUTO_WORKER: false,
+      IMPORT_FETCH_TIMEOUT_MS: 2_000,
+    },
+    fetchImpl: sourceRichFetch(),
+  });
 }
 
 test("ordinary discovery publication scope excludes non-English and actual-play/TTRPG candidates", () => {
@@ -139,6 +185,667 @@ test("seed upsert reuses exact identities and queues persistent work", async () 
   }
 });
 
+test("a delayed prepare worker cannot overwrite a candidate after its lease is reclaimed", async () => {
+  let releaseFirstFetch;
+  let signalFirstFetch;
+  const firstFetchStarted = new Promise((resolve) => { signalFirstFetch = resolve; });
+  const blockedFirstFetch = new Promise((resolve) => { releaseFirstFetch = resolve; });
+  const firstFetch = async (url, init) => {
+    if (String(url) === "https://example.com/feed.xml") {
+      signalFirstFetch();
+      await blockedFirstFetch;
+      return new Response(rssDocument({ title: "Stale Worker Signal" }), { status: 200, headers: { "content-type": "application/rss+xml" } });
+    }
+    return sourceRichFetch()(url, init);
+  };
+  const context = createTempImportContext({ fetchImpl: firstFetch });
+  let secondService;
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"] });
+    const firstRun = context.service.processPendingJobs();
+    await firstFetchStarted;
+    const job = context.store.getRun(seeded.runId).jobs[0];
+    context.db.prepare("UPDATE catalog_import_jobs SET lease_expires_at='2000-01-01T00:00:00Z' WHERE id=?").run(job.id);
+
+    secondService = createImportService({
+      store: context.store,
+      staticRoot: context.siteRoot,
+      config: { DB_PATH: path.join(context.tempDir, "community.sqlite"), DATA_ROOT: context.tempDir, IMPORT_AUTO_WORKER: false, IMPORT_FETCH_TIMEOUT_MS: 2_000 },
+      fetchImpl: sourceRichFetch(),
+    });
+    await secondService.processPendingJobs();
+    const currentCandidate = context.service.getForMaintainer(seeded.candidateIds[0]);
+    assert.equal(currentCandidate.title, "Signal Lost");
+
+    releaseFirstFetch();
+    await firstRun;
+    const afterStaleWorker = context.service.getForMaintainer(seeded.candidateIds[0]);
+    assert.equal(afterStaleWorker.title, currentCandidate.title);
+    assert.equal(afterStaleWorker.status, currentCandidate.status);
+    assert.equal(afterStaleWorker.sourceHealth.healthy, currentCandidate.sourceHealth.healthy);
+  } finally {
+    releaseFirstFetch();
+    secondService?.stop();
+    cleanup(context);
+  }
+});
+
+test("a delayed stale cover fetch cannot erase the reclaimed worker's staged cover", async () => {
+  let releaseFirstCover;
+  let signalFirstCover;
+  const firstCoverStarted = new Promise((resolve) => { signalFirstCover = resolve; });
+  const blockedFirstCover = new Promise((resolve) => { releaseFirstCover = resolve; });
+  const baseFetch = sourceRichFetch();
+  const firstFetch = async (url, init) => {
+    if (String(url) === "https://example.com/cover.jpg") {
+      signalFirstCover();
+      await blockedFirstCover;
+      return new Response(alternateCoverBytes, { status: 200, headers: { "content-type": "image/jpeg" } });
+    }
+    return baseFetch(url, init);
+  };
+  const context = createTempImportContext({ fetchImpl: firstFetch });
+  let secondService;
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"] });
+    const firstRun = context.service.processPendingJobs();
+    await firstCoverStarted;
+    const job = context.store.getRun(seeded.runId).jobs[0];
+    context.db.prepare("UPDATE catalog_import_jobs SET lease_expires_at='2000-01-01T00:00:00Z' WHERE id=?").run(job.id);
+
+    secondService = createImportService({
+      store: context.store,
+      staticRoot: context.siteRoot,
+      config: { DB_PATH: path.join(context.tempDir, "community.sqlite"), DATA_ROOT: context.tempDir, IMPORT_AUTO_WORKER: false, IMPORT_FETCH_TIMEOUT_MS: 2_000 },
+      fetchImpl: sourceRichFetch(),
+    });
+    await secondService.processPendingJobs();
+    const currentCandidate = context.service.getForMaintainer(seeded.candidateIds[0]);
+    const currentStagePath = currentCandidate.coverStage.stagedPath;
+    assert.ok(fs.existsSync(currentStagePath));
+    assert.deepEqual(fs.readFileSync(currentStagePath), coverBytes);
+
+    releaseFirstCover();
+    await firstRun;
+    const afterStaleWorker = context.service.getForMaintainer(seeded.candidateIds[0]);
+    assert.equal(afterStaleWorker.coverStage.stagedPath, currentStagePath);
+    assert.ok(fs.existsSync(currentStagePath));
+    assert.deepEqual(fs.readFileSync(currentStagePath), coverBytes);
+    assert.equal(fs.readdirSync(path.join(context.tempDir, "import-staging", "covers")).length, 1, "stale cleanup removes only the stale lease's unreferenced directory");
+  } finally {
+    releaseFirstCover();
+    secondService?.stop();
+    cleanup(context);
+  }
+});
+
+test("successful preparation replacement removes only the candidate's previous staged cover", async () => {
+  const context = createTempImportContext({ fetchImpl: sourceRichFetch() });
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"], autoHydrate: true });
+    const firstCandidate = context.service.getForMaintainer(seeded.candidateIds[0]);
+    const firstStagePath = firstCandidate.coverStage.stagedPath;
+    const firstStageDirectory = path.dirname(firstStagePath);
+
+    const rerun = await context.service.hydrateForMaintainer(firstCandidate.id, "CA");
+    const replacement = context.service.getForMaintainer(firstCandidate.id);
+    assert.equal(rerun.status, "ready");
+    assert.notEqual(replacement.coverStage.stagedPath, firstStagePath);
+    assert.ok(fs.existsSync(replacement.coverStage.stagedPath));
+    assert.equal(fs.existsSync(firstStagePath), false);
+    assert.equal(fs.existsSync(firstStageDirectory), false);
+    const candidateCoverDirectories = fs.readdirSync(path.join(context.tempDir, "import-staging", "covers"));
+    assert.deepEqual(candidateCoverDirectories, [path.basename(path.dirname(replacement.coverStage.stagedPath))]);
+  } finally {
+    cleanup(context);
+  }
+});
+
+test("closing a prepared candidate releases its private staged cover", async () => {
+  const context = createTempImportContext({ fetchImpl: sourceRichFetch() });
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"], autoHydrate: true });
+    const candidate = context.service.getForMaintainer(seeded.candidateIds[0]);
+    const stagedPath = candidate.coverStage.stagedPath;
+    const stagedDirectory = path.dirname(stagedPath);
+
+    const rejected = await context.service.reviewForMaintainer(candidate.id, {
+      status: "rejected",
+      reviewedBy: "CA",
+    }, "CA");
+
+    assert.equal(rejected.status, "rejected");
+    assert.equal(rejected.reviewedBy, "CA");
+    assert.equal(Object.hasOwn(rejected.coverStage, "stagedPath"), false, "the cover evidence remains private without retaining its local file path");
+    assert.equal(fs.existsSync(stagedPath), false);
+    assert.equal(fs.existsSync(stagedDirectory), false);
+  } finally {
+    cleanup(context);
+  }
+});
+
+test("import review events keep lifecycle metadata without reviewer labels or private notes", async () => {
+  const context = createTempImportContext();
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"] });
+    const candidateId = seeded.candidateIds[0];
+    await context.service.reviewForMaintainer(candidateId, {
+      status: "needs-review",
+      scopeStatus: "in-scope",
+      reviewedBy: "reviewer@example.org",
+      reviewNotes: "Call reviewer@example.org about the source.",
+    }, "authenticated-maintainer");
+
+    const candidate = context.store.getCandidate(candidateId);
+    const event = candidate.events.find((entry) => entry.eventType === "reviewed");
+    assert.equal(event.eventType, "reviewed");
+    assert.equal(event.actor, "authenticated-maintainer");
+    assert.deepEqual(event.payload, { status: "needs-review", scopeStatus: "in-scope" });
+    assert.doesNotMatch(JSON.stringify(event), /reviewer@example\.org|Call reviewer/);
+    assert.equal(candidate.reviewedBy, "reviewer@example.org", "the existing candidate review field remains separate from the event record");
+  } finally {
+    cleanup(context);
+  }
+});
+
+test("import review events allowlist edited field names and omit duplicate target values", async () => {
+  const context = createTempImportContext();
+  try {
+    const seeded = await context.service.seedCandidates({
+      searchResults: [{
+        sourceType: "manual",
+        sourceKey: "privacy-event-test",
+        title: "Signal Lost",
+        objective: { title: "Signal Lost" },
+      }],
+    });
+    const candidateId = seeded.candidateIds[0];
+    await context.service.reviewForMaintainer(candidateId, {
+      status: "needs-review",
+      duplicateOfShowId: "reviewer@example.org",
+      duplicateOfCandidateId: "reviewer@example.org",
+      details: {
+        title: "Signal Lost",
+        "reviewer@example.org": "unknown detail value",
+      },
+    }, "authenticated-maintainer");
+
+    const event = context.store.getCandidate(candidateId).events.find((entry) => entry.eventType === "details-edited");
+    assert.deepEqual(event.payload, {
+      status: "needs-review",
+      duplicateOfShowIdUpdated: true,
+      duplicateOfCandidateIdUpdated: true,
+      editedFields: ["title"],
+    });
+    assert.doesNotMatch(JSON.stringify(event), /reviewer@example\.org|unknown detail value/);
+  } finally {
+    cleanup(context);
+  }
+});
+
+test("closing a queued candidate cancels its preparation job", async () => {
+  const context = createTempImportContext({ fetchImpl: sourceRichFetch() });
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"] });
+    const candidate = context.service.getForMaintainer(seeded.candidateIds[0]);
+
+    const rejected = await context.service.reviewForMaintainer(candidate.id, {
+      status: "rejected",
+      reviewedBy: "CA",
+    }, "CA");
+
+    assert.equal(rejected.status, "rejected");
+    assert.equal(rejected.reviewedBy, "CA");
+    const run = context.service.getRun(seeded.runId);
+    assert.equal(run.status, "failed");
+    assert.equal(run.jobs[0].status, "failed");
+    assert.match(run.jobs[0].error, /cancelled because the candidate was closed/i);
+  } finally {
+    cleanup(context);
+  }
+});
+
+test("closing a candidate fences delayed preparation and removes its staged output", async () => {
+  let releaseCover;
+  let signalCover;
+  const coverStarted = new Promise((resolve) => { signalCover = resolve; });
+  const blockedCover = new Promise((resolve) => { releaseCover = resolve; });
+  const baseFetch = sourceRichFetch();
+  const fetchImpl = async (url, init) => {
+    if (String(url) === "https://example.com/cover.jpg") {
+      signalCover();
+      await blockedCover;
+    }
+    return baseFetch(url, init);
+  };
+  const context = createTempImportContext({ fetchImpl });
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"] });
+    const processing = context.service.processPendingJobs();
+    await coverStarted;
+
+    await context.service.reviewForMaintainer(seeded.candidateIds[0], {
+      status: "rejected",
+      reviewedBy: "CA",
+    }, "CA");
+    releaseCover();
+    await processing;
+
+    const candidate = context.service.getForMaintainer(seeded.candidateIds[0]);
+    assert.equal(candidate.status, "rejected");
+    assert.equal(Object.hasOwn(candidate.coverStage, "stagedPath"), false);
+    assert.equal(context.store.getRun(seeded.runId).jobs[0].status, "failed");
+    assert.deepEqual(fs.readdirSync(path.join(context.tempDir, "import-staging", "covers")), []);
+  } finally {
+    releaseCover();
+    cleanup(context);
+  }
+});
+
+test("closing a candidate retains a staged cover still referenced by another candidate", async () => {
+  const context = createTempImportContext({ fetchImpl: sourceRichFetch() });
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"], autoHydrate: true });
+    const candidate = context.service.getForMaintainer(seeded.candidateIds[0]);
+    const stagedPath = candidate.coverStage.stagedPath;
+    const otherCandidate = context.store.createCandidate({ title: "Shared Cover Reference" });
+    context.store.updateCandidate(otherCandidate.id, { coverStage: candidate.coverStage });
+
+    await context.service.reviewForMaintainer(candidate.id, { status: "rejected", reviewedBy: "CA" }, "CA");
+
+    assert.ok(fs.existsSync(stagedPath));
+    assert.equal(context.store.getCandidate(otherCandidate.id).coverStage.stagedPath, stagedPath);
+  } finally {
+    cleanup(context);
+  }
+});
+
+test("preparation cleanup respects the publisher lock and stale publication preserves newer candidate state", async () => {
+  let releasePublication;
+  let signalPublication;
+  const publicationEntered = new Promise((resolve) => { signalPublication = resolve; });
+  const publicationGate = new Promise((resolve) => { releasePublication = resolve; });
+  const context = createTempImportContext({ fetchImpl: sourceRichFetch() });
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"], autoHydrate: true });
+    const original = context.service.getForMaintainer(seeded.candidateIds[0]);
+    const snapshotStagePath = original.coverStage.stagedPath;
+    const publishPromise = context.service.publishForMaintainer(original.id, "CA", "imported", {
+      prePublicationCheck: async () => {
+        signalPublication();
+        await publicationGate;
+      },
+    });
+    await publicationEntered;
+
+    const replacement = await context.service.hydrateForMaintainer(original.id, "CA");
+    assert.ok(replacement.inputRevision > original.inputRevision);
+    assert.notEqual(replacement.coverStage.stagedPath, snapshotStagePath);
+    assert.ok(fs.existsSync(snapshotStagePath), "preparation cleanup skips the publisher's staged path while publish.lock is held");
+    assert.ok(fs.existsSync(replacement.coverStage.stagedPath));
+
+    releasePublication();
+    await assert.rejects(publishPromise, (error) => error.code === "IMPORT_PUBLISHER_STALE_CANDIDATE");
+
+    const current = context.service.getForMaintainer(original.id);
+    assert.equal(current.inputRevision, replacement.inputRevision);
+    assert.equal(current.status, "ready");
+    assert.equal(current.coverStage.stagedPath, replacement.coverStage.stagedPath);
+    assert.ok(fs.existsSync(current.coverStage.stagedPath), "the newer candidate's stage remains available");
+    assert.equal(fs.existsSync(snapshotStagePath), false, "stale publication cleanup removes its now-unreferenced snapshot stage after rollback");
+    assert.equal(readShowsFile(context.siteRoot).some((show) => show.id === original.preparedRecord.id), false);
+  } finally {
+    releasePublication();
+    cleanup(context);
+  }
+});
+
+test("preparation replacement is reclaimed when a stale publication plan aborts before catalog writes", async () => {
+  let releasePublication;
+  let signalPublication;
+  const publicationEntered = new Promise((resolve) => { signalPublication = resolve; });
+  const publicationGate = new Promise((resolve) => { releasePublication = resolve; });
+  const context = createTempImportContext({ fetchImpl: sourceRichFetch() });
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"], autoHydrate: true });
+    const original = context.service.getForMaintainer(seeded.candidateIds[0]);
+    const replacedStagePath = original.coverStage.stagedPath;
+    const stalePlan = new Error("The approved publication plan is stale.");
+    stalePlan.code = "IMPORT_PUBLISH_PLAN_STALE";
+    const publishPromise = context.service.publishForMaintainer(original.id, "CA", "imported", {
+      prePublicationCheck: async () => {
+        signalPublication();
+        await publicationGate;
+        throw stalePlan;
+      },
+    });
+    await publicationEntered;
+
+    const replacement = await context.service.hydrateForMaintainer(original.id, "CA");
+    assert.notEqual(replacement.coverStage.stagedPath, replacedStagePath);
+    assert.ok(fs.existsSync(replacedStagePath), "preparation leaves the old stage for the active publisher to reclaim safely");
+
+    releasePublication();
+    await assert.rejects(publishPromise, (error) => error.code === "IMPORT_PUBLISH_PLAN_STALE");
+    assert.equal(fs.existsSync(replacedStagePath), false, "the publisher cleanup sweep removes the now-unreferenced old stage");
+    assert.ok(fs.existsSync(replacement.coverStage.stagedPath), "the current candidate's stage remains referenced");
+  } finally {
+    releasePublication();
+    cleanup(context);
+  }
+});
+
+test("publication rejects same-revision candidate content changes after its snapshot", async () => {
+  let releasePublication;
+  let signalPublication;
+  const publicationEntered = new Promise((resolve) => { signalPublication = resolve; });
+  const publicationGate = new Promise((resolve) => { releasePublication = resolve; });
+  const context = createTempImportContext({ fetchImpl: sourceRichFetch() });
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"], autoHydrate: true });
+    const snapshot = context.service.getForMaintainer(seeded.candidateIds[0]);
+    const publishPromise = context.service.publishForMaintainer(snapshot.id, "CA", "imported", {
+      prePublicationCheck: async () => {
+        signalPublication();
+        await publicationGate;
+      },
+    });
+    await publicationEntered;
+    const updatedTitle = `${snapshot.title} (concurrent edit)`;
+    context.store.updateCandidate(snapshot.id, { title: updatedTitle });
+    releasePublication();
+
+    await assert.rejects(publishPromise, (error) => error.code === "IMPORT_PUBLISHER_STALE_CANDIDATE");
+    const current = context.service.getForMaintainer(snapshot.id);
+    assert.equal(current.inputRevision, snapshot.inputRevision);
+    assert.equal(current.title, updatedTitle);
+    assert.equal(current.status, "ready");
+    assert.equal(current.coverStage.stagedPath, snapshot.coverStage.stagedPath);
+    assert.ok(fs.existsSync(current.coverStage.stagedPath), "a stage still referenced by the newer candidate remains available");
+    assert.equal(readShowsFile(context.siteRoot).some((show) => show.id === snapshot.preparedRecord.id), false);
+  } finally {
+    releasePublication();
+    cleanup(context);
+  }
+});
+
+test("preparation replacement keeps a staged cover still referenced by another candidate", async () => {
+  const context = createTempImportContext({ fetchImpl: sourceRichFetch() });
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"], autoHydrate: true });
+    const candidate = context.service.getForMaintainer(seeded.candidateIds[0]);
+    const sharedStagePath = candidate.coverStage.stagedPath;
+    const otherCandidate = context.store.createCandidate({ title: "Shared Cover Reference" });
+    context.store.updateCandidate(otherCandidate.id, { coverStage: candidate.coverStage });
+
+    await context.service.hydrateForMaintainer(candidate.id, "CA");
+    assert.notEqual(context.service.getForMaintainer(candidate.id).coverStage.stagedPath, sharedStagePath);
+    assert.ok(fs.existsSync(sharedStagePath), "a stage referenced by another candidate is retained");
+  } finally {
+    cleanup(context);
+  }
+});
+
+test("cover cleanup refuses symlink escapes at the covers root and lease directory", async () => {
+  const rootLinkContext = createTempImportContext({ fetchImpl: sourceRichFetch() });
+  try {
+    const stagingRoot = path.join(rootLinkContext.tempDir, "import-staging");
+    const coversRoot = path.join(stagingRoot, "covers");
+    const externalCoversRoot = path.join(rootLinkContext.tempDir, "external-covers");
+    fs.mkdirSync(stagingRoot, { recursive: true });
+    fs.mkdirSync(externalCoversRoot, { recursive: true });
+    fs.symlinkSync(externalCoversRoot, coversRoot, "dir");
+
+    const seeded = await rootLinkContext.service.seedCandidates({ entries: ["https://example.com/feed.xml"], autoHydrate: true });
+    const candidate = rootLinkContext.service.getForMaintainer(seeded.candidateIds[0]);
+    const priorStagePath = candidate.coverStage.stagedPath;
+    await rootLinkContext.service.hydrateForMaintainer(candidate.id, "CA");
+    assert.ok(fs.existsSync(priorStagePath), "a covers root symlink cannot redirect cleanup outside stagingRoot");
+  } finally {
+    cleanup(rootLinkContext);
+  }
+
+  const directoryLinkContext = createTempImportContext({ fetchImpl: sourceRichFetch() });
+  try {
+    const seeded = await directoryLinkContext.service.seedCandidates({ entries: ["https://example.com/feed.xml"], autoHydrate: true });
+    const candidate = directoryLinkContext.service.getForMaintainer(seeded.candidateIds[0]);
+    const priorStagePath = candidate.coverStage.stagedPath;
+    const priorStageDirectory = path.dirname(priorStagePath);
+    const externalStageDirectory = path.join(directoryLinkContext.tempDir, "external-stage-directory");
+    fs.renameSync(priorStageDirectory, externalStageDirectory);
+    fs.symlinkSync(externalStageDirectory, priorStageDirectory, "dir");
+
+    await directoryLinkContext.service.hydrateForMaintainer(candidate.id, "CA");
+    assert.ok(fs.existsSync(priorStagePath), "a lease directory symlink cannot redirect cleanup outside coversRoot");
+  } finally {
+    cleanup(directoryLinkContext);
+  }
+});
+
+test("import service stays bound to its selected runtime through an atomic current switch", async () => {
+  let runtimeA = "";
+  let runtimeB = "";
+  let current = "";
+  const context = createTempImportContext({
+    fetchImpl: sourceRichFetch(),
+    staticRootForTempDir: (tempDir) => {
+      runtimeA = path.join(tempDir, "runtime-a");
+      runtimeB = path.join(tempDir, "runtime-b");
+      current = path.join(tempDir, "current");
+      fs.mkdirSync(runtimeA, { recursive: true });
+      fs.mkdirSync(runtimeB, { recursive: true });
+      writeJson(path.join(runtimeB, "data/shows.json"), []);
+      writeJson(path.join(runtimeB, "data/collections.json"), []);
+      fs.symlinkSync(runtimeA, current, "dir");
+      return current;
+    },
+    stagingRootForTempDir: (tempDir) => path.join(tempDir, "current", "import-staging"),
+  });
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"], autoHydrate: true });
+    const candidate = context.service.getForMaintainer(seeded.candidateIds[0]);
+    const nextLink = path.join(context.tempDir, "current.next");
+    fs.symlinkSync(runtimeB, nextLink, "dir");
+    fs.renameSync(nextLink, current);
+
+    const orphanDirectory = path.join(runtimeA, "import-staging", "covers", `${candidate.id}-${"c".repeat(64)}`);
+    const orphanStagePath = path.join(orphanDirectory, path.basename(candidate.coverStage.stagedPath));
+    fs.mkdirSync(orphanDirectory, { recursive: true });
+    fs.copyFileSync(candidate.coverStage.stagedPath, orphanStagePath);
+
+    await assert.rejects(context.service.publishForMaintainer(candidate.id, "CA", "imported", {
+      prePublicationCheck: async () => {
+        assert.ok(fs.existsSync(path.join(runtimeA, "import-staging", "publish.lock")), "the publisher lock stays under the selected runtime");
+        throw new Error("stop before publication writes");
+      },
+    }), /stop before publication writes/);
+    assert.equal(fs.existsSync(orphanStagePath), false, "the sweep removes only the orphan under the selected runtime");
+    assert.ok(fs.existsSync(candidate.coverStage.stagedPath), "the referenced stage remains available in the selected runtime");
+
+    await context.service.publishForMaintainer(candidate.id, "CA", "imported");
+    assert.ok(readShowsFile(runtimeA).some((show) => show.id === candidate.preparedRecord.id));
+    assert.equal(readShowsFile(runtimeB).some((show) => show.id === candidate.preparedRecord.id), false);
+  } finally {
+    cleanup(context);
+  }
+});
+
+test("a delayed discovery worker cannot write after another worker reclaims its lease", async () => {
+  let releaseFirstFetch;
+  let signalFirstFetch;
+  const firstFetchStarted = new Promise((resolve) => { signalFirstFetch = resolve; });
+  const blockedFirstFetch = new Promise((resolve) => { releaseFirstFetch = resolve; });
+  const results = {
+    resultCount: 1,
+    results: [{
+      collectionId: 987654321,
+      collectionName: "Discovery Signal",
+      artistName: "Discovery Studio",
+      description: "A fiction audio drama from a distant relay.",
+      primaryGenreName: "Fiction",
+      feedUrl: "https://discovery.example/feed.xml",
+      collectionViewUrl: "https://podcasts.apple.com/us/podcast/discovery-signal/id987654321",
+    }],
+  };
+  const firstFetch = async (url) => {
+    if (String(url).startsWith("https://itunes.apple.com/search")) {
+      signalFirstFetch();
+      await blockedFirstFetch;
+    }
+    return new Response(JSON.stringify(results), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const currentFetch = async () => new Response(JSON.stringify(results), { status: 200, headers: { "content-type": "application/json" } });
+  const context = createTempImportContext({ fetchImpl: firstFetch });
+  let secondService;
+  try {
+    const source = context.store.createDiscoverySource({ name: "Lease recovery", sourceType: "apple-search", query: "fiction audio drama" });
+    const run = context.store.createDiscoveryRun({ sourceId: source.id });
+    const job = context.store.enqueueDiscoveryJob({ sourceId: source.id, runId: run.id });
+    const firstRun = context.service.processPendingDiscoveryJobs();
+    await firstFetchStarted;
+    context.db.prepare("UPDATE catalog_discovery_jobs SET lease_expires_at='2000-01-01T00:00:00Z' WHERE id=?").run(job.id);
+
+    secondService = createImportService({
+      store: context.store,
+      staticRoot: context.siteRoot,
+      config: { DB_PATH: path.join(context.tempDir, "community.sqlite"), DATA_ROOT: context.tempDir, IMPORT_AUTO_WORKER: false, IMPORT_FETCH_TIMEOUT_MS: 2_000 },
+      fetchImpl: currentFetch,
+    });
+    await secondService.processPendingDiscoveryJobs();
+    const itemBeforeStaleWorker = context.db.prepare("SELECT source_item_key, last_run_id FROM catalog_discovery_items WHERE source_id=?").get(source.id);
+    assert.ok(itemBeforeStaleWorker);
+    assert.ok(itemBeforeStaleWorker.source_item_key);
+    assert.equal(itemBeforeStaleWorker.last_run_id, run.id);
+    assert.equal(context.store.getDiscoverySource(source.id).lastStatus, "completed");
+
+    releaseFirstFetch();
+    await firstRun;
+    const itemAfterStaleWorker = context.db.prepare("SELECT source_item_key, last_run_id FROM catalog_discovery_items WHERE source_id=?").get(source.id);
+    assert.equal(itemAfterStaleWorker.last_run_id, itemBeforeStaleWorker.last_run_id);
+    assert.equal(context.store.getDiscoverySource(source.id).lastStatus, "completed");
+    assert.equal(context.store.getDiscoveryRun(run.id).jobs[0].status, "completed");
+  } finally {
+    releaseFirstFetch();
+    secondService?.stop();
+    cleanup(context);
+  }
+});
+
+test("discovery completion preserves source edits made while the remote query is running", async () => {
+  let releaseSearch;
+  let signalSearch;
+  const searchStarted = new Promise((resolve) => { signalSearch = resolve; });
+  const blockedSearch = new Promise((resolve) => { releaseSearch = resolve; });
+  const fetchImpl = async (url) => {
+    if (String(url).startsWith("https://itunes.apple.com/search")) {
+      signalSearch();
+      await blockedSearch;
+    }
+    return new Response(JSON.stringify({ resultCount: 0, results: [] }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const context = createTempImportContext({ fetchImpl });
+  try {
+    const source = context.store.createDiscoverySource({
+      name: "Mutable Search",
+      sourceType: "apple-search",
+      query: "old query",
+      config: { limit: 1 },
+      intervalMinutes: 60,
+    });
+    const run = context.store.createDiscoveryRun({ sourceId: source.id });
+    context.store.enqueueDiscoveryJob({ sourceId: source.id, runId: run.id });
+    const processing = context.service.processPendingDiscoveryJobs();
+    await searchStarted;
+    context.store.updateDiscoverySource(source.id, {
+      ...source,
+      name: "Edited Search",
+      query: "new query",
+      config: { limit: 2, includeBorderline: true },
+      enabled: false,
+      intervalMinutes: 90,
+      nextRunAt: "2030-01-01T00:00:00.000Z",
+      lastStatus: "edited",
+      lastError: "pending edit",
+    });
+    releaseSearch();
+    await processing;
+
+    const completed = context.store.getDiscoverySource(source.id);
+    assert.equal(completed.name, "Edited Search");
+    assert.equal(completed.query, "new query");
+    assert.deepEqual(completed.config, { limit: 2, includeBorderline: true });
+    assert.equal(completed.enabled, false);
+    assert.equal(completed.intervalMinutes, 90);
+    assert.equal(completed.lastStatus, "completed");
+    assert.equal(completed.lastError, "");
+    assert.ok(completed.lastCheckedAt);
+    assert.ok(Date.parse(completed.nextRunAt) >= Date.parse(completed.lastCheckedAt) + 89 * 60_000);
+  } finally {
+    releaseSearch();
+    cleanup(context);
+  }
+});
+
+test("discovery scheduling rolls back the run and job if source status persistence fails", () => {
+  const context = createTempImportContext();
+  try {
+    const source = context.store.createDiscoverySource({ name: "Atomic Scheduling", sourceType: "apple-search", query: "fiction" });
+    context.db.exec(`
+      CREATE TRIGGER reject_discovery_schedule BEFORE UPDATE ON catalog_discovery_sources
+      WHEN NEW.last_status='queued' BEGIN SELECT RAISE(ABORT, 'injected source update failure'); END;
+    `);
+    assert.throws(() => context.service.enqueueDiscoverySource(source.id), /injected source update failure/);
+    assert.equal(context.db.prepare("SELECT COUNT(*) AS count FROM catalog_discovery_runs WHERE source_id=?").get(source.id).count, 0);
+    assert.equal(context.db.prepare("SELECT COUNT(*) AS count FROM catalog_discovery_jobs WHERE source_id=?").get(source.id).count, 0);
+    assert.equal(context.store.getDiscoverySource(source.id).lastStatus, "idle");
+
+    context.db.exec("DROP TRIGGER reject_discovery_schedule");
+    const queued = context.service.enqueueDiscoverySource(source.id);
+    assert.equal(queued.source.lastStatus, "queued");
+    assert.equal(context.store.getDiscoveryRun(queued.runId).jobs.length, 1);
+    assert.equal(context.store.getDiscoveryRun(queued.runId).jobs[0].status, "queued");
+  } finally {
+    cleanup(context);
+  }
+});
+
+test("claiming work terminalizes exhausted leases and refreshes related run state", async () => {
+  const context = createTempImportContext();
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["Exhausted Import Signal"] });
+    const importJob = context.store.getRun(seeded.runId).jobs[0];
+    context.store.updateCandidate(importJob.candidateId, { status: "processing", lastRunId: seeded.runId });
+    context.db.prepare(`
+      UPDATE catalog_import_jobs
+      SET status='processing', attempt_count=1, max_attempts=1, lease_owner='dead-worker',
+          lease_expires_at='2000-01-01T00:00:00Z'
+      WHERE id=?
+    `).run(importJob.id);
+
+    await context.service.processPendingJobs();
+    assert.equal(context.service.getForMaintainer(importJob.candidateId).status, "failed");
+    assert.equal(context.service.getRun(seeded.runId).status, "failed");
+    assert.equal(context.service.getRun(seeded.runId).progress.failed, 1);
+
+    const source = context.store.createDiscoverySource({ name: "Exhausted Discovery Signal", sourceType: "apple-search", query: "fiction", intervalMinutes: 60 });
+    const discoveryRun = context.store.createDiscoveryRun({ sourceId: source.id, status: "processing" });
+    const discoveryJob = context.store.enqueueDiscoveryJob({ sourceId: source.id, runId: discoveryRun.id, maxAttempts: 1 });
+    context.db.prepare(`
+      UPDATE catalog_discovery_jobs
+      SET status='processing', attempt_count=1, lease_owner='dead-worker',
+          lease_expires_at='2000-01-01T00:00:00Z'
+      WHERE id=?
+    `).run(discoveryJob.id);
+
+    await context.service.processPendingDiscoveryJobs();
+    assert.equal(context.store.getDiscoveryRun(discoveryRun.id).status, "failed");
+    assert.equal(context.store.getDiscoveryRun(discoveryRun.id).progress.failed, 1);
+    assert.equal(context.store.getDiscoverySource(source.id).lastStatus, "failed");
+  } finally {
+    cleanup(context);
+  }
+});
+
 test("discovery sources persist seen results, suppress closed identities, and require an explicit reopen", async () => {
   const discoveryFetch = async (url) => {
     if (String(url).startsWith("https://itunes.apple.com/search")) {
@@ -176,7 +883,7 @@ test("discovery sources persist seen results, suppress closed identities, and re
     assert.equal(candidate.discoverySourceId, source.id);
     assert.equal(candidate.discoveryRunId, run.id);
 
-    context.service.reviewForMaintainer(candidateId, { status: "rejected", reviewedBy: "CA" }, "CA");
+    await context.service.reviewForMaintainer(candidateId, { status: "rejected", reviewedBy: "CA" }, "CA");
     const reseed = await context.service.seedCandidates({
       searchResults: [{
         sourceType: "apple",
@@ -245,25 +952,51 @@ test("a vetted new-show submission can enter the protected import lane without p
     };
     const result = await context.service.seedSubmissionForMaintainer({
       ...submission,
-    }, "CA");
+    }, "reviewer@example.org");
     assert.equal(result.candidateIds.length, 1);
     const candidate = context.service.getForMaintainer(result.candidateIds[0]);
     assert.equal(candidate.status, "queued");
     assert.equal(candidate.primarySourceType, "submission");
+    assert.deepEqual(candidate.objective.sourceSubmissionIds, [submission.id]);
+    const submissionEvidence = candidate.fieldEvidence.filter((item) => item.sourceType === "submission");
+    assert.deepEqual(submissionEvidence.map((item) => item.fieldName).sort(), [
+      "creatorName", "description", "rssUrl", "tagHints", "title", "websiteUrl",
+    ]);
+    assert.ok(submissionEvidence.every((item) => item.confidence === 0 && item.selected === false && item.method === "listener-submission"));
+    assert.ok(submissionEvidence.every((item) => item.sourceSubmissionId === submission.id));
+    assert.equal(submissionEvidence.find((item) => item.fieldName === "description").value, "A factual submission ready for source enrichment.");
     assert.match(candidate.events[0].eventType, /submission-handed-off|seeded/);
+    assert.equal(candidate.events[0].actor, "authenticated-maintainer");
+    assert.equal(candidate.jobs[0].payload.actor, "authenticated-maintainer");
+    const run = context.store.getRun(result.runId);
+    assert.deepEqual(run.input, { source: "show-submission-handoff", seedCount: 1 });
+    assert.doesNotMatch(JSON.stringify(run.input), /Submission Signal|submission ready|example\.com|fiction|drama/i);
+    const handoffEvent = candidate.events.find((event) => event.eventType === "submission-handed-off");
+    assert.deepEqual(handoffEvent.payload, {});
+    assert.doesNotMatch(JSON.stringify({
+      events: candidate.events,
+      jobs: candidate.jobs,
+      run: run.input,
+    }), /reviewer@example\.org/i);
     assert.equal(candidate.publishedShowId, "");
     assert.equal(context.submissionStore.getShowSubmission(submission.id).import_candidate_id, candidate.id);
     assert.equal(context.submissionStore.getShowSubmission(submission.id).status, "in-review");
+    let submissionEvents = context.submissionStore.listSubmissionEvents(submission.id);
+    assert.deepEqual(submissionEvents.map((event) => event.eventType), ["import-linked", "submission-created"]);
+    assert.equal(submissionEvents[0].candidateId, candidate.id);
 
     const repeated = await context.service.seedSubmissionForMaintainer(submission, "CA");
     assert.equal(repeated.alreadyLinked, true);
     assert.equal(repeated.candidateIds[0], candidate.id);
     assert.equal(context.service.listForMaintainer({ includeClosed: true }).total, 1);
+    assert.equal(context.submissionStore.listSubmissionEvents(submission.id).filter((event) => event.eventType === "import-linked").length, 1);
 
     await context.service.processPendingJobs();
     await context.service.waitForRun(result.runId);
     const ready = context.service.getForMaintainer(candidate.id);
     assert.equal(ready.status, "ready");
+    assert.deepEqual(ready.objective.sourceSubmissionIds, [submission.id]);
+    assert.equal(ready.fieldEvidence.filter((item) => item.sourceType === "submission").length, submissionEvidence.length);
     assert.equal(context.submissionStore.getShowSubmission(submission.id).status, "in-review");
     const published = await context.service.publishForMaintainer(candidate.id, "CA", "imported");
     const resolved = context.submissionStore.getShowSubmission(submission.id);
@@ -271,6 +1004,41 @@ test("a vetted new-show submission can enter the protected import lane without p
     assert.equal(resolved.status, "accepted");
     assert.equal(resolved.import_resolved_show_id, published.showId);
     assert.equal(resolved.reviewed_by, "CA");
+    submissionEvents = context.submissionStore.listSubmissionEvents(submission.id);
+    assert.equal(submissionEvents[0].eventType, "submission-resolved");
+    assert.equal(submissionEvents[0].previousStatus, "in-review");
+    assert.equal(submissionEvents[0].nextStatus, "accepted");
+    assert.equal(submissionEvents[0].candidateId, candidate.id);
+    assert.equal(submissionEvents[0].showId, published.showId);
+
+    const secondSourceSubmission = context.submissionStore.createShowSubmission({
+      submissionType: "show",
+      status: "in-review",
+      showTitle: "Submission Signal",
+      creatorName: "Submission Studio",
+      contactEmail: "",
+      officialSite: "https://example.com/",
+      rssOrListenLink: "https://example.com/feed.xml",
+      payload: { shortDescription: "A factual submission ready for source enrichment.", selectedTags: ["fiction", "drama"] },
+    });
+    const secondSubmission = {
+      id: secondSourceSubmission.id,
+      submissionType: "show",
+      status: "in-review",
+      showTitle: "Submission Signal",
+      creatorName: "Submission Studio",
+      officialSite: "https://example.com/",
+      rssOrListenLink: "https://example.com/feed.xml",
+      payload: { shortDescription: "A factual submission ready for source enrichment.", selectedTags: ["fiction", "drama"] },
+    };
+    const linkedPublished = await context.service.seedSubmissionForMaintainer(secondSubmission, "CA");
+    assert.equal(linkedPublished.suppressed[0].reason, "published");
+    const publishedCandidate = context.service.getForMaintainer(candidate.id);
+    assert.deepEqual(publishedCandidate.objective.sourceSubmissionIds, [submission.id, secondSubmission.id]);
+    const titleOrigins = publishedCandidate.fieldEvidence.filter((item) => item.sourceType === "submission" && item.fieldName === "title");
+    assert.deepEqual(titleOrigins.map((item) => item.sourceSubmissionId), [submission.id]);
+    assert.ok(publishedCandidate.fieldEvidence.every((item) => item.sourceSubmissionId !== secondSubmission.id));
+    assert.equal(context.submissionStore.getShowSubmission(secondSubmission.id).import_candidate_id, candidate.id);
   } finally {
     cleanup(context);
   }
@@ -344,6 +1112,9 @@ test("publishing an import never changes a linked rejected submission", async ()
     const resolved = context.submissionStore.getShowSubmission(sourceSubmission.id);
     assert.equal(resolved.status, "rejected");
     assert.equal(resolved.import_resolved_show_id, "");
+    const submissionEvents = context.submissionStore.listSubmissionEvents(sourceSubmission.id);
+    assert.ok(submissionEvents.some((event) => event.eventType === "submission-rejected"));
+    assert.ok(!submissionEvents.some((event) => event.eventType === "submission-resolved"));
   } finally {
     cleanup(context);
   }
@@ -394,6 +1165,12 @@ test("publication recovery restores the linked submission with its import candid
     assert.equal(restored.status, "in-review");
     assert.equal(restored.import_resolved_show_id, "");
     assert.equal(restored.reviewed_at, null);
+    let submissionEvents = context.submissionStore.listSubmissionEvents(sourceSubmission.id);
+    assert.equal(submissionEvents[0].eventType, "publication-restored");
+    assert.equal(submissionEvents[0].actorKind, "system");
+    context.store.restorePublicationSnapshot(snapshot);
+    submissionEvents = context.submissionStore.listSubmissionEvents(sourceSubmission.id);
+    assert.equal(submissionEvents.filter((event) => event.eventType === "publication-restored").length, 1);
   } finally {
     cleanup(context);
   }
@@ -469,10 +1246,21 @@ test("a source-rich RSS import becomes review-and-publish ready and publishes wi
     assert.equal(candidate.coverStage.width, 1200);
     assert.equal(candidate.coverStage.echoPublishable, true);
     assert.ok(candidate.fieldEvidence.some((item) => item.fieldName === "description" && item.confidence === 0.95));
+    const stagedPath = candidate.coverStage.stagedPath;
+    const stagedDirectory = path.dirname(stagedPath);
+    const unrelatedDirectory = path.join(context.tempDir, "import-staging", "covers", "unrelated-preserved-directory");
+    fs.mkdirSync(unrelatedDirectory, { recursive: true });
+    fs.writeFileSync(path.join(unrelatedDirectory, "keep.txt"), "not owned by this candidate");
 
     const published = await context.service.publishForMaintainer(candidate.id, "CA", "imported");
     assert.equal(published.candidate.status, "published");
     assert.equal(published.buildCount, 1);
+    assert.equal(Object.hasOwn(published.candidate.coverStage, "stagedPath"), false);
+    assert.equal(published.candidate.coverStage.sha256, candidate.coverStage.sha256);
+    assert.equal(fs.existsSync(stagedPath), false);
+    assert.equal(fs.existsSync(stagedDirectory), false);
+    assert.equal(fs.readFileSync(path.join(unrelatedDirectory, "keep.txt"), "utf8"), "not owned by this candidate");
+    assert.deepEqual(fs.readdirSync(path.join(context.tempDir, "import-staging", "covers")), ["unrelated-preserved-directory"]);
     const record = readShowsFile(context.siteRoot).find((show) => show.id === published.showId);
     assert.ok(record);
     assert.equal(record.status, "published");
@@ -602,7 +1390,7 @@ test("maintainer enrichment prepares source-backed discovery detail without crea
   try {
     const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"], actor: "CA", autoHydrate: true });
     const candidate = context.service.getForMaintainer(seeded.candidateIds[0]);
-    const updated = context.service.reviewForMaintainer(candidate.id, {
+    const updated = await context.service.reviewForMaintainer(candidate.id, {
       status: "ready",
       scopeStatus: "in-scope",
       reviewedBy: "CA",
@@ -1149,6 +1937,30 @@ test("failed post-build reload rolls publication back before identities are boun
     assert.equal(readShowsFile(context.siteRoot).some((show) => show.id === candidate.preparedRecord.id), false);
     assert.equal(context.store.findIdentity("rss-url", "https://example.com/feed.xml").existingShowId, "");
   } finally {
+    cleanup(context);
+  }
+});
+
+test("catalog commit failure restores published candidate cover evidence before staged cleanup", async () => {
+  const context = createTempImportContext({ fetchImpl: sourceRichFetch() });
+  let failingCommitService;
+  try {
+    const seeded = await context.service.seedCandidates({ entries: ["https://example.com/feed.xml"], autoHydrate: true });
+    const candidate = context.service.getForMaintainer(seeded.candidateIds[0]);
+    const originalStagePath = candidate.coverStage.stagedPath;
+    failingCommitService = createServiceWithCatalogCommitFailure(context);
+
+    await assert.rejects(
+      failingCommitService.publishForMaintainer(candidate.id, "CA", "imported"),
+      /simulated catalog commit failure/i,
+    );
+    const restored = context.service.getForMaintainer(candidate.id);
+    assert.equal(restored.status, "ready");
+    assert.equal(restored.coverStage.stagedPath, originalStagePath);
+    assert.ok(fs.existsSync(originalStagePath), "rollback keeps the stage available for a retry");
+    assert.equal(readShowsFile(context.siteRoot).some((show) => show.id === candidate.preparedRecord.id), false);
+  } finally {
+    failingCommitService?.stop();
     cleanup(context);
   }
 });

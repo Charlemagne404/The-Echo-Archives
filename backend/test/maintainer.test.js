@@ -4,10 +4,12 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
+const { pathToFileURL } = require("node:url");
 
 const { openDatabase } = require("../lib/store/database");
 const { createSubmissionStore } = require("../lib/store/submission-store");
 const { createSubmissionService } = require("../lib/services/submission-service");
+const Database = require("better-sqlite3");
 const { findFreePort } = require("./helpers/free-port");
 const { createVisibleStaticRoot } = require("./helpers/visible-static-root");
 
@@ -124,6 +126,7 @@ async function startMaintainerServer({ enabled = true, envOverrides = {} } = {})
 
   return {
     tempDir,
+    dbPath,
     baseUrl,
     serverProcess,
     seededId: seeded.id,
@@ -190,16 +193,73 @@ test("maintainer list defaults to open statuses, searches payload text, and pers
   const updated = context.service.reviewForMaintainer(second.id, {
     status: "in-review",
     priority: "normal",
-    reviewedBy: "CA",
+    reviewedBy: "maintainer@example.org",
     reviewNotes: "Confirmed the replacement URL.",
   });
   assert.equal(updated.status, "in-review");
   assert.equal(updated.priority, "normal");
-  assert.equal(updated.reviewedBy, "CA");
+  assert.equal(updated.reviewedBy, "maintainer@example.org");
   assert.match(updated.reviewNotes, /replacement url/i);
   assert.match(updated.reviewedAt || "", /^\d{4}-\d{2}-\d{2}T/);
+  const events = context.service.getForMaintainer(second.id).events;
+  assert.equal(events[0].eventType, "status-changed");
+  assert.equal(events[0].actorKind, "maintainer-session");
+  assert.equal(events[0].actorLabel, "");
+  assert.equal(events[0].previousStatus, "needs-follow-up");
+  assert.equal(events[0].nextStatus, "in-review");
+  assert.equal(events[0].previousPriority, "high");
+  assert.equal(events[0].nextPriority, "normal");
+  assert.doesNotMatch(JSON.stringify(events), /Confirmed the replacement URL/i);
+  assert.doesNotMatch(JSON.stringify(events), /maintainer@example\.org/i);
 
   cleanupTempContext(context);
+});
+
+test("submission history escapes untrusted labels in the maintainer view", async () => {
+  if (!globalThis.EchoArchiveRecord) {
+    await import(pathToFileURL(path.resolve(siteRoot, "shared/archive-record.js")).href);
+  }
+  const { renderDetailPane } = await import(pathToFileURL(
+    path.resolve(siteRoot, "shared/app/maintainer/render.js"),
+  ).href);
+  const html = renderDetailPane({
+    submission: {
+      id: "submission-history-test",
+      showTitle: "History Test Show",
+      status: "rejected",
+      priority: "high",
+      submissionType: "show",
+      submittedAt: "2026-12-02T00:00:00.000Z",
+      existingShowId: "",
+      creatorName: "",
+      genres: "",
+      contactEmail: "",
+      officialSite: "",
+      rssOrListenLink: "",
+      sourceIp: "",
+      userAgent: "",
+      payload: {},
+      provenance: {},
+      reviewNotes: "",
+      events: [{
+        id: 1,
+        eventType: "submission-rejected",
+        actorKind: "maintainer-session",
+        actorLabel: "<img src=x onerror=alert(1)>",
+        previousStatus: "in-review",
+        nextStatus: "rejected",
+        previousPriority: "normal",
+        nextPriority: "normal",
+        candidateId: "",
+        showId: "",
+        createdAt: "2026-12-02T00:01:00.000Z",
+      }],
+    },
+  });
+
+  assert.match(html, /Submission history/);
+  assert.match(html, /claimed label \(not verified\): &lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.doesNotMatch(html, /<img src=x/);
 });
 
 test("maintainer session and queue routes enforce auth and allow queue updates after login", async () => {
@@ -347,8 +407,10 @@ test("maintainer session and queue routes enforce auth and allow queue updates a
       headers: { Cookie: cookie },
     });
     assert.equal(detailResponse.status, 200);
+    assert.equal(detailResponse.headers.get("cache-control"), "no-store");
     const detailPayload = await detailResponse.json();
     assert.equal(detailPayload.submission.showTitle, "Impact Winter");
+    assert.equal(detailPayload.submission.events[0].eventType, "submission-created");
 
     const patchResponse = await fetch(`${context.baseUrl}/api/maintainer/submissions/${context.seededId}`, {
       method: "PATCH",
@@ -367,6 +429,12 @@ test("maintainer session and queue routes enforce auth and allow queue updates a
     const patchPayload = await patchResponse.json();
     assert.equal(patchPayload.submission.status, "accepted");
     assert.equal(patchPayload.submission.reviewedBy, "CA");
+    const updatedDetail = await fetch(`${context.baseUrl}/api/maintainer/submissions/${context.seededId}`, {
+      headers: { Cookie: cookie },
+    });
+    const updatedDetailPayload = await updatedDetail.json();
+    assert.equal(updatedDetailPayload.submission.events[0].eventType, "submission-accepted");
+    assert.equal(updatedDetailPayload.submission.events[0].actorLabel, "");
 
     const invalidStatusResponse = await fetch(`${context.baseUrl}/api/maintainer/submissions/${context.seededId}`, {
       method: "PATCH",
@@ -424,6 +492,154 @@ test("maintainer session and queue routes enforce auth and allow queue updates a
       headers: { Cookie: cookie },
     });
     assert.equal(postLogoutList.status, 401);
+  } finally {
+    await stopMaintainerServer(context);
+  }
+});
+
+test("same-site maintainer form mutation is rejected before route handler", async () => {
+  const context = await startMaintainerServer();
+
+  try {
+    const login = await fetch(`${context.baseUrl}/api/maintainer/session`, {
+      method: "POST",
+      headers: {
+        Origin: context.baseUrl,
+        "Sec-Fetch-Site": "same-origin",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ passphrase: "archive-test-passphrase" }),
+    });
+    assert.equal(login.status, 204);
+    const cookie = login.headers.get("set-cookie") || "";
+    assert.match(cookie, /echo-maintainer-session=/);
+
+    const beforeResponse = await fetch(`${context.baseUrl}/api/maintainer/imports/discovery`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(beforeResponse.status, 200);
+    const before = await readJson(beforeResponse);
+
+    const attack = await fetch(`${context.baseUrl}/api/maintainer/imports/discovery/run`, {
+      method: "POST",
+      headers: {
+        Cookie: cookie,
+        Origin: "https://sibling.echoarchives.net",
+        "Sec-Fetch-Site": "same-site",
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: "",
+    });
+    assert.equal(attack.status, 403);
+
+    const afterResponse = await fetch(`${context.baseUrl}/api/maintainer/imports/discovery`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(afterResponse.status, 200);
+    const after = await readJson(afterResponse);
+    assert.deepEqual(after.sources.map((source) => source.id), before.sources.map((source) => source.id));
+  } finally {
+    await stopMaintainerServer(context);
+  }
+});
+
+test("cross-origin maintainer external search GET is rejected before outbound search", async () => {
+  const context = await startMaintainerServer();
+
+  try {
+    const login = await fetch(`${context.baseUrl}/api/maintainer/session`, {
+      method: "POST",
+      headers: {
+        Origin: context.baseUrl,
+        "Sec-Fetch-Site": "same-origin",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ passphrase: "archive-test-passphrase" }),
+    });
+    assert.equal(login.status, 204);
+    const cookie = login.headers.get("set-cookie") || "";
+    assert.match(cookie, /echo-maintainer-session=/);
+
+    const attack = await fetch(`${context.baseUrl}/api/maintainer/imports/search?q=attacker-selected-term&source=apple`, {
+      headers: {
+        Cookie: cookie,
+        Origin: "https://sibling.echoarchives.net",
+        "Sec-Fetch-Site": "same-site",
+      },
+    });
+    assert.equal(attack.status, 403);
+
+    const metadataFree = await fetch(`${context.baseUrl}/api/maintainer/imports/search?q=attacker-selected-term&source=apple`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(metadataFree.status, 403);
+  } finally {
+    await stopMaintainerServer(context);
+  }
+});
+
+test("cross-origin maintainer collection detail GET is rejected before lazy membership writes", async () => {
+  const context = await startMaintainerServer();
+
+  try {
+    const login = await fetch(`${context.baseUrl}/api/maintainer/session`, {
+      method: "POST",
+      headers: {
+        Origin: context.baseUrl,
+        "Sec-Fetch-Site": "same-origin",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ passphrase: "archive-test-passphrase" }),
+    });
+    assert.equal(login.status, 204);
+    const cookie = login.headers.get("set-cookie") || "";
+
+    const attack = await fetch(`${context.baseUrl}/api/maintainer/collections/completed-sci-fi`, {
+      headers: {
+        Cookie: cookie,
+        Origin: "https://sibling.echoarchives.net",
+        "Sec-Fetch-Site": "same-site",
+      },
+    });
+    assert.equal(attack.status, 403);
+  } finally {
+    await stopMaintainerServer(context);
+  }
+});
+
+test("metadata-free maintainer collection detail GET does not persist lazy membership rows", async () => {
+  const context = await startMaintainerServer();
+
+  try {
+    const login = await fetch(`${context.baseUrl}/api/maintainer/session`, {
+      method: "POST",
+      headers: {
+        Origin: context.baseUrl,
+        "Sec-Fetch-Site": "same-origin",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ passphrase: "archive-test-passphrase" }),
+    });
+    assert.equal(login.status, 204);
+    const cookie = login.headers.get("set-cookie") || "";
+    const db = new Database(context.dbPath, { readonly: true, fileMustExist: true });
+    try {
+      const before = db.prepare("SELECT COUNT(*) AS count FROM collection_memberships WHERE collection_id = ?")
+        .get("completed-sci-fi").count;
+      const response = await fetch(`${context.baseUrl}/api/maintainer/collections/completed-sci-fi`, {
+        headers: { Cookie: cookie },
+      });
+      const detail = await response.json();
+      const after = db.prepare("SELECT COUNT(*) AS count FROM collection_memberships WHERE collection_id = ?")
+        .get("completed-sci-fi").count;
+
+      assert.equal(response.status, 200);
+      assert.equal(before, 0);
+      assert.ok(detail.memberships.length > 0);
+      assert.equal(after, 0);
+    } finally {
+      db.close();
+    }
   } finally {
     await stopMaintainerServer(context);
   }
@@ -523,14 +739,22 @@ test("maintainer import routes enforce auth and allow candidate seeding and revi
       body: JSON.stringify({
         status: "needs-review",
         scopeStatus: "in-scope",
-        reviewedBy: "CA",
-        reviewNotes: "Ready for metadata hydration.",
+        reviewedBy: "reviewer@example.org",
+        reviewNotes: "Contact reviewer@example.org about metadata hydration.",
       }),
     });
     assert.equal(reviewResponse.status, 200);
     const reviewPayload = await reviewResponse.json();
     assert.equal(reviewPayload.candidate.status, "needs-review");
-    assert.equal(reviewPayload.candidate.reviewedBy, "CA");
+    assert.equal(reviewPayload.candidate.reviewedBy, "reviewer@example.org", "the existing editable review-label field remains separate from action identity");
+    const reviewedDetailResponse = await fetch(`${context.baseUrl}/api/maintainer/imports/${candidateId}`, {
+      headers: { Cookie: cookie },
+    });
+    const reviewedDetail = await reviewedDetailResponse.json();
+    const reviewEvent = reviewedDetail.candidate.events.find((event) => event.eventType === "reviewed");
+    assert.equal(reviewEvent.actor, "authenticated-maintainer");
+    assert.deepEqual(reviewEvent.payload, { status: "needs-review", scopeStatus: "in-scope" });
+    assert.doesNotMatch(JSON.stringify(reviewEvent), /reviewer@example\.org|Contact reviewer/);
 
     const missingTierResponse = await fetch(`${context.baseUrl}/api/maintainer/imports/${candidateId}/publish`, {
       method: "POST",

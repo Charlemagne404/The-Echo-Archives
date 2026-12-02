@@ -164,25 +164,86 @@
       .sort((a, b) => ROLE_PRIORITY.indexOf(a.entity.role) - ROLE_PRIORITY.indexOf(b.entity.role) || b.shows.length - a.shows.length || a.entity.id.localeCompare(b.entity.id, "en"))[0] || null;
   }
 
-  function getUnlinkedCreatorNames(show, entities) {
-    const knownNames = new Set(entities.flatMap((entity) => [entity.name, ...(entity.aliases || [])]).map(normalizeEntityName));
+  function splitCompoundCreatorCredit(value) {
+    const text = String(value || "").trim();
+    if (!text || /^(?:https?:\/\/|www\.)/i.test(text) || !/(?:,|;|&|\band\b|\||\/)/i.test(text)) return null;
+    const parts = text.split(/\s*(?:,|;|&|\band\b|\||\/)\s*/i)
+      .map((part) => part.trim().replace(/[.,;:!?]+\s*$/, "").trim())
+      .filter(Boolean);
+    return parts.length > 1 ? parts : null;
+  }
+
+  function getCreatorCredits(show, entities) {
+    const creatorEntities = entities.filter((entity) => entity.role === "creator");
+    const creatorNames = new Map();
+    creatorEntities.forEach((entity) => {
+      [entity.name, ...(entity.aliases || [])].forEach((name) => {
+        const key = normalizeEntityName(name);
+        if (key && !creatorNames.has(key)) creatorNames.set(key, entity);
+      });
+    });
+    const knownNames = new Set();
+    entities.forEach((entity) => {
+      [entity.name, ...(entity.aliases || [])].forEach((name) => {
+        const key = normalizeEntityName(name);
+        if (key) knownNames.add(key);
+      });
+    });
     const source = show.credits?.creatorName || show.creators || [];
-    return (Array.isArray(source) ? source : [source]).filter((name) => name && !knownNames.has(normalizeEntityName(name)) && !/[|/]/.test(name) && !/^(unknown|not verified)$/i.test(name));
+    const values = Array.isArray(source) ? source : [source];
+    const credits = [];
+    const seenCreatorIds = new Set();
+    const seenNames = new Set();
+
+    const addCreator = (entity) => {
+      const key = entity.id || normalizeEntityName(entity.name);
+      if (!key || seenCreatorIds.has(key)) return;
+      seenCreatorIds.add(key);
+      credits.push({ entity });
+    };
+
+    values.forEach((value) => {
+      const rawName = String(value || "").trim();
+      if (!rawName || /^(?:https?:\/\/|www\.)/i.test(rawName) || /^(unknown|not verified)$/i.test(rawName)) return;
+      const parsedParts = splitCompoundCreatorCredit(rawName);
+      // Split only when a complete part matches a linked creator; otherwise keep the source credit intact.
+      const hasLinkedPart = parsedParts?.some((part) => creatorNames.has(normalizeEntityName(part)));
+      if (/[|/]/.test(rawName) && !hasLinkedPart) return;
+      const names = hasLinkedPart ? parsedParts : [rawName];
+
+      names.forEach((name) => {
+        const key = normalizeEntityName(name);
+        if (!key) return;
+        const linkedEntity = creatorNames.get(key);
+        if (linkedEntity) {
+          addCreator(linkedEntity);
+          return;
+        }
+        if (knownNames.has(key) || seenNames.has(key)) return;
+        seenNames.add(key);
+        credits.push({ name });
+      });
+    });
+
+    creatorEntities.forEach(addCreator);
+    return credits;
   }
 
   function renderEntityFacts(show) {
     const entities = show.resolvedEntities || [];
     if (!entities.length) return "";
+    const creatorCredits = getCreatorCredits(show, entities);
     const rows = ROLES.flatMap((role) => {
       const related = entities.filter((entity) => entity.role === role);
+      if (role === "creator") {
+        if (!creatorCredits.length) return [];
+        const html = creatorCredits.map((credit) => credit.entity
+          ? `<a href="${entityPath(credit.entity.id)}" data-discovery-entity-id="${escapeHtml(credit.entity.id)}" data-discovery-entity-type="${escapeHtml(credit.entity.type || "unknown")}" data-discovery-surface="show_page_credit">${escapeHtml(credit.entity.name)}</a>`
+          : escapeHtml(credit.name)).join(" · ");
+        return [{ label: ROLE_LABELS.creator, html }];
+      }
       return related.length ? [{ label: ROLE_LABELS[role], html: related.map((entity) => `<a href="${entityPath(entity.id)}" data-discovery-entity-id="${escapeHtml(entity.id)}" data-discovery-entity-type="${escapeHtml(entity.type || "unknown")}" data-discovery-surface="show_page_credit">${escapeHtml(entity.name)}</a>`).join(" · ") }] : [];
     });
-    // Keep unmigrated individual credits when only the company/network was linked.
-    // This is display fallback only; it never creates a relationship or public URL.
-    if (!entities.some((entity) => entity.role === "creator")) {
-      const names = getUnlinkedCreatorNames(show, entities);
-      if (names.length) rows.unshift({ label: "Created by", html: names.map(escapeHtml).join(" · ") });
-    }
     return rows.map((row) => `<div class="detail-fact-row"><dt>${row.label}</dt><dd class="detail-fact-value">${row.html}</dd></div>`).join("");
   }
 
@@ -210,12 +271,11 @@
   function showEntityStructuredData(show, siteUrl) {
     const entities = show.resolvedEntities || [];
     if (!entities.length) return {};
-    const creators = entities.filter((entity) => entity.role === "creator");
     const producers = entities.filter((entity) => ["production-company", "studio"].includes(entity.role));
     const providers = entities.filter((entity) => entity.role === "network");
-    const legacyCreators = getUnlinkedCreatorNames(show, entities);
+    const creatorCredits = getCreatorCredits(show, entities);
     return {
-      creator: creators.length ? creators.map((entity) => entityStructuredData(entity, siteUrl)) : legacyCreators.length ? legacyCreators : undefined,
+      creator: creatorCredits.length ? creatorCredits.map((credit) => credit.entity ? entityStructuredData(credit.entity, siteUrl) : credit.name) : undefined,
       ...(producers.length ? { producer: producers.map((entity) => entityStructuredData(entity, siteUrl)) } : {}),
       ...(providers.length ? { provider: providers.map((entity) => entityStructuredData(entity, siteUrl)) } : {}),
     };

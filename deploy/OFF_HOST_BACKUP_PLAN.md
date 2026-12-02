@@ -2,114 +2,182 @@
 
 ## Objective
 
-Keep the verified local SQLite backup workflow as the first recovery layer, then copy completed backup files to encrypted storage outside this host. Never copy the live `community.sqlite`, `-wal`, or `-shm` files directly.
+Keep the verified local SQLite backup as the first recovery layer and upload a
+stable recovery inventory to the existing independent Restic repository over
+SFTP through Tailscale:
 
-## Recommended shape
+`echo-backup-pi:/home/echo-backup/echo-archives-restic`
 
-1. Choose one account-backed destination:
-   - restic repository in Backblaze B2, Amazon S3, or another S3-compatible service;
-   - restic over SFTP to a separately administered host;
-   - an equivalent encrypted backup product with documented restore commands.
-2. Create dedicated least-privilege credentials that can access only the Echo Archives backup repository.
-3. Store the repository password and provider credentials in a root-owned mode-`0600` environment file outside the repository.
-4. Stage the newest completed `backend/data/backups/*.sqlite` file together
-   with importer cover staging and the private runtime configuration required to
-   reproduce the service. Exclude `*.sqlite-wal`, `*.sqlite-shm`,
-   `node_modules`, and the live database.
-5. Run the off-host copy after `echo-archives-backup.service` succeeds. A separate oneshot service and timer should report failure independently rather than hiding a local-backup failure.
+Continental is on the same physical machine and is not an off-host backup.
+Never initialize or replace the existing Pi repository as part of recovery.
 
-The credential-neutral foundation remains checked in:
+## Canonical components
 
-- `tools/check-database-backup.js` validates freshness, private permissions, SQLite integrity, foreign keys, required tables, and table counts.
-- `deploy/echo-archives-offsite-backup.sh` is the canonical Pi upload workflow.
-  It selects the newest completed local backup, verifies a byte-identical copy
-  in protected service state outside Restic's active cache tree, stages the
-  complete recovery inventory there, uploads only that stable inventory,
-  applies retention, and checks the repository. A fail-closed realpath check
-  prevents the state and cache trees from overlapping.
-- `deploy/echo-archives-offsite-backup.service` and `.timer` are the single canonical Raspberry Pi automation pair. The service keeps the home tree read-only, waits for Tailscale and root SSH, and maintains a freshness marker without storing credentials or database content in the unit.
-- `deploy/offsite-backup.env.example` documents the required variable names without containing credentials.
-- `deploy/complete-pi-backup-setup.sh` performs the guarded restore drill, installs and manually verifies the unit pair, enables its timer, and rejects duplicate Pi backup automation.
+- `tools/check-database-backup.js` validates backup freshness, permissions,
+  SQLite integrity, foreign keys, required tables, and counts.
+- `deploy/echo-archives-offsite-backup.sh` selects the newest completed local
+  SQLite backup, stages a protected recovery inventory, performs repository
+  preflight and locking, then delegates Restic operations to
+  `deploy/offsite-backup-workflow.js`.
+- `deploy/verify-echo-archives-offsite-restore.sh` provides a separate
+  read-only recovery drill for a specified full snapshot ID.
+- `deploy/echo-archives-offsite-backup.service` and `.timer` are the systemd
+  oneshot and daily schedule. Installation does not start or enable either.
+- `deploy/echo-archives-offsite-backup-retention.conf` is an explicit opt-in;
+  it is not installed by the install-only setup script.
+- `deploy/complete-pi-backup-setup.sh --install-only` backs up installed files,
+  installs the scripts and unit templates, validates them, and reloads systemd.
+  It performs no backup, restore, retention, start, or timer activation.
 
-The Pi credentials, repository password, SSH identity, and operational script
-remain root-owned outside the checkout. The timer must not be enabled until
-`deploy/complete-pi-backup-setup.sh --apply` completes its supervised restore
-and service verification.
+Secrets remain outside the repository in root-protected configuration,
+password, and SSH identity files. Never print them or pass credential values as
+command arguments.
 
-The encrypted inventory currently contains:
+## Recovery inventory
 
-- the verified SQLite backup, never the live database or WAL files;
-- `backend/data/import-staging/`, when present;
-- every runtime-writable publication directory and generated catalog/status
-  file, including authored show records, covers, review companions, and
-  generated public data;
-- the production `backend/.env`;
-- the active shared Caddyfile;
-- the active Echo systemd unit/timer files;
-- the private local-monitor environment;
-- the Better Stack heartbeat and Restic environment files (not the Restic
-  password or SSH private key);
-- the namespaced journal retention file, runtime-account discovery drop-in,
-  Better Stack systemd drop-in, runtime migration readiness record, and Ollama
-  unit when present.
+Each snapshot contains the newest verified local `.sqlite` file, when-present
+importer cover staging, runtime-writable publication directories and generated
+catalog/status files, including entity data, the entity graph, and runtime
+evidence, plus selected private runtime/system configuration. The live
+database, SQLite WAL/SHM files, Restic password, and SSH private key are not
+staged. A manifest records the inventory's relative paths.
 
-Each job builds a manifest of every staged recovery path, requires Restic's
-backup summary and snapshot metadata to prove that source was uploaded,
-restores the exact recovery subfolder from the new snapshot with Restic byte
-verification into root-only staging, and compares
-the restored filesystem with that manifest before retention, repository
-checking, local pruning, success-marker publication, or heartbeat success. The
-atomic marker records the full verified snapshot ID, so a later failed-run
-orphan cannot become recovery evidence.
+## Required operation order
 
-The Restic repository password and SSH recovery identity cannot be recovered
-from the repository they unlock. Their separately held recovery location,
-custodian, and emergency access test remain a private owner-controlled record.
+1. Validate root-owned credentials and required local files.
+2. Confirm that the configured, initialized Restic repository is reachable.
+   Never run `restic init` as recovery.
+3. Acquire the host-local `flock` used by both backup and restore verification.
+4. Upload the protected inventory and require a valid Restic summary.
+5. Run `restic check` before any retention operation.
+6. Require exact new-snapshot ID, host, tag, and source-path metadata.
+7. Restore selected representative files into a fresh mode-0700 temporary
+   directory under service state. Restic verifies restored bytes; the SQLite
+   checker requires integrity `ok` and zero foreign-key violations; the
+   publication JSON must parse. Remove only the exact temporary directory.
+8. With the default mode, skip both remote and local retention. Only the exact
+   root-owned, mode-0644 reviewed retention drop-in permits remote
+   forget/prune and then local pruning. An environment-file value by itself is
+   ignored and forces no-prune mode; an invalid value fails closed.
+9. Atomically publish the success marker only after all selected steps succeed.
 
-## Initial retention
+A failed backup, repository check, snapshot check, restore verification, or
+staging cleanup exits before retention and leaves the previous success marker
+unchanged. Restic stderr is suppressed from routine logs; errors report the
+failed operation without echoing environment values or credentials.
+
+## Retention policy
+
+When importer-copy cleanup is enabled, it redacts eligible values from live
+records 180 days after closure, but it does not rewrite existing SQLite or
+Restic snapshots.
+Those snapshots can therefore retain pre-redaction values beyond that period;
+with retention disabled, they remain until separately authorized cleanup.
+The current opt-in snapshot schedule also keeps yearly recovery points for up
+to two years. Do not describe the 180-day rule as covering backup copies, and
+do not enable pruning as a privacy fix: a backup-history policy must preserve
+the required recovery guarantees while bounding retained submission copies.
+This repository change does not authorize snapshot deletion, rewriting, or
+production cleanup.
+
+The existing owner-approved policy is preserved:
 
 - 7 daily snapshots
 - 5 weekly snapshots
 - 12 monthly snapshots
-- At least 2 annual snapshots once the service has operated that long
+- 2 yearly snapshots
+- Local completed SQLite backups: 30 days with a minimum of 7 copies
 
-Apply retention with the backup tool's snapshot-aware prune command. Never use a filename-age deletion loop against the live database or the only remote copy.
-Group Restic retention by host and tag, not by source path; each completed local
-backup has a timestamped filename and default path grouping would otherwise
-create a new retention group every day.
+Retention groups Restic snapshots by host and `echo-archives` tag. The policy
+is disabled by default. Keep all existing recovery points during the first
+no-prune backup and restore verification. After both pass and the owner
+explicitly approves deletion, install the checked-in drop-in separately:
 
-Local completed SQLite backups use the owner-approved 30-day policy with a
-minimum floor of seven copies. Cleanup runs only after the same job has uploaded
-the complete recovery inventory and passed exact restore verification, remote
-retention, and `restic check`. A failed or unreachable off-site repository
-therefore retains all local recovery copies.
+```bash
+sudo install -d -o root -g root -m 0755 /etc/systemd/system/echo-archives-offsite-backup.service.d
+sudo install -o root -g root -m 0644 "${ECHO_SOURCE_ROOT:-/srv/echo-archives/source}/deploy/echo-archives-offsite-backup-retention.conf" /etc/systemd/system/echo-archives-offsite-backup.service.d/retention.conf
+sudo systemctl daemon-reload
+```
 
-## Acceptance test
+Then review and start one service run. Enabling retention does not enable the
+timer. Only after that run succeeds should the timer be enabled separately.
 
-1. Run `npm run backup:database` and identify the new verified `.sqlite` file.
-2. Send it through the encrypted off-host job.
-3. List the remote snapshot and verify the expected file and size.
-4. Restore into a new temporary directory on a different filesystem or host.
-5. Open the restored copy read-write with the production SQLite library.
-6. Require:
-   - `PRAGMA integrity_check` returns `ok`;
-   - `PRAGMA foreign_key_check` returns no rows;
-   - expected counts exist for `podcasts`, `community_profiles`, `catalog_import_candidates`, and `catalog_discovery_sources`.
-7. Record the snapshot ID, restore duration, counts, and date without recording credentials or private submission content.
+## First installation and no-prune run
+
+The install script requires the off-site timer to be disabled, both service
+and timer inactive, and the separate retention drop-in absent. It saves prior installed copies under
+`/var/backups/echo-archives/host-units/offsite-install-<timestamp>-<pid>/`.
+It does not alter the Pi, credentials, repository contents, or retention state.
+
+```bash
+sudo "${ECHO_SOURCE_ROOT:-/srv/echo-archives/source}/deploy/complete-pi-backup-setup.sh" --install-only
+sudo systemctl is-enabled echo-archives-offsite-backup.timer
+sudo systemctl is-active echo-archives-offsite-backup.timer
+sudo systemctl start echo-archives-offsite-backup.service
+sudo systemctl show echo-archives-offsite-backup.service -p Result -p ExecMainStatus
+sudo sed -n '1,2p' /var/lib/echo-archives-monitoring/offsite-backup-success
+```
+
+The `is-enabled` and `is-active` checks should report disabled/inactive before
+starting the service. The service's default is no-prune.
+
+## Selected-file restore verification
+
+Use the full `snapshot_id` in the success marker or service journal. The helper
+checks the tagged snapshot metadata, restores only one `.sqlite` file and
+`publication/data/archive-stats.json` to an isolated temporary directory,
+checks SQLite integrity/foreign keys and JSON syntax, and removes only its own
+temporary directory:
+
+```bash
+sudo /usr/local/sbin/echo-archives-offsite-restore FULL_64_CHARACTER_SNAPSHOT_ID
+```
+
+This checks a representative recovery path; it is not a full-host restore
+rehearsal. Conduct full-system recovery drills separately on isolated storage.
+
+## Daily schedule activation
+
+After the first no-prune backup succeeds and the selected restore verifier
+passes, make an explicit owner decision about retention. If retention remains
+disabled, daily runs will keep accumulating local backups; check available disk
+space and decide how to manage that growth before enabling the timer. Enable the
+daily timer as a separate step only after accepting that storage policy:
+
+```bash
+sudo systemctl enable --now echo-archives-offsite-backup.timer
+sudo systemctl list-timers --all echo-archives-offsite-backup.timer
+```
+
+A failed first run means leave the timer disabled. Do not install retention or
+prune snapshots/local backups while investigating.
+
+## Rollback and recovery boundaries
+
+- To stop future scheduled executions, disable and stop only the off-site timer;
+  do not stop a currently running backup without reviewing its journal and
+  Restic lock first.
+- To disable retention, remove only
+  `/etc/systemd/system/echo-archives-offsite-backup.service.d/retention.conf`,
+  then run `systemctl daemon-reload`. This does not restore snapshots already
+  expired by an authorized retention run.
+- The installer records the previous script/unit files. Restore the exact files
+  from its reported backup directory with
+  `sudo deploy/rollback-pi-backup-install.sh <exact-reported-backup-directory>`.
+  It verifies installed checksums, refuses files changed since install, and
+  requires the service/timer inactive with the timer disabled. It then reloads
+  systemd without starting a service.
+- Never delete snapshots, local SQLite backups, or the previous success marker
+  during rollback.
+- The repository password and SSH private key cannot be recovered from the
+  repository they unlock. Their separately-held recovery copy and access test
+  remain an owner-controlled requirement.
 
 ## Ongoing checks
 
-- Alert if the newest successful remote snapshot is older than 30 hours.
-- Perform an automated integrity check of a downloaded remote backup monthly.
-- Perform a documented human restore drill quarterly.
-- Review storage growth and retention quarterly.
-- Rotate credentials at least annually and immediately after any suspected exposure.
-
-## Legacy backup note
-
-The existing Deja Dup Microsoft configuration is not an acceptable substitute: it has no verified recent backup, its discovered chain is stale/empty, and it was invoked without encryption. Do not remove it until a replacement has passed the acceptance test.
-
-The selected replacement is the encrypted Raspberry Pi Restic repository. Its
-initialization and first snapshot are already complete; never reinitialize it.
-The remaining activation gate is a successful guarded restore drill and
-automatic-service verification.
+- Alert when the newest successful remote marker is older than 30 hours.
+- Review service and timer results after every scheduled run.
+- Perform the selected-file restore check after first setup and quarterly.
+- Review storage growth and the retention policy quarterly.
+- Keep logs free of cookies, authorization headers, tokens, passwords, and
+  private submission content.

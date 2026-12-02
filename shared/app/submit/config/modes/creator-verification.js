@@ -4,13 +4,13 @@ export const creatorVerificationModeConfig = {
   cardDescription: "Confirm your connection and share official evidence.",
   cardIcon: "mode-creator",
   introTitle: "Creator verification",
-  introDescription: "Tell us how you are connected and include the strongest proof you have.",
+  introDescription: "Request confirmation of your connection to the selected show. Tell us your role and include useful evidence from an official source when available.",
   introIcon: "shield",
   submitLabel: "Request creator verification",
   footerNote: "Next: a maintainer checks your connection and may follow up.",
   steps: [
-    { title: "Request", body: "Select the show, your role, and a proof method." },
-    { title: "Verify", body: "We check association and may follow up for clarification." },
+    { title: "Request", body: "Choose one show, describe your role, and provide evidence." },
+    { title: "Verify", body: "A maintainer checks that factual connection and may ask for clarification." },
     { title: "Update", body: "Accepted factual metadata is updated manually." },
   ],
   railCards: [
@@ -27,9 +27,9 @@ export const creatorVerificationModeConfig = {
     {
       title: "Verification boundaries",
       icon: "info",
-      description: "Verification means factual association was checked.",
+      description: "Verification applies to the selected show and the role you describe. It does not verify all of a creator's or organization's work.",
       items: [
-        { title: "Use the strongest official channel", description: "Official-domain email, websites, profiles, and press kits are preferred.", icon: "link", accent: true },
+        { title: "Useful evidence", description: "An official-domain email, show or studio site, official profile, or press kit can help confirm your connection.", icon: "link", accent: true },
         { title: "Official links are optional", description: "Add them only when they should be confirmed or updated.", icon: "check" },
         { title: "Ratings stay independent", description: "Verification does not imply endorsement or editorial control.", icon: "archive" },
       ],

@@ -312,6 +312,32 @@ function getPrimaryListenActionLabel(provider, label) {
   return `Open ${label}`;
 }
 
+function renderHeroListenAlternates(show, primaryLink) {
+  if (!primaryLink) return "";
+
+  const links = show.listenLinks || {};
+  const labels = { start: "Start listening", apple: "Apple", spotify: "Spotify", website: "Website", rss: "RSS" };
+  const accessibleLabels = {
+    apple: "Listen on Apple Podcasts",
+    spotify: "Listen on Spotify",
+    website: "Open the official website",
+    rss: "Open the RSS feed",
+  };
+  const seenHrefs = new Set([String(primaryLink.href || "").trim()]);
+  const alternates = ["start", "apple", "spotify", "website", "rss"]
+    .filter((key) => key !== primaryLink.key)
+    .map((key) => ({ key, href: String(links[key] || "").trim() }))
+    .filter(({ href }) => {
+      if (!href || seenHrefs.has(href)) return false;
+      seenHrefs.add(href);
+      return true;
+    });
+
+  if (alternates.length === 0) return "";
+
+  return `<div class="detail-listen-alternates" role="group" aria-label="More ways to listen"><span class="detail-listen-alternates-label">Also available</span><div class="detail-link-chip-row">${alternates.map(({ key, href }) => `<a class="detail-link-chip detail-listen-alternate" href="${escapeHtml(href)}" aria-label="${escapeHtml(accessibleLabels[key] || `Open ${labels[key]}`)}" ${renderListenDiscoveryAttributes(show, key, "alternate", "show_page_hero")} target="_blank" rel="noreferrer">${escapeHtml(labels[key])}</a>`).join("")}</div></div>`;
+}
+
 function getArchiveTarget(show) {
   if (show.reviewStatus === "full-review") {
     return "#review-notes";
@@ -379,6 +405,7 @@ function renderDetailHero(show, reviewData = {}) {
                   ? `<a class="detail-primary-action detail-listen-action" href="${escapeHtml(primaryLink.href)}" ${renderListenDiscoveryAttributes(show, primaryLink.key, "primary", "show_page_hero")} target="_blank" rel="noreferrer">${getPrimaryListenActionLabel(primaryLink.key, escapeHtml(primaryLink.label))}</a>`
                   : hasListenLinks ? '<a class="detail-primary-action detail-listen-action" href="#facts-links" data-detail-anchor>Find listen links</a>' : ""
               }
+              ${renderHeroListenAlternates(show, primaryLink)}
               <div class="detail-action-secondary-group">
                 ${archiveTarget ? `<a class="detail-secondary-action" href="${archiveTarget}" data-detail-anchor>${show.reviewStatus === "full-review" ? "Archive review" : "Archive note"}</a>` : ""}
                 ${hasListenLinks ? '<a class="detail-secondary-action" href="#facts-links" data-detail-anchor>Facts &amp; links</a>' : ""}

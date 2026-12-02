@@ -442,7 +442,23 @@ function createEchoPublisher({
     if (plan.schemaVersion !== PLAN_SCHEMA_VERSION || plan.operationPolicy !== OPERATION_POLICY) {
       throw publisherError("Unsupported publication plan version or transaction policy.", 409, "ECHO_PUBLISHER_PLAN_VERSION_MISMATCH");
     }
+    if (plan.retentionRedactedAt) {
+      const redactedContent = { ...plan };
+      delete redactedContent.retentionRedactedSha256;
+      if (!/^[0-9a-f]{64}$/.test(String(plan.retentionRedactedSha256 || ""))
+        || hashValue(redactedContent) !== plan.retentionRedactedSha256
+        || !/^[0-9a-f]{64}$/.test(String(plan.retentionOriginalSha256 || ""))
+        || plan.retentionOriginalSha256 !== plan.approvalSha256) {
+        throw publisherError("The redacted publication plan failed its integrity check.", 409, "ECHO_PUBLISHER_REDACTED_PLAN_INVALID");
+      }
+    }
     return plan;
+  }
+
+  function assertPlanExecutable(plan) {
+    if (plan.retentionRedactedAt) {
+      throw publisherError("This publication plan was redacted after candidate retention and can no longer be applied or reviewed.", 409, "ECHO_PUBLISHER_PLAN_REDACTED");
+    }
   }
 
   function readShows() {
@@ -584,91 +600,109 @@ function createEchoPublisher({
     ensureRoots();
     const sourceHash = /^[0-9a-f]{64}$/i.test(packageSha256) ? packageSha256.toLowerCase() : hashValue(packageData);
     const input = packageProjection(packageData);
-    const shows = readShows();
-    const candidatesBeforeSeed = allCandidateBasics();
     const expectedUpdates = new Map((packageData.existingUpdates || []).map((item) => [item.showId, item]));
-    const unresolvedEntries = [];
-    for (const entry of packageData.searchResults) {
-      const resolution = resolveEntryCandidate(entry, candidatesBeforeSeed);
-      if (resolution.candidates.length === 0 ||
-        !resolution.candidates.some((candidate) => candidateMatchesSubmission(candidate, submissionIdsForEntry(entry)))) {
-        unresolvedEntries.push(entry);
+    function rejectPreviouslyRedactedSubmissions(candidates) {
+      const redactedSubmissionIds = new Set(candidates
+        .filter(({ candidate }) => candidate?.submissionCopiesRedactedAt)
+        .flatMap(({ candidate }) => (candidate.fieldEvidence || [])
+          .map((evidence) => String(evidence.sourceSubmissionId || ""))
+          .filter(Boolean)));
+      const includesRedactedSubmission = packageData.searchResults.some((entry) =>
+        submissionIdsForEntry(entry).some((submissionId) => redactedSubmissionIds.has(submissionId)));
+      if (includesRedactedSubmission) {
+        throw publisherError("A source submission in this package has already passed importer-copy retention and cannot be planned again.", 409, "ECHO_PUBLISHER_REDACTED_SUBMISSION");
       }
     }
 
     let seedRunId = "";
-    if (unresolvedEntries.length > 0) {
-      const seeded = await service.seedCandidates({
-        searchResults: unresolvedEntries.map((entry) => ({
-          ...entry,
-          objective: {
-            ...entry.objective,
-            sourceSubmissionIds: submissionIdsForEntry(entry),
-          },
-        })),
-        actor: actor || "echo-publisher:plan",
-        origin: "manual",
+    let seededCandidateIds = [];
+    await service.withPublisherLock(async () => {
+      const candidatesBeforeSeed = allCandidateBasics();
+      rejectPreviouslyRedactedSubmissions(candidatesBeforeSeed);
+      const unresolvedEntries = packageData.searchResults.filter((entry) => {
+        const resolution = resolveEntryCandidate(entry, candidatesBeforeSeed);
+        return resolution.candidates.length === 0
+          || !resolution.candidates.some((candidate) => candidateMatchesSubmission(candidate, submissionIdsForEntry(entry)));
       });
-      seedRunId = seeded.runId;
-      if (seeded.candidateIds.length > 0) {
-        await service.processPendingJobs({ limit: Math.max(4, seeded.candidateIds.length) });
-        await service.waitForRun(seeded.runId, 5 * 60 * 1000);
+      if (unresolvedEntries.length > 0) {
+        const seeded = await service.seedCandidates({
+          searchResults: unresolvedEntries.map((entry) => ({
+            ...entry,
+            objective: {
+              ...entry.objective,
+              sourceSubmissionIds: submissionIdsForEntry(entry),
+            },
+          })),
+          actor: actor || "echo-publisher:plan",
+          origin: "manual",
+          deferWork: true,
+        });
+        seedRunId = seeded.runId;
+        seededCandidateIds = seeded.candidateIds;
       }
+    });
+    if (seededCandidateIds.length > 0) {
+      await service.processPendingJobs({ limit: Math.max(4, seededCandidateIds.length) });
+      await service.waitForRun(seedRunId, 5 * 60 * 1000);
     }
 
-    const candidatesAfterSeed = allCandidateBasics();
-    const currentShows = readShows();
-    const plannedEntries = packageData.searchResults.map((entry) => {
-      const resolution = resolveEntryCandidate(entry, candidatesAfterSeed);
-      const expectedUpdate = [...expectedUpdates.values()].find((update) => slugify(update.title) === slugify(entry.title)) || null;
-      const candidate = resolution.candidates.length === 1 ? resolution.candidates[0] : null;
-      const planEntry = buildEntryPlan(entry, candidate, currentShows, expectedUpdate);
-      if (resolution.candidates.length > 1) {
-        planEntry.action = "blocked";
-        planEntry.blockers.push({
-          code: "multiple-target-candidates",
-          field: "identity",
-          message: `Stable submission/provider identity resolves to multiple target candidates: ${resolution.candidates.map((item) => item.id).join(", ")}.`,
-        });
-      }
-      if (candidate && expectedUpdate && candidate.mode !== "update") {
-        planEntry.action = "blocked";
-        planEntry.blockers.push({ code: "update-not-resolved", field: "identity", message: `Expected update ${expectedUpdate.showId} did not resolve as an importer update candidate.` });
-      }
-      return planEntry;
+    return service.withPublisherLock(async () => {
+      const candidatesAfterSeed = allCandidateBasics();
+      rejectPreviouslyRedactedSubmissions(candidatesAfterSeed);
+      const currentShows = readShows();
+      const plannedEntries = packageData.searchResults.map((entry) => {
+        const resolution = resolveEntryCandidate(entry, candidatesAfterSeed);
+        const expectedUpdate = [...expectedUpdates.values()].find((update) => slugify(update.title) === slugify(entry.title)) || null;
+        const candidate = resolution.candidates.length === 1 ? resolution.candidates[0] : null;
+        const planEntry = buildEntryPlan(entry, candidate, currentShows, expectedUpdate);
+        if (resolution.candidates.length > 1) {
+          planEntry.action = "blocked";
+          planEntry.blockers.push({
+            code: "multiple-target-candidates",
+            field: "identity",
+            message: `Stable submission/provider identity resolves to multiple target candidates: ${resolution.candidates.map((item) => item.id).join(", ")}.`,
+          });
+        }
+        if (candidate && expectedUpdate && candidate.mode !== "update") {
+          planEntry.action = "blocked";
+          planEntry.blockers.push({ code: "update-not-resolved", field: "identity", message: `Expected update ${expectedUpdate.showId} did not resolve as an importer update candidate.` });
+        }
+        return planEntry;
+      });
+      const id = `${Date.now().toString(36)}-${crypto.randomUUID()}`;
+      const plan = {
+        schemaVersion: PLAN_SCHEMA_VERSION,
+        planId: id,
+        createdAt: new Date().toISOString(),
+        createdBy: trimText(actor, 160) || "echo-publisher:operator",
+        operationPolicy: OPERATION_POLICY,
+        target: {
+          environment: target.environment,
+          databasePath: path.resolve(config.DB_PATH || ""),
+          runtimeOverlay: target.realRoot,
+          plannedReleaseId: target.releaseId,
+          siteUrl: String(config.SITE_URL || ""),
+        },
+        packageSha256: sourceHash,
+        sourceArchiveSha256: String(packageData.sourceArchiveSha256 || ""),
+        noOpExcluded: packageData.noOpExcluded || null,
+        seedRunId,
+        packageInput: input,
+        counts: plannedEntries.reduce((counts, entry) => {
+          counts[entry.action] = (counts[entry.action] || 0) + 1;
+          if (entry.requiresFactualReview) counts.factualReviewRequired = (counts.factualReviewRequired || 0) + 1;
+          return counts;
+        }, {}),
+        entries: plannedEntries,
+      };
+      plan.approvalSha256 = hashValue(plan);
+      writeImmutableJson(planPath(id), plan);
+      return { plan, approvalSha256: plan.approvalSha256 };
     });
-    const id = `${Date.now().toString(36)}-${crypto.randomUUID()}`;
-    const plan = {
-      schemaVersion: PLAN_SCHEMA_VERSION,
-      planId: id,
-      createdAt: new Date().toISOString(),
-      createdBy: trimText(actor, 160) || "echo-publisher:operator",
-      operationPolicy: OPERATION_POLICY,
-      target: {
-        environment: target.environment,
-        databasePath: path.resolve(config.DB_PATH || ""),
-        runtimeOverlay: target.realRoot,
-        plannedReleaseId: target.releaseId,
-        siteUrl: String(config.SITE_URL || ""),
-      },
-      packageSha256: sourceHash,
-      sourceArchiveSha256: String(packageData.sourceArchiveSha256 || ""),
-      noOpExcluded: packageData.noOpExcluded || null,
-      seedRunId,
-      packageInput: input,
-      counts: plannedEntries.reduce((counts, entry) => {
-        counts[entry.action] = (counts[entry.action] || 0) + 1;
-        if (entry.requiresFactualReview) counts.factualReviewRequired = (counts.factualReviewRequired || 0) + 1;
-        return counts;
-      }, {}),
-      entries: plannedEntries,
-    };
-    plan.approvalSha256 = hashValue(plan);
-    writeImmutableJson(planPath(id), plan);
-    return { plan, approvalSha256: plan.approvalSha256 };
   }
 
   function planHash(plan) {
+    if (plan.retentionRedactedAt) return plan.approvalSha256;
     const { approvalSha256, ...content } = plan;
     return hashValue(content);
   }
@@ -905,6 +939,7 @@ function createEchoPublisher({
     const target = assertTarget();
     ensureRoots();
     const plan = loadPlan(planId);
+    assertPlanExecutable(plan);
     const expectedHash = planHash(plan);
     if (String(approveSha256 || "").toLowerCase() !== expectedHash) {
       throw publisherError("Approval digest does not match this immutable publication plan.", 403, "ECHO_PUBLISHER_APPROVAL_HASH_MISMATCH");
@@ -1058,6 +1093,7 @@ function createEchoPublisher({
     assertTarget();
     ensureRoots();
     const plan = loadPlan(planId);
+    assertPlanExecutable(plan);
     if (String(approveSha256 || "").toLowerCase() !== planHash(plan)) {
       throw publisherError("Review authorization digest does not match this immutable plan.", 403, "ECHO_PUBLISHER_APPROVAL_HASH_MISMATCH");
     }
@@ -1151,6 +1187,19 @@ function createEchoPublisher({
         let current = null;
         if (entry.candidate) {
           try { current = service.getForMaintainer(entry.candidate.id); } catch (_error) { current = null; }
+        }
+        if (entry.redacted === true) {
+          return {
+            entryId: "",
+            title: "[redacted]",
+            candidateId: entry.candidate?.id || "",
+            plannedAction: "redacted",
+            currentStatus: current?.status || "missing",
+            status: "redacted",
+            currentRevision: current?.inputRevision ?? null,
+            plannedRevision: null,
+            blockers: [],
+          };
         }
         const status = current?.status === "published" ? "published" :
           receipt?.candidates?.find((item) => item.entryId === entry.entryId)?.status ||
