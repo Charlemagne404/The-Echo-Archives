@@ -112,6 +112,9 @@ Primary public routes:
 - `/terms`
 - `/cookies`
 - `/copyright`
+- `/developers`
+- `/research`
+- `/press`
 
 Operational routes:
 
@@ -119,6 +122,10 @@ Operational routes:
 - `/robots.txt`
 - `/data/archive.json`
 - `/data/entity-graph.json`
+- `/api/v1` and `/api/v1/*` (public read-only API)
+- `/feeds/*.xml` and `/exports/opml/*` (public distribution)
+- `/embed/*` (standalone no-script creator widgets)
+- `/mcp` (public read-only MCP tools)
 - `/404.html`
 
 Maintainer-only routes when configured:
@@ -224,6 +231,13 @@ the public JSON resources, stable IDs, canonical route templates, and typed
 relationship fields. See [`PUBLIC-REFERENCE.md`](PUBLIC-REFERENCE.md). It is a
 discovery contract for existing public data, not a second editorial or
 recommendation source.
+
+The public API, RSS/OPML exports, embeds, and MCP tools read the same published
+runtime state. They do not expose submission, maintainer, private analytics,
+community write, or Listener Library operations. Recommendation results keep
+authored similarity separate from computed catalog matches. See
+[`developers/`](developers/) and [`growth/EXTERNAL_HANDOFF.md`](growth/EXTERNAL_HANDOFF.md)
+for the candidate integration notes.
 
 Key editorial principles:
 

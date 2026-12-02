@@ -84,6 +84,16 @@ export async function initializeApp() {
     await initializeForCreatorsPage();
   }
 
+  if (document.body.classList.contains("developers-page")) {
+    const { initializeEmbedGenerator } = await import("./growth/embed-generator.js");
+    await initializeEmbedGenerator();
+  }
+
+  if (document.body.classList.contains("research-page")) {
+    const { initializeResearchLab } = await import("./growth/research-lab.js");
+    await initializeResearchLab();
+  }
+
   if (document.body.classList.contains("creator-standards-page")) {
     const { initializeCreatorStandardsPage } = await import("./pages/creators.js");
     initializeCreatorStandardsPage();

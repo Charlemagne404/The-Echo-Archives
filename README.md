@@ -48,10 +48,20 @@ evidence, not proof of the state of a deployed production site.
 | Maintainer tools | Passphrase-gated submissions, catalog imports, collection automation, analytics, report pages, and explicit publication/promotion controls |
 | Delivery model | Generated static pages at repo root, authored sources in `site-src/`, shared runtime in `shared/`, backend in `backend/` |
 
+The isolated growth-platform candidate adds a read-only public API, RSS/OPML
+distribution, creator embeds, an MCP read interface, and current-catalog
+research and press pages. See [`Developers`](docs/developers/API.md),
+[`Public reference`](docs/PUBLIC-REFERENCE.md), and the
+[`external handoff`](docs/growth/EXTERNAL_HANDOFF.md). These additions are a
+local candidate and are not a production deployment claim.
+
 The current public page set includes:
 
 - `/`
 - `/about`
+- `/developers`
+- `/research`
+- `/press`
 - `/for-creators`
 - `/creator-standards`
 - `/supporters`

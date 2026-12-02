@@ -73,11 +73,30 @@ Keep these out of scope unless a demonstrated bottleneck changes the decision:
 - full CMS migration
 - mandatory account system
 - forums or comments-first community
-- public API
 - paid subscriptions
 - heavyweight recommendation infrastructure
 - native mobile apps
 - creator or network directories without enough entity coverage
+
+## Workstream: Public Growth Interfaces (Operation Canopy)
+
+The public API was deferred in the earlier roadmap. A focused, isolated
+candidate now implements a read-only API v1, RSS and OPML distribution,
+creator embeds, a read-only MCP interface, a catalog-sourced Research and Data
+Lab, a press kit, and developer documentation. The candidate remains local and
+unmerged; production availability is not implied. See
+[`docs/qa/2026-12-01-echo-growth-platform.md`](qa/2026-12-01-echo-growth-platform.md)
+and [`docs/growth/EXTERNAL_HANDOFF.md`](growth/EXTERNAL_HANDOFF.md).
+
+Integration review should preserve these boundaries:
+
+- every interface reads only published public catalog state
+- public data mirrors the site's safe runtime projection
+- recommendation sources remain labeled as authored or computed
+- embeds have no scripts, analytics, cookies, or third-party assets
+- MCP exposes read tools only and checks Host and Origin
+- archive counts describe this catalog, not the broader industry
+- public access does not grant catalog redistribution rights; project terms remain all rights reserved
 
 ## Current Priorities
 

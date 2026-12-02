@@ -47,6 +47,13 @@ const { createCommunityRouter } = require("./lib/routes/community-routes");
 const { createMaintainerRouter } = require("./lib/routes/maintainer-routes");
 const { createSubmissionRouter } = require("./lib/routes/submission-routes");
 const { createPublishedListenerReviewRouter } = require("./lib/routes/published-listener-review-routes");
+const { createPublicDiscoveryService } = require("./lib/public-discovery-service");
+const { createPublicRateLimiter } = require("./lib/public-rate-limiter");
+const { createPublicApiRouter } = require("./lib/routes/public-api-routes");
+const { createPublicDistributionRouter } = require("./lib/routes/public-distribution-routes");
+const { createEmbedRouter } = require("./lib/routes/embed-routes");
+const { createMcpRouter } = require("./lib/routes/mcp-routes");
+const { buildArchiveResearchSnapshot, injectGrowthSnapshots } = require("./lib/archive-research");
 const { loadSiteHelpContext } = require("./lib/ai/site-help");
 const { loadPublicPageKnowledge } = require("./lib/ai/archive-knowledge");
 const { buildRobotsTxt } = require("./lib/robots");
@@ -101,6 +108,7 @@ const PUBLIC_ROOT_ASSETS = new Set([
   "submit.css",
   "maintainer.css",
   "detail.css",
+  "growth.css",
   "chat.css",
   "script.js",
   "sw.js",
@@ -133,6 +141,9 @@ const PUBLIC_ROUTE_REDIRECTS = new Map([
   ["/terms.html", "/terms"],
   ["/cookies.html", "/cookies"],
   ["/copyright.html", "/copyright"],
+  ["/developers.html", "/developers"],
+  ["/research.html", "/research"],
+  ["/press.html", "/press"],
 ]);
 
 const PUBLIC_PAGE_FILES = new Map([
@@ -151,12 +162,24 @@ const PUBLIC_PAGE_FILES = new Map([
   ["/terms", "terms.html"],
   ["/cookies", "cookies.html"],
   ["/copyright", "copyright.html"],
+  ["/developers", "developers.html"],
+  ["/research", "research.html"],
+  ["/press", "press.html"],
   ["/maintainer/submissions.html", "maintainer/submissions.html"],
   ["/maintainer/submissions/report.html", "maintainer/submissions/report.html"],
   ["/maintainer/imports.html", "maintainer/imports.html"],
   ["/maintainer/imports/report.html", "maintainer/imports/report.html"],
   ["/maintainer/collections.html", "maintainer/collections.html"],
   ["/maintainer/analytics.html", "maintainer/analytics.html"],
+]);
+
+const PUBLIC_DEVELOPER_DOC_FILES = new Map([
+  ["/docs/developers/API.md", "docs/developers/API.md"],
+  ["/docs/developers/FEEDS.md", "docs/developers/FEEDS.md"],
+  ["/docs/developers/EMBEDS.md", "docs/developers/EMBEDS.md"],
+  ["/docs/developers/MCP.md", "docs/developers/MCP.md"],
+  ["/docs/developers/DATA-REFERENCE.md", "docs/developers/DATA-REFERENCE.md"],
+  ["/docs/developers/openapi.json", "docs/developers/openapi.json"],
 ]);
 
 function normalizeSiteUrl(value = "") {
@@ -450,6 +473,25 @@ async function startServer() {
   }
 
   await reloadState();
+  const publicDiscovery = createPublicDiscoveryService({
+    siteUrl: config.SITE_URL,
+    getShows: () => state.publicCatalog,
+    getPublicShows: () => state.publicRuntimeCatalog,
+    getCollections: () => state.collections,
+    getEntities: () => state.entities,
+    getEntityGraph: () => state.entityGraph,
+    getArchiveStats: () => state.archiveStats,
+    getSimilarityIndex: () => state.similarityIndex,
+  });
+  const publicApiRateLimiter = createPublicRateLimiter({ limit: 120, windowMs: 60000, apiVersion: "1" });
+  const publicMcpRateLimiter = createPublicRateLimiter({ limit: 60, windowMs: 60000 });
+  let openApiSpec = null;
+  try {
+    openApiSpec = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "docs", "developers", "openapi.json"), "utf8"));
+    openApiSpec.servers = [{ url: new URL(config.SITE_URL).origin }];
+  } catch (error) {
+    console.error(JSON.stringify({ level: "error", event: "public_openapi_unavailable", message: error.message || String(error) }));
+  }
   const database = openDatabase(config.DB_PATH);
   const analyticsStore = createAnalyticsStore({
     db: database,
@@ -816,6 +858,26 @@ async function startServer() {
     res.set("Cache-Control", "no-store");
     next();
   });
+
+  app.use("/api/v1", createPublicApiRouter({
+    discovery: publicDiscovery,
+    rateLimiter: publicApiRateLimiter,
+    openApiSpec,
+    siteUrl: config.SITE_URL,
+  }));
+  app.use(createPublicDistributionRouter({
+    discovery: publicDiscovery,
+    getShows: () => state.publicCatalog,
+    getCollections: () => state.collections,
+    siteUrl: config.SITE_URL,
+  }));
+  app.use("/embed", createEmbedRouter({ discovery: publicDiscovery, getCollections: () => state.collections, siteUrl: config.SITE_URL }));
+  app.use("/mcp", createMcpRouter({
+    discovery: publicDiscovery,
+    siteUrl: config.SITE_URL,
+    rateLimiter: publicMcpRateLimiter,
+    localDevelopment: ["development", "test"].includes(config.DEPLOYMENT_ENV),
+  }));
 
   app.get("/api/health", (_req, res) => {
     res.set("Cache-Control", "no-store");
@@ -1549,6 +1611,16 @@ async function startServer() {
       return res.redirect(301, buildShowPath(show.id));
     });
 
+    PUBLIC_DEVELOPER_DOC_FILES.forEach((fileName, routePath) => {
+      app.get(routePath, (_req, res) => {
+        res.set({
+          "Cache-Control": "public, max-age=300, stale-while-revalidate=900",
+          "X-Robots-Tag": "noindex, nofollow, noarchive",
+        });
+        return res.sendFile(fileName, { root: config.STATIC_ROOT });
+      });
+    });
+
     PUBLIC_PAGE_FILES.forEach((fileName, routePath) => {
       app.get(routePath, (req, res) => {
         if (routePath !== "/" && req.path !== routePath) {
@@ -1571,6 +1643,10 @@ async function startServer() {
         }
         if (manifestEntry.noIndex) {
           res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+        }
+        if (routePath === "/developers") {
+          const policy = res.get("Content-Security-Policy") || "";
+          res.set("Content-Security-Policy", policy.replace("frame-src https://challenges.cloudflare.com", "frame-src 'self' https://challenges.cloudflare.com"));
         }
 
         const isFilteredDiscoveryPage = ["/", "/collections"].includes(routePath) && Object.keys(req.query).length > 0;
@@ -1634,6 +1710,14 @@ async function startServer() {
             shows: state.publicCatalog,
             collections: state.collections,
           }));
+        } else if (["/research", "/press"].includes(routePath)) {
+          const snapshot = buildArchiveResearchSnapshot({
+            shows: state.publicCatalog,
+            collections: state.collections,
+            entities: state.entities,
+            entityGraph: state.entityGraph,
+          });
+          rendered = injectGrowthSnapshots(rendered, snapshot);
         }
         if (isFilteredDiscoveryPage) {
           rendered = injectNoIndex(rendered, { follow: true });
