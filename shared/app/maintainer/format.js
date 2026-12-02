@@ -66,11 +66,19 @@ export function summarizeCounts(counts = {}, total = 0) {
       label: "New",
       value: counts.status?.new || 0,
       tone: "warm",
+      href: "/maintainer/submissions.html?status=new",
+    },
+    {
+      label: "In review",
+      value: counts.status?.["in-review"] || 0,
+      tone: "accent",
+      href: "/maintainer/submissions.html?status=in-review",
     },
     {
       label: "Needs follow-up",
       value: counts.status?.["needs-follow-up"] || 0,
       tone: "warning",
+      href: "/maintainer/submissions.html?status=needs-follow-up",
     },
     {
       label: "Accepted",

@@ -75,6 +75,7 @@ const ENTRY_ASSETS = {
     "shared/styles/home/cards/17-responsive-780-a.css",
     "shared/styles/home/cards/18-responsive-780-b.css",
     "shared/styles/home/cards/19-responsive-560.css",
+    "shared/styles/home/cards/19-responsive-560-browse-hero.css",
     "shared/styles/home/cards/19-responsive-560-b.css",
     "shared/styles/home/cards/20-motion.css",
     "shared/styles/home/cards/21-library.css",
@@ -98,6 +99,7 @@ const ENTRY_ASSETS = {
     "shared/styles/home/cards/17-responsive-780-a.css",
     "shared/styles/home/cards/18-responsive-780-b.css",
     "shared/styles/home/cards/19-responsive-560.css",
+    "shared/styles/home/cards/19-responsive-560-browse-hero.css",
     "shared/styles/home/cards/19-filter-sheet.css",
     "shared/styles/home/cards/19-responsive-560-b.css",
     "shared/styles/base/responsive-robustness.css",
@@ -760,6 +762,38 @@ function buildPageStructuredData({ siteUrl, entry, collections }) {
   };
 }
 
+function renderMaintainerNavigation(entry) {
+  if (!String(entry.canonicalUrl || "").startsWith("/maintainer/")) return "";
+  const isReport = /\/report\.html$/.test(entry.canonicalUrl);
+  const activeSection = isReport
+    ? "reports"
+    : entry.canonicalUrl.includes("/imports")
+      ? "imports"
+      : entry.canonicalUrl.includes("/collections")
+        ? "collections"
+        : entry.canonicalUrl.includes("/analytics")
+          ? "analytics"
+          : "submissions";
+  const links = [
+    ["submissions", "Submissions", "/maintainer/submissions.html"],
+    ["imports", "Imports", "/maintainer/imports.html"],
+    ["collections", "Collections", "/maintainer/collections.html"],
+    ["analytics", "Analytics", "/maintainer/analytics.html"],
+    ["reports", "Reports", "/maintainer/submissions/report.html"],
+  ];
+  return `<nav class="maintainer-section-nav" aria-label="Maintainer sections">${links.map(([key, label, href]) => `<a href="${href}"${key === activeSection ? ' aria-current="page"' : ""}>${label}</a>`).join("")}</nav>`;
+}
+
+function resolveBusinessContactLink(value = process.env.ECHO_BUSINESS_CONTACT_EMAIL) {
+  const email = String(value || "").trim();
+  if (!email) return '<a href="https://contact.continental-hub.com/">Business enquiries</a>';
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) {
+    throw new Error("ECHO_BUSINESS_CONTACT_EMAIL must be a valid email address when configured.");
+  }
+  const safeEmail = escapeAttribute(email);
+  return `<a href="mailto:${safeEmail}">Business enquiries</a>`;
+}
+
 function renderPage(entry, partials, versions, homeConfig, seoContext, submitPrerender) {
   const homeCardHoverExpandEnabled = parseBoolean(process.env.HOME_CARD_HOVER_EXPAND_ENABLED, false);
   const archivistEnabled = parseBoolean(process.env.ARCHIVIST_ENABLED, false);
@@ -790,7 +824,11 @@ function renderPage(entry, partials, versions, homeConfig, seoContext, submitPre
     mobileDrawerNav: renderMobileDrawerNav(entry),
   });
   const mainContentTarget = resolveMainContentTarget(entry);
-  const pageBody = renderPageBody(entry, homeConfig, seoContext.archiveStats, submitPrerender, archivistEnabled, seoContext.archiveResearchSnapshot);
+  const renderedPageBody = renderPageBody(entry, homeConfig, seoContext.archiveStats, submitPrerender, archivistEnabled, seoContext.archiveResearchSnapshot);
+  const maintainerNavigation = renderMaintainerNavigation(entry);
+  const pageBody = maintainerNavigation
+    ? renderedPageBody.replace(/(<main\b[^>]*>)/i, `$1\n  ${maintainerNavigation}`)
+    : renderedPageBody;
   const bodySections = [
     renderSkipLink(mainContentTarget),
     headerMarkup,
@@ -1279,6 +1317,7 @@ async function main() {
     footer: renderTemplate(readFile(path.join(PARTIALS_DIR, "footer.html")).trim(), {
       socialLinks: renderSocialLinks(socialLinks),
       publicVersion,
+      businessContactLink: resolveBusinessContactLink(),
     }),
   };
 
@@ -1351,6 +1390,7 @@ module.exports = {
   renderServiceWorker,
   resolveManifestCanonicalUrls,
   resolveCleanRouteAlias,
+  resolveBusinessContactLink,
   resolveSiteUrl,
   serializeStructuredData,
 };

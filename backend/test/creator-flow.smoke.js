@@ -95,8 +95,7 @@ test("for creators page is reachable from nav and its primary interactions work"
         const template = window.getComputedStyle(grid).gridTemplateColumns.trim();
         return template ? template.split(" ").length : 0;
       })(),
-      faqExpanded: document.getElementById("creatorFaqQuestion1")?.getAttribute("aria-expanded") || "",
-      faqHidden: Boolean(document.getElementById("creatorFaqAnswer1")?.hidden),
+      creatorFaqPresent: Boolean(document.getElementById("creator-faq")),
     }));
 
     assert.equal(initialState.activeNavHref, "/for-creators");
@@ -116,36 +115,7 @@ test("for creators page is reachable from nav and its primary interactions work"
     assert.equal(initialState.updatesStandardsHref, "/creator-standards");
     assert.equal(initialState.independentStandardsHref, "/creator-standards#creatorStandardsIndependence");
     assert.equal(initialState.independentGridColumnCount, 1);
-    assert.equal(initialState.faqExpanded, "false");
-    assert.equal(initialState.faqHidden, true);
-
-    await page.locator("#creatorFaqQuestion1").click();
-    await page.waitForFunction(
-      () => document.getElementById("creatorFaqQuestion1")?.getAttribute("aria-expanded") === "true",
-      undefined,
-      { timeout: 5_000 },
-    );
-    let faqState = await page.evaluate(() => ({
-      expanded: document.getElementById("creatorFaqQuestion1")?.getAttribute("aria-expanded") || "",
-      hidden: Boolean(document.getElementById("creatorFaqAnswer1")?.hidden),
-      answerText: document.getElementById("creatorFaqAnswer1")?.textContent?.trim() || "",
-    }));
-    assert.equal(faqState.expanded, "true");
-    assert.equal(faqState.hidden, false);
-    assert.match(faqState.answerText, /manual|nothing auto-publishes|sources/i);
-
-    await page.locator("#creatorFaqQuestion1").click();
-    await page.waitForFunction(
-      () => document.getElementById("creatorFaqQuestion1")?.getAttribute("aria-expanded") === "false",
-      undefined,
-      { timeout: 5_000 },
-    );
-    faqState = await page.evaluate(() => ({
-      expanded: document.getElementById("creatorFaqQuestion1")?.getAttribute("aria-expanded") || "",
-      hidden: Boolean(document.getElementById("creatorFaqAnswer1")?.hidden),
-    }));
-    assert.equal(faqState.expanded, "false");
-    assert.equal(faqState.hidden, true);
+    assert.equal(initialState.creatorFaqPresent, false);
 
     await page.locator('.creator-action-card a[href="/creator-standards"]').click();
     await page.waitForURL(`${baseUrl}/creator-standards`);

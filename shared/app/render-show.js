@@ -50,7 +50,7 @@ export function createShowPageMarkup(show, showMap, collections = [], reviewData
         }).outerHTML)}
         ${renderSimilarSection(show, showMap, collections, null, relationshipState)}
         ${renderCollectionsSection(show, collections, showMap, relationshipState)}
-        ${renderShowContinuationSection(show, relationshipState)}
+        ${renderShowContinuationSection(show, relationshipState, showMap)}
         ${renderCorrectionSection(show)}
       </div>
     </section>

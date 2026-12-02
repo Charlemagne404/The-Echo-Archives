@@ -59,6 +59,7 @@ test("homepage prerender injects initial discovery content into the build templa
   assert.match(rendered, /<strong id="homeShowCount">\d+<\/strong>/);
   assert.match(rendered, /<strong id="homeReviewCount">\d+<\/strong>/);
   assert.match(rendered, /<strong id="homeCollectionCount">\d+<\/strong>/);
+  assert.match(rendered, /<strong id="homeMetadataCheckedCount">\d+<\/strong> <span>source-checked<\/span>/);
   assert.match(rendered, /class="rating-guide-trigger"/);
   assert.match(rendered, /Listener Review Score<\/strong> Average from written listener reviews/);
 });
@@ -94,7 +95,7 @@ test("runtime prerender replaces build-time catalog cards and counts", () => {
 
   assert.match(rendered, /<strong id="homeShowCount">1<\/strong>/);
   assert.match(rendered, /<strong id="homeReviewCount">1<\/strong>/);
-  assert.match(rendered, /<strong id="homeLastUpdated">Nov 25<\/strong>/);
+  assert.match(rendered, /<strong id="homeMetadataCheckedCount">0<\/strong> <span>source-checked<\/span>/);
   assert.match(rendered, /id="resultsSummary"[^>]*>1 results • 1 full review<\/p>/);
   assert.match(rendered, /data-discovery-show-id="runtime-only-show"/);
   assert.doesNotMatch(rendered, /data-discovery-show-id="solar"/);
@@ -147,6 +148,9 @@ test("Imported cards, collection cards, and popular cards keep visible unrated r
   assert.doesNotMatch(renderArchiveCard(show), /Mystery/);
   assert.match(renderMostPopularCard(show), /Genre: Sci-fi/);
   assert.match(renderMostPopularCard(show), /popular-card-chip is-imported">Imported/);
+  assert.doesNotMatch(popularMarkup, /popular-card-copy|popular-card-subtitle|popular-card-description/);
+  assert.match(popularMarkup, /class="popular-card-title">Imported Show<\/h3>/);
+  assert.match(popularMarkup, /class="popular-card-meta"[^>]*>Genre: Sci-fi<\/p>/);
 
   const limitedMetadataMarkup = renderCollectionShowCard(show, "A route with a conservative metadata note.", {
     recommendationConfidence: "limited-metadata",
@@ -212,4 +216,6 @@ test("prerendered compact collection cards retain the four-cover collage and anc
   assert.match(markup, /data-anchor-show-id="anchor"/);
   assert.match(markup, /data-cover-index="1"><img src="\/images\/anchor\.jpg"/);
   assert.match(markup, /style="--collection-accent: #123456"/);
+  assert.match(markup, /^<a class="collections-directory-card[^>]*href="\/collections\/shows-like-anchor"/);
+  assert.doesNotMatch(markup, /Open collection/);
 });

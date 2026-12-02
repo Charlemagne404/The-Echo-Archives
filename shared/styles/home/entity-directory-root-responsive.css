@@ -38,9 +38,6 @@
     gap: 10px;
   }
 
-  .entity-directory-main .entity-trust-grid {
-    grid-column: 1;
-  }
 }
 
 @media (max-width: 1180px) and (min-width: 960px) {
@@ -74,16 +71,6 @@
   .entity-directory-main .entity-hero-copy p {
     max-width: 24rem;
     font-size: 1rem;
-  }
-
-  .entity-directory-main .entity-trust-grid {
-    gap: 10px 14px;
-    padding: 12px 2px 0;
-  }
-
-  .entity-directory-main .entity-trust-grid .archive-trust-item {
-    font-size: 0.78rem;
-    line-height: 1.08;
   }
 
   .entity-explore-section {
@@ -237,31 +224,6 @@
   .entity-directory-main .entity-search input {
     padding-right: 10px;
     font-size: 0.92rem;
-  }
-
-  .entity-directory-main .entity-trust-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .entity-directory-main .entity-trust-grid .archive-trust-item {
-    padding-inline: 12px;
-  }
-
-  .entity-directory-main .entity-trust-grid .archive-trust-item:first-child {
-    padding-left: 0;
-  }
-
-  .entity-directory-main .entity-trust-grid .entity-trust-updated {
-    grid-column: 1 / -1;
-    margin-top: 2px;
-    padding-top: 10px;
-    padding-left: 0;
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
-    border-left: 0;
-  }
-
-  .entity-directory-main .entity-trust-grid .archive-trust-item span {
-    letter-spacing: 0.08em;
   }
 
   .entity-directory-main .entity-grid {

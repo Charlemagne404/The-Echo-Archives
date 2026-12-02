@@ -82,7 +82,7 @@ export function renderSimilarSection(show, showMap, collections = [], providedSi
   `;
 }
 
-export function renderShowContinuationSection(show, relationshipState = null) {
+export function renderShowContinuationSection(show, relationshipState = null, showMap = new Map()) {
   if (!relationshipState) return "";
   if (
     relationshipState.authoredNeighbors.length > 0 ||
@@ -94,14 +94,15 @@ export function renderShowContinuationSection(show, relationshipState = null) {
     return "";
   }
 
-  const routes = archiveRecord.getShowContinuationRoutes(show);
+  const catalog = showMap instanceof Map ? [...showMap.values()] : [];
+  const routes = archiveRecord.getShowContinuationRoutes(show, catalog);
   return `
     <section class="detail-section detail-continuation-section" aria-labelledby="detail-continuation-title">
       <div class="detail-section-header">
         <div>
           <p class="detail-continuation-kicker">Archive navigation</p>
           <h2 id="detail-continuation-title">Continue exploring</h2>
-          <p>The archive does not have enough relationship data to make a “Try next” recommendation for this show yet. These links browse verified catalogue routes; they are not recommendations.</p>
+          <p>No related shows are linked yet. These archive routes are not recommendations; they lead to published entries that share a catalogued detail, or back to the wider archive.</p>
         </div>
       </div>
       <nav class="detail-continuation-links" aria-label="Continue exploring the archive">

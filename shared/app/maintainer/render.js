@@ -17,6 +17,7 @@ function renderSummaryCard(card) {
     <article class="page-card maintainer-summary-card is-${escapeHtml(card.tone || "neutral")}">
       <p class="maintainer-summary-label">${escapeHtml(card.label)}</p>
       <p class="maintainer-summary-value">${escapeHtml(String(card.value))}</p>
+      ${card.href ? `<a class="maintainer-summary-action" href="${escapeHtml(card.href)}" aria-label="View ${escapeHtml(String(card.value))} ${escapeHtml(card.label.toLowerCase())} submissions">View queue</a>` : ""}
     </article>
   `;
 }

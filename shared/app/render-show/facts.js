@@ -55,7 +55,11 @@ export function renderFactsLinksCard(show, { inline = false } = {}) {
     transcripts && transcripts !== "unknown" ? renderFactRow("Transcripts", `${transcripts}${transcriptDetails ? ` · ${transcriptDetails}` : ""}${transcriptCoverage > 0 ? ` · ${Math.round(transcriptCoverage * 100)}% observed coverage` : ""}`, { wide: true }) : "",
     show.length?.label ? renderFactRow("Runtime note", show.length.label, { wide: true }) : "",
   ].filter(Boolean);
-  if (rows.length === 0) return "";
+  const missingFields = archiveRecord.getMissingObjectiveFields(show);
+  const missingMarkup = missingFields.length
+    ? `<p class="detail-facts-gap-note">Some archive details are not listed yet: ${escapeHtml(missingFields.join(", "))}. Have a reliable source? <a href="${escapeHtml(createSubmissionHref("correction", show.id))}">Suggest a factual correction</a>.</p>`
+    : "";
+  if (rows.length === 0 && !missingMarkup) return "";
 
   return `
     <section class="${inline ? "detail-section detail-facts-links-card detail-facts-links-card--inline" : "detail-side-card detail-facts-links-card"}" id="facts-links" tabindex="-1">
@@ -64,9 +68,8 @@ export function renderFactsLinksCard(show, { inline = false } = {}) {
         <a class="detail-correction-quick-link" href="${escapeHtml(createSubmissionHref("correction", show.id))}">Suggest a correction</a>
       </div>
 
-      <dl class="detail-fact-list">
-        ${rows.join("")}
-      </dl>
+      ${rows.length ? `<dl class="detail-fact-list">${rows.join("")}</dl>` : ""}
+      ${missingMarkup}
     </section>
   `;
 }
