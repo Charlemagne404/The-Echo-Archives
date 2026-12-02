@@ -12,7 +12,7 @@
   "cover": "images/covers/dark-woods.avif",
   "coverAlt": "Dark Woods cover art",
   "status": "published",
-  "reviewStatus": "indexed-only",
+  "reviewStatus": "full-review",
   "releaseStatus": "unknown",
   "completionStatus": "unclear",
   "listenLinks": {
@@ -76,7 +76,9 @@
     "latestFeedItem": "2022-01-24",
     "next": ""
   },
-  "ratings": {},
+  "ratings": {
+    "archive": 8
+  },
   "facts": {},
   "bestFor": [
     "short-under-five-hours",
@@ -84,10 +86,14 @@
     "headphones-on"
   ],
   "similarTo": [
-    "the-angel-of-vine"
+    "the-angel-of-vine",
+    "borrasca",
+    "blackwood"
   ],
   "similarReasons": {
-    "the-angel-of-vine": "Both build a compact investigation around a killing and a buried threat; Dark Woods follows estranged ex-spouses in a California redwood park, while The Angel of Vine follows a journalist and a 1950s private eye through recovered Hollywood recordings."
+    "the-angel-of-vine": "Both build a compact investigation around a killing and a buried threat; Dark Woods follows estranged ex-spouses in a California redwood park, while The Angel of Vine follows a journalist and a 1950s private eye through recovered Hollywood recordings.",
+    "borrasca": "Both begin with a disappearance or suspicious death in a small community and widen toward a disturbing local secret; Borrasca follows a group investigating disappearances around Drisking and its mountain, while Dark Woods stays with a suspicious death in the California redwoods and two estranged investigators.",
+    "blackwood": "Both frame an investigation through captured recordings as it exposes a hidden threat behind a community mystery; Blackwood follows a local monster legend and a string of deaths and disappearances, while Dark Woods develops a grounded inquiry into a young volunteer’s death in the redwoods."
   },
   "archiveTake": "",
   "spoilerFreeReview": "",
@@ -597,7 +603,7 @@
   },
   "featured": false,
   "createdAt": "2026-08-14",
-  "updatedAt": "2026-09-17",
+  "updatedAt": "2026-12-01",
   "creatorId": "endeavor-content",
   "discovery": {
     "voiceStyle": "primarily-acted",

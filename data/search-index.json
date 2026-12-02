@@ -1831,7 +1831,7 @@
       "rgb": "33, 121, 151"
     },
     "status": "published",
-    "reviewStatus": "full-review",
+    "reviewStatus": "indexed-only",
     "releaseStatus": "completed",
     "completionStatus": "finished",
     "genres": [
@@ -1893,7 +1893,7 @@
       "case-63": "A cleaner time-paradox thriller route with stronger suspense than lore sprawl.",
       "the-program-audio-series": "Pushes toward colder, more idea-forward speculative fiction once the science hook is what matters most."
     },
-    "archiveTake": "Best when you want a plot that respects the listener and keeps paying off its own weird science.",
+    "archiveTake": "",
     "facts": {
       "structure": "Serialized and tightly plotted.",
       "narrator": "Yes (in-universe journal).",
@@ -1949,7 +1949,7 @@
     "popularity": {},
     "featured": true,
     "createdAt": "2026-06-01",
-    "updatedAt": "2026-09-14"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "red-valley",
@@ -5658,7 +5658,7 @@
       }
     ],
     "status": "published",
-    "reviewStatus": "full-review",
+    "reviewStatus": "indexed-only",
     "releaseStatus": "active",
     "completionStatus": "ongoing",
     "genres": [
@@ -5717,7 +5717,7 @@
       "midnight-burger": "For listeners who want the humor, heart, and metaphysical appetite to scale outward.",
       "unwell": "A small-town gothic branch if the community feeling matters as much as the cosmic oddness."
     },
-    "archiveTake": "Still one of the clearest archive answers when someone wants foundational weird fiction with a strong voice and a lighter touch than outright horror.",
+    "archiveTake": "",
     "facts": {},
     "credits": {
       "creatorName": [
@@ -5746,7 +5746,7 @@
     "ratings": {},
     "popularity": {},
     "createdAt": "2026-06-30",
-    "updatedAt": "2026-09-14"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "marsfall",
@@ -13691,7 +13691,7 @@
       }
     ],
     "status": "published",
-    "reviewStatus": "indexed-only",
+    "reviewStatus": "full-review",
     "releaseStatus": "unknown",
     "completionStatus": "unclear",
     "genres": [
@@ -13741,12 +13741,16 @@
       "binge-listening"
     ],
     "similarTo": [
-      "the-edge-of-sleep"
+      "the-edge-of-sleep",
+      "the-burned-photo",
+      "uncanny-valley"
     ],
     "similarReasons": {
-      "the-edge-of-sleep": "Both are QCODE full-cast limited series that turn an ordinary premise into an escalating supernatural threat, with the hook carried by a lead investigation."
+      "the-edge-of-sleep": "Both are QCODE full-cast limited series that turn an ordinary premise into an escalating supernatural threat, with the hook carried by a lead investigation.",
+      "the-burned-photo": "Both build an escalating supernatural mystery around a lead trying to understand a threat that resists ordinary explanation; The Burned Photo follows two women tied to a family curse, while The Left Right Game sends Alice and an expedition into an impossible road game.",
+      "uncanny-valley": "Both place a lead in an isolated setting where something not quite human is hiding in plain sight; Uncanny Valley centers Audrey and the secrets people carry in Alaska, while The Left Right Game follows a journalist into a paranormal road expedition."
     },
-    "archiveTake": "",
+    "archiveTake": "An incredibly immersive journey into something increasingly strange, even if the story gets a little lost along the way.",
     "facts": {},
     "credits": {
       "creatorName": "QCODE",
@@ -13763,11 +13767,13 @@
       "pov": "journalist Alice Sharman and the expedition recordings",
       "framing": "full-cast limited-series paranormal investigation"
     },
-    "ratings": {},
+    "ratings": {
+      "archive": 7
+    },
     "popularity": {},
     "featured": false,
     "createdAt": "2026-07-31",
-    "updatedAt": "2026-09-17"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "hello-from-the-hallowoods",
@@ -19758,7 +19764,7 @@
       "Slipgate Nine Entertainment"
     ],
     "status": "published",
-    "reviewStatus": "indexed-only",
+    "reviewStatus": "full-review",
     "releaseStatus": "completed",
     "completionStatus": "finished",
     "genres": [
@@ -19805,12 +19811,16 @@
       "worldbuilding"
     ],
     "similarTo": [
-      "the-cipher"
+      "the-cipher",
+      "the-leviathan-chronicles",
+      "the-liberty-podcast"
     ],
     "similarReasons": {
-      "the-cipher": "Both use investigation to connect a science-fiction mystery to a larger unknown; Edict Zero follows a special FIS unit against the authority of Edict One, while The Cipher sends Sabrina after a cryptic puzzle and a possible otherworldly serial killer."
+      "the-cipher": "Both use investigation to connect a science-fiction mystery to a larger unknown; Edict Zero follows a special FIS unit against the authority of Edict One, while The Cipher sends Sabrina after a cryptic puzzle and a possible otherworldly serial killer.",
+      "the-leviathan-chronicles": "Both build science fiction around a large hidden order of power and secrets, using investigation and espionage to reveal it; The Leviathan Chronicles expands into an immortal society and covert conflict, while Edict Zero stays with the FIS team’s cases and its clashes with Edict One.",
+      "the-liberty-podcast": "Both reward listeners who want a layered science-fiction world where institutions and larger political forces matter; Liberty follows a research team’s expedition from Atrius into the Fringe, while Edict Zero follows FIS investigations across New Earth and its mystery-within-mysteries."
     },
-    "archiveTake": "",
+    "archiveTake": "One of the deepest worlds I've encountered in an audio drama, if you're willing to keep up with it.",
     "facts": {},
     "credits": {
       "creatorName": "Slipgate Nine Entertainment",
@@ -19827,7 +19837,9 @@
       "sourceMaterial": "original fiction",
       "framing": "full-cast serialized cyberpunk investigative audio drama"
     },
-    "ratings": {},
+    "ratings": {
+      "archive": 8
+    },
     "popularity": {},
     "featured": false,
     "createdAt": "2026-08-14",
@@ -20566,7 +20578,7 @@
       "Endeavor Content"
     ],
     "status": "published",
-    "reviewStatus": "indexed-only",
+    "reviewStatus": "full-review",
     "releaseStatus": "unknown",
     "completionStatus": "unclear",
     "genres": [
@@ -20610,12 +20622,16 @@
       "headphones-on"
     ],
     "similarTo": [
-      "the-angel-of-vine"
+      "the-angel-of-vine",
+      "borrasca",
+      "blackwood"
     ],
     "similarReasons": {
-      "the-angel-of-vine": "Both build a compact investigation around a killing and a buried threat; Dark Woods follows estranged ex-spouses in a California redwood park, while The Angel of Vine follows a journalist and a 1950s private eye through recovered Hollywood recordings."
+      "the-angel-of-vine": "Both build a compact investigation around a killing and a buried threat; Dark Woods follows estranged ex-spouses in a California redwood park, while The Angel of Vine follows a journalist and a 1950s private eye through recovered Hollywood recordings.",
+      "borrasca": "Both begin with a disappearance or suspicious death in a small community and widen toward a disturbing local secret; Borrasca follows a group investigating disappearances around Drisking and its mountain, while Dark Woods stays with a suspicious death in the California redwoods and two estranged investigators.",
+      "blackwood": "Both frame an investigation through captured recordings as it exposes a hidden threat behind a community mystery; Blackwood follows a local monster legend and a string of deaths and disappearances, while Dark Woods develops a grounded inquiry into a young volunteer’s death in the redwoods."
     },
-    "archiveTake": "",
+    "archiveTake": "A grounded small-town mystery with strong characters, believable emotion and a conspiracy that grows increasingly unsettling.",
     "facts": {},
     "credits": {
       "creatorName": "Endeavor Content",
@@ -20632,11 +20648,13 @@
       "sourceMaterial": "original fiction",
       "framing": "scripted wilderness crime thriller"
     },
-    "ratings": {},
+    "ratings": {
+      "archive": 8
+    },
     "popularity": {},
     "featured": false,
     "createdAt": "2026-08-14",
-    "updatedAt": "2026-09-17"
+    "updatedAt": "2026-12-01"
   },
   {
     "id": "wake-up-new-vilirth",

@@ -18,7 +18,7 @@
   "cover": "shows/ars paradoxica/ArsParadoxica.jpeg",
   "coverAlt": "Ars Paradoxica cover art",
   "status": "published",
-  "reviewStatus": "full-review",
+  "reviewStatus": "indexed-only",
   "releaseStatus": "completed",
   "completionStatus": "finished",
   "listenLinks": {
@@ -79,19 +79,12 @@
     "case-63",
     "the-program-audio-series"
   ],
-  "archiveTake": "",
-  "spoilerFreeReview": "",
-  "thoughts": "",
-  "quote": {
-    "text": "",
-    "attribution": "Archive note"
-  },
   "featured": true,
   "accent": {
     "hex": "#217997",
     "rgb": "33, 121, 151"
   },
-  "updatedAt": "2026-09-14",
+  "updatedAt": "2026-12-01",
   "releaseDates": {
     "first": "2015-05-31",
     "latest": "2020-03-20"

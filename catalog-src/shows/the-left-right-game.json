@@ -12,7 +12,7 @@
   "cover": "images/covers/the-left-right-game.jpg",
   "coverAlt": "The Left Right Game cover art",
   "status": "published",
-  "reviewStatus": "indexed-only",
+  "reviewStatus": "full-review",
   "releaseStatus": "unknown",
   "completionStatus": "unclear",
   "listenLinks": {
@@ -86,7 +86,9 @@
     "latestFeedItem": "2020-05-25",
     "next": ""
   },
-  "ratings": {},
+  "ratings": {
+    "archive": 7
+  },
   "facts": {},
   "bestFor": [
     "headphones-on",
@@ -94,10 +96,14 @@
     "binge-listening"
   ],
   "similarTo": [
-    "the-edge-of-sleep"
+    "the-edge-of-sleep",
+    "the-burned-photo",
+    "uncanny-valley"
   ],
   "similarReasons": {
-    "the-edge-of-sleep": "Both are QCODE full-cast limited series that turn an ordinary premise into an escalating supernatural threat, with the hook carried by a lead investigation."
+    "the-edge-of-sleep": "Both are QCODE full-cast limited series that turn an ordinary premise into an escalating supernatural threat, with the hook carried by a lead investigation.",
+    "the-burned-photo": "Both build an escalating supernatural mystery around a lead trying to understand a threat that resists ordinary explanation; The Burned Photo follows two women tied to a family curse, while The Left Right Game sends Alice and an expedition into an impossible road game.",
+    "uncanny-valley": "Both place a lead in an isolated setting where something not quite human is hiding in plain sight; Uncanny Valley centers Audrey and the secrets people carry in Alaska, while The Left Right Game follows a journalist into a paranormal road expedition."
   },
   "archiveTake": "",
   "spoilerFreeReview": "",
@@ -708,7 +714,7 @@
   },
   "featured": false,
   "createdAt": "2026-07-31",
-  "updatedAt": "2026-09-17",
+  "updatedAt": "2026-12-01",
   "creatorId": "qcode",
   "networkId": "qcode-media",
   "discovery": {
