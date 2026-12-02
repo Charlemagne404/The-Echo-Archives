@@ -92,14 +92,6 @@ const EVENT_CONTRACTS = Object.freeze({
     required: ["show_id", "discovery_surface", "result_position_bucket"],
     allowed: ["show_id", "discovery_surface", "browse_state", "result_position_bucket", "collection_id", "entity_id"],
   },
-  "Show Saved": {
-    required: ["show_id"],
-    allowed: ["show_id"],
-  },
-  "Library State Changed": {
-    required: ["show_id", "library_state"],
-    allowed: ["show_id", "library_state"],
-  },
 });
 
 const FORBIDDEN_PROPERTY_NAMES = new Set([

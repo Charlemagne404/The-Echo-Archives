@@ -27,20 +27,31 @@ export function createRecentlyAddedController({
   publishedShows,
   recentlyAddedSection,
   recentlyAddedGrid,
+  state,
 }) {
   const recentlyAddedShows = [...publishedShows]
     .filter((show) => getSortableDateValue(archiveRecord.getCatalogPublicationDate(show)) > Number.NEGATIVE_INFINITY)
     .sort(compareRecentlyAdded)
     .slice(0, RECENTLY_ADDED_LIMIT);
-  const hasShows = recentlyAddedShows.length > 0;
+  function getVisibleRecentlyAddedShows() {
+    if (state?.homeViewMode !== "my-shows") return recentlyAddedShows;
+    const entriesById = state.libraryRuntimeState?.entriesById;
+    return recentlyAddedShows.filter((show) => {
+      const status = entriesById?.get(show.id)?.state;
+      return ["saved", "listening", "finished", "dropped"].includes(status) && state.libraryStatusFilters?.has(status);
+    });
+  }
 
   function render() {
+    const visibleShows = getVisibleRecentlyAddedShows();
     recentlyAddedGrid.textContent = "";
-    if (!hasShows) {
+    if (visibleShows.length === 0) {
+      recentlyAddedSection.hidden = true;
       return;
     }
 
     recentlyAddedShows.forEach((show, index) => {
+      if (!visibleShows.some((visibleShow) => visibleShow.id === show.id)) return;
       recentlyAddedGrid.appendChild(createShowCard(show, {
         discovery: {
           surface: "home_recent_rail",
@@ -51,15 +62,15 @@ export function createRecentlyAddedController({
         },
       }));
     });
-    void syncCommunityCardBadges(recentlyAddedGrid, recentlyAddedShows);
+    void syncCommunityCardBadges(recentlyAddedGrid, visibleShows);
   }
 
   function setVisible(isVisible) {
-    recentlyAddedSection.hidden = !isVisible || !hasShows;
+    recentlyAddedSection.hidden = !isVisible || getVisibleRecentlyAddedShows().length === 0;
   }
 
   return {
-    hasShows,
+    get hasShows() { return getVisibleRecentlyAddedShows().length > 0; },
     render,
     setVisible,
     shows: recentlyAddedShows,

@@ -180,9 +180,26 @@ function findCardHosts(root = document) {
   return hosts;
 }
 
+function renderHomeCardStatus(host, runtimeState) {
+  if (!host.matches("#podcast-grid [data-library-show-card], #popularGrid [data-library-show-card], #recentlyAddedGrid [data-library-show-card]")) return;
+  const anchor = host.querySelector(":scope > a[data-discovery-show-id], :scope > .podcast-card, :scope > .popular-card");
+  const heading = anchor?.querySelector("h2, h3");
+  if (!anchor || !heading) return;
+  let status = anchor.querySelector(":scope > .library-personal-status");
+  if (!status) {
+    status = makeElement("span", "library-personal-status");
+    status.setAttribute("aria-label", "Your local Library status");
+    heading.insertAdjacentElement("afterend", status);
+  }
+  const entry = runtimeState.entriesById?.get(host.dataset.libraryShowId || "");
+  status.hidden = !entry || entry.state === "hidden";
+  status.textContent = entry ? `Your status · ${STATE_LABELS[entry.state] || "Saved"}` : "";
+}
+
 function ensureCardControls() {
   const runtimeState = getLibraryRuntimeState();
   findCardHosts().forEach((host) => {
+    renderHomeCardStatus(host, runtimeState);
     if (host.closest(".detail-similar-card")) return;
     const showId = host.dataset.libraryShowId;
     if (!showId || host.querySelector(`:scope > [data-library-control="card"][data-library-show-id="${CSS.escape(showId)}"]`)) return;

@@ -28,23 +28,55 @@ export function renderQuickFilters({ quickFiltersRoot, quickFilters, onClearAllF
   });
 }
 
-export function renderBrowseModes({ browseModesRoot, sortMode, sortModeExplicit = false, query = "", onModeChange }) {
+export function renderBrowseModes({ browseModesRoot, sortMode, sortModeExplicit = false, query = "", homeViewMode = "all-shows", librarySortMode = "recently-saved", onModeChange }) {
   const select = browseModesRoot?.querySelector("#browseSort");
   if (!(select instanceof HTMLSelectElement)) return;
 
   const modes = query
     ? [{ id: "search-relevance", label: "Search relevance" }, ...HOME_SORT_OPTIONS]
     : HOME_SORT_OPTIONS;
-  select.replaceChildren(...modes.map((mode) => {
+  const visibleModes = homeViewMode === "my-shows"
+    ? [{ id: "recently-saved", label: "Recently saved" }, ...modes]
+    : modes;
+  select.replaceChildren(...visibleModes.map((mode) => {
     const option = document.createElement("option");
     option.value = mode.id;
     option.textContent = mode.label;
     return option;
   }));
-  select.value = query && !sortModeExplicit ? "search-relevance" : sortMode;
+  select.value = homeViewMode === "my-shows" && librarySortMode === "recently-saved"
+    ? "recently-saved"
+    : query && !sortModeExplicit ? "search-relevance" : homeViewMode === "my-shows" ? librarySortMode : sortMode;
   select.disabled = false;
   select.removeAttribute("aria-disabled");
   select.onchange = () => onModeChange(select.value);
+}
+
+export function createHomeBrowseModeController({ browseModesRoot, state, homeSortController, scheduleHomeResults }) {
+  const render = () => renderBrowseModes({
+    browseModesRoot,
+    sortMode: state.sortMode,
+    sortModeExplicit: state.sortModeExplicit,
+    query: state.query,
+    homeViewMode: state.homeViewMode,
+    librarySortMode: state.librarySortMode,
+    onModeChange: changeMode,
+  });
+  const changeMode = async (modeId) => {
+    if (state.homeViewMode === "my-shows") {
+      state.librarySortMode = modeId === "search-relevance" ? "popular" : modeId;
+      if (modeId === "recently-saved" || (state.sortMode === modeId && state.sortModeExplicit)) {
+        render();
+        scheduleHomeResults("library-sort", "replace");
+        return;
+      }
+    } else {
+      state.librarySortMode = "recently-saved";
+    }
+    await homeSortController.changeMode(modeId);
+    render();
+  };
+  return { render, changeMode };
 }
 
 export function syncHomeControls({
@@ -60,6 +92,8 @@ export function syncHomeControls({
   selectedCollectionId,
   sortMode,
   sortModeExplicit = false,
+  homeViewMode = "all-shows",
+  librarySortMode = "recently-saved",
 }) {
   const selectedCount = getActiveFilterCount(filters);
   const bucketMap = new Map((filterMenuBuckets || []).map((bucket) => [bucket.id, bucket]));
@@ -86,7 +120,9 @@ export function syncHomeControls({
       relevanceOption?.remove();
       relevanceOption = null;
     }
-    browseSort.value = query && !sortModeExplicit ? "search-relevance" : sortMode;
+    browseSort.value = homeViewMode === "my-shows" && librarySortMode === "recently-saved"
+      ? "recently-saved"
+      : query && !sortModeExplicit ? "search-relevance" : homeViewMode === "my-shows" ? librarySortMode : sortMode;
   }
 
   filterOptionGrid?.querySelectorAll(".filter-option").forEach((button) => {

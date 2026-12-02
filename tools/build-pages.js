@@ -76,6 +76,7 @@ const ENTRY_ASSETS = {
     "shared/styles/home/cards/19-responsive-560-b.css",
     "shared/styles/home/cards/20-motion.css",
     "shared/styles/home/cards/21-library.css",
+    "shared/styles/home/cards/22-home-library-controls.css",
     "shared/styles/base/responsive-robustness.css",
   ]),
   "public-heroes.css": () => renderCssBundle([

@@ -2,6 +2,7 @@ import { createSubmissionHref } from "../urls.js";
 import {
   escapeHtml,
   formatCount,
+  formatDate,
   formatRating,
   getSummaryDescriptor,
   normalizeArchiveRating,
@@ -23,8 +24,9 @@ export function renderOfficialSummarySection(show) {
   const summary = getSummaryDescriptor(show);
   if (!summary) return "";
   const sourceHref = safeExternalHref(summary.sourceUrl);
+  const checkedAt = summary.verifiedAt ? ` <span class="detail-source-checked">Source checked ${escapeHtml(formatDate(summary.verifiedAt))}</span>` : "";
   const attribution = summary.title === "Official description" && summary.description
-    ? `<p class="detail-summary-attribution">${escapeHtml(summary.description)}</p>`
+    ? `<p class="detail-summary-attribution">${escapeHtml(summary.description)}${checkedAt}</p>`
     : summary.title === "About this show" ? `<p>${escapeHtml(summary.description)}</p>` : "";
   const sourceLink = sourceHref
     ? `<a class="detail-link-chip" href="${escapeHtml(sourceHref)}" target="_blank" rel="noreferrer">View source</a>`

@@ -131,7 +131,7 @@ export function initializeMobileNav() {
   const syncInteractiveState = () => {
     shell.dataset.state = isOpen ? "open" : "closed";
     toggle.setAttribute("aria-expanded", String(isOpen));
-    toggle.setAttribute("aria-label", isOpen ? "Close site navigation" : "Open site navigation");
+    toggle.setAttribute("aria-label", isOpen ? "Close full site navigation" : "Open full site navigation");
     document.body.classList.toggle("site-nav-open", isMobile() && isOpen);
     shell.setAttribute("aria-hidden", String(isMobile() ? !isOpen : false));
     setBackgroundInert(isMobile() && isOpen);

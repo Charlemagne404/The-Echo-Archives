@@ -171,29 +171,30 @@ test("public heroes keep full and compact sizing contracts", async () => {
       await page.setViewportSize(viewport);
       await page.goto(`${baseUrl}/`, { waitUntil: "load" });
       const browseStyles = await heroStyles(".hero-panel", ".hero-copy");
+      assert.equal(browseStyles.panel.minHeight, viewport.width > 959 ? "350px" : "0px");
 
+      let fullHeroStyles = null;
       for (const route of fullRoutes) {
         await page.goto(`${baseUrl}${route.url}`, { waitUntil: "load" });
-        assert.deepEqual(
-          await heroStyles(route.panel, route.copy),
-          browseStyles,
-          `${route.url} should match the browse hero at ${viewport.width}px`,
-        );
+        const routeStyles = await heroStyles(route.panel, route.copy);
+        assert.deepEqual(routeStyles.heading, browseStyles.heading, `${route.url} heading should match the browse hero`);
+        if (fullHeroStyles) {
+          assert.deepEqual(routeStyles, fullHeroStyles, `${route.url} should match the other full hero at ${viewport.width}px`);
+        } else {
+          fullHeroStyles = routeStyles;
+          assert.notDeepEqual(routeStyles.panel, browseStyles.panel, "the homepage hero should stay compact");
+        }
       }
 
       if (viewport.width <= 780) {
         for (const route of compactRoutes) {
           await page.goto(`${baseUrl}${route.url}`, { waitUntil: "load" });
           const routeStyles = await heroStyles(route.panel, route.copy);
-          if (route.url === "/about") {
-            assert.equal(routeStyles.panel.minHeight, "0px");
-            assert.equal(routeStyles.panel.padding, "18px 16px 14px");
-            assert.equal(routeStyles.panel.borderRadius, browseStyles.panel.borderRadius);
-            assert.equal(routeStyles.heading.fontSize, browseStyles.heading.fontSize,
-              "the about hero keeps the shared mobile heading scale");
-          } else {
-            assert.deepEqual(routeStyles, browseStyles, `${route.url} should use the browse mobile contract at ${viewport.width}px`);
-          }
+          assert.equal(routeStyles.panel.minHeight, "0px");
+          assert.equal(routeStyles.panel.padding, "18px 16px 14px");
+          assert.equal(routeStyles.panel.borderRadius, browseStyles.panel.borderRadius);
+          assert.deepEqual(routeStyles.heading, browseStyles.heading,
+            `${route.url} should keep the shared mobile heading scale while Browse uses its compact panel`);
         }
       } else {
         for (const route of compactRoutes) {

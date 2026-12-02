@@ -1,5 +1,4 @@
 import { createSubmissionHref } from "../urls.js";
-import { archiveRecord } from "../constants.js";
 import {
   escapeHtml,
   formatDate,
@@ -31,10 +30,6 @@ function renderListenDiscoveryAttributes(show, provider, linkRole, discoverySurf
 
 export function renderFactsLinksCard(show, { inline = false } = {}) {
   const creatorNetwork = getCreatorNetworkLabel(show);
-  const factsCheckedAt = archiveRecord.getLatestFactsCheckedAt(show);
-  const factsCheckedMarkup = factsCheckedAt
-    ? `<time datetime="${escapeHtml(factsCheckedAt)}">${escapeHtml(formatDate(factsCheckedAt))}</time>`
-    : "<span>Date not recorded</span>";
   const seasonsEpisodes = getSeasonsEpisodesLabel(show);
   const firstRelease = getKnownDateLabel(getShowDateValue(show, "first"));
   const latestRelease = getKnownDateLabel(getShowDateValue(show, "latest"));
@@ -66,7 +61,7 @@ export function renderFactsLinksCard(show, { inline = false } = {}) {
     <section class="${inline ? "detail-section detail-facts-links-card detail-facts-links-card--inline" : "detail-side-card detail-facts-links-card"}" id="facts-links" tabindex="-1">
       <div class="detail-side-card-header detail-side-card-header--checked">
         <h2>Facts &amp; links</h2>
-        <p class="detail-last-checked"><span>Last checked</span>${factsCheckedMarkup}</p>
+        <a class="detail-correction-quick-link" href="${escapeHtml(createSubmissionHref("correction", show.id))}">Suggest a correction</a>
       </div>
 
       <dl class="detail-fact-list">
@@ -111,14 +106,16 @@ function renderVerificationRow(show) {
 
   const status = getPublicVerificationLabel(show);
   if (!status) return "";
-  const note = "Factual metadata only";
+  const note = "Factual metadata only; not editorial approval";
+  const verifiedAt = String(verification.verifiedAt || "").trim();
+  const checkedDate = verifiedAt ? ` · checked ${escapeHtml(formatDate(verifiedAt))}` : "";
 
   return renderFactRow(
     "Fact check",
     `
       <div class="detail-verification-value">
         <span>${escapeHtml(status)}</span>
-        <small>${escapeHtml(note)}</small>
+      <small>${escapeHtml(note)}${checkedDate}</small>
       </div>
     `,
     { html: true },

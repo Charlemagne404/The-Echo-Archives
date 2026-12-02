@@ -119,6 +119,7 @@ function initializeDiscoveryAnalytics() {
     if (event.isTrusted !== true || event.defaultPrevented) {
       return;
     }
+    if (document.body?.classList.contains("home-page") && document.body.dataset.homeViewMode === "my-shows") return;
 
     const target = event.target;
     if (!(target instanceof Element)) {
