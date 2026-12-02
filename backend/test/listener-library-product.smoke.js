@@ -203,6 +203,22 @@ test("quick-save cards and show controls persist and synchronize without exposin
 
     const browseUrl = browse.url();
     await browse.locator(`#popularGrid a[data-discovery-show-id="${repeatedShow.id}"]`).hover();
+    const quickSaveBounds = await quickSaveControl.boundingBox();
+    assert.ok(quickSaveBounds, "the quick-save control has a measurable hit target");
+    await browse.mouse.move(quickSaveBounds.x + quickSaveBounds.width / 2, quickSaveBounds.y + quickSaveBounds.height / 2);
+    await browse.waitForTimeout(220);
+    const hoverPresentation = await quickSaveControl.evaluate((button) => {
+      const shell = button.closest(".popular-card-shell");
+      const card = shell?.querySelector(":scope > .popular-card");
+      return {
+        shellHovered: shell?.matches(":hover") || false,
+        controlHovered: button.matches(":hover"),
+        cardHovered: card?.matches(":hover") || false,
+        transform: card ? getComputedStyle(card).transform : "none",
+      };
+    });
+    assert.ok(hoverPresentation.shellHovered && hoverPresentation.controlHovered && hoverPresentation.transform !== "none",
+      `hovering the quick-save control retains the parent card presentation: ${JSON.stringify(hoverPresentation)}`);
     await quickSaveControl.click();
     await assertEventually(async () => {
       const quickSaveLabels = await quickSaveControls.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));

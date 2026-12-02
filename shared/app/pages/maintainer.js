@@ -1,6 +1,7 @@
 import { createMaintainerSession, destroyMaintainerSession, fetchMaintainerListenerReview, fetchMaintainerSubmission, fetchMaintainerSubmissions, handoffMaintainerSubmissionToImport, MaintainerAuthError, patchMaintainerSubmission } from "../maintainer/api.js";
 import { bindMaintainerListenerReviewEditor } from "../maintainer/listener-review-editor.js";
 import { formatDateTime, formatStatus, formatSubmissionType, summarizeCounts } from "../maintainer/format.js";
+import { formatDate } from "../utils.js";
 import {
   buildFilterSummary,
   areMaintainerFiltersEqual,
@@ -21,6 +22,7 @@ import {
   syncFiltersToUrl,
 } from "../maintainer/page-helpers.js";
 import { renderDetailPane, renderQueueList, renderReportContent, renderSummaryCards } from "../maintainer/render.js";
+import { loadArchiveStats } from "../data.js";
 
 const COMPACT_WORKSPACE_QUERY = "(max-width: 720px)";
 
@@ -56,6 +58,8 @@ export async function initializeMaintainerPage() {
     appShell: document.getElementById("maintainerAppShell"),
     authStatus: document.getElementById("maintainerAuthStatus"),
     summaryCards: document.getElementById("maintainerSummaryCards"),
+    archiveOverviewStats: document.getElementById("maintainerArchiveOverviewStats"),
+    archiveOverviewStatus: document.getElementById("maintainerArchiveOverviewStatus"),
     list: document.getElementById("maintainerList"),
     detail: document.getElementById("maintainerDetail"),
     listStatus: document.getElementById("maintainerListStatus"),
@@ -81,6 +85,35 @@ export async function initializeMaintainerPage() {
     backToQueue: document.getElementById("maintainerBackToQueue"),
   };
   const view = getMaintainerViewElements(elements.appShell);
+
+  async function loadArchiveOverview() {
+    if (!elements.archiveOverviewStats || !elements.archiveOverviewStatus) return;
+    try {
+      const stats = await loadArchiveStats();
+      const values = [
+        ["Shows", stats.showCount],
+        ["Creator names", stats.creatorCount],
+        ["Collections", stats.collectionCount],
+        ["Source checked", `${stats.metadataCheckedCount} of ${stats.showCount}`],
+        ["Full editorial reviews", stats.fullReviewCount],
+        ["Latest catalog update", stats.latestUpdatedAt ? formatDate(stats.latestUpdatedAt) : "Not recorded"],
+      ];
+      const fragment = document.createDocumentFragment();
+      values.forEach(([label, value]) => {
+        const item = document.createElement("div");
+        const term = document.createElement("dt");
+        const detail = document.createElement("dd");
+        term.textContent = label;
+        detail.textContent = String(value ?? 0);
+        item.append(term, detail);
+        fragment.append(item);
+      });
+      elements.archiveOverviewStats.replaceChildren(fragment);
+      elements.archiveOverviewStatus.textContent = "Current published catalog";
+    } catch (error) {
+      elements.archiveOverviewStatus.textContent = error instanceof Error ? error.message : "Archive counts are unavailable.";
+    }
+  }
 
   function syncFilterControls() {
     renderSelectOptions(elements.status, FILTER_OPTIONS.status, state.filters.status);
@@ -237,6 +270,7 @@ export async function initializeMaintainerPage() {
       if (elements.refreshButton) elements.refreshButton.hidden = false;
       setMaintainerViewState(view, "ready");
       elements.summaryCards.innerHTML = renderSummaryCards(summarizeCounts(response.counts, response.total));
+      void loadArchiveOverview();
       const requestedId = readSelectedSubmissionId() || (preserveSelection ? state.selectedId : "");
       state.selectedId = resolveSelectedSubmissionId(response.items, requestedId);
       syncSelectedSubmissionToUrl(state.selectedId);

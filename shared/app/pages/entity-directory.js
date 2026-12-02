@@ -22,6 +22,7 @@ function initializeEntityCatalogueSearch() {
   if (!grid || !input) return;
 
   const entries = Array.from(grid.querySelectorAll("[data-entity-show-search]"));
+  const roleFilter = document.getElementById("entityShowRoleFilter");
   const results = document.getElementById("entityShowResults");
   const emptyState = document.getElementById("entityShowEmpty");
   const clearButton = document.querySelector("[data-entity-show-clear]");
@@ -29,25 +30,32 @@ function initializeEntityCatalogueSearch() {
 
   const update = () => {
     const query = normalize(input.value.trim());
+    const role = roleFilter?.value || "";
     const visibleCount = entries.reduce((count, entry) => {
-      const visible = !query || normalize(entry.dataset.entityShowSearch).includes(query);
+      const matchesSearch = !query || normalize(entry.dataset.entityShowSearch).includes(query);
+      const matchesRole = !role || String(entry.dataset.entityCreditRoles || "").split("|").includes(role);
+      const visible = matchesSearch && matchesRole;
       entry.hidden = !visible;
       return count + Number(visible);
     }, 0);
-    if (results) results.textContent = `${visibleCount} connected ${visibleCount === 1 ? "show" : "shows"}${query ? " found" : ""}.`;
+    const hasFilter = Boolean(query || role);
+    if (results) results.textContent = `${visibleCount} connected ${visibleCount === 1 ? "show" : "shows"}${hasFilter ? " found" : ""}.`;
     if (emptyState) emptyState.hidden = visibleCount > 0;
-    if (clearButton) clearButton.hidden = !query;
+    if (clearButton) clearButton.hidden = !hasFilter;
   };
 
   input.addEventListener("input", update);
+  roleFilter?.addEventListener("change", update);
   input.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !input.value) return;
+    if (event.key !== "Escape" || (!input.value && !roleFilter?.value)) return;
     event.preventDefault();
     input.value = "";
+    if (roleFilter) roleFilter.value = "";
     update();
   });
   clearButton?.addEventListener("click", () => {
     input.value = "";
+    if (roleFilter) roleFilter.value = "";
     update();
     input.focus();
   });

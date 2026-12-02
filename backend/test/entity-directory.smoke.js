@@ -87,6 +87,15 @@ for (const width of [1440, 1024, 768, 390, 320]) {
       assert.equal((await page.locator(".entity-detail-status").innerText()).toLowerCase(), "source-backed connection");
       assert.equal(await page.locator("#entityRecommendationsTitle").count(), 0);
       assert.ok(await page.locator(".entity-show-role").count() > 0);
+      const roleFilter = page.locator("#entityShowRoleFilter");
+      assert.equal(await roleFilter.count(), 1);
+      const firstRole = await roleFilter.locator("option").nth(1).getAttribute("value");
+      await roleFilter.selectOption(firstRole);
+      const roleFilteredShows = page.locator(".entity-catalogue .podcast-card-shell:visible");
+      assert.ok(await roleFilteredShows.count() > 0);
+      assert.ok(await roleFilteredShows.evaluateAll((cards, selectedRole) => cards.every((card) => card.dataset.entityCreditRoles.split("|").includes(selectedRole)), firstRole));
+      await roleFilter.selectOption("");
+      assert.equal(await page.locator(".entity-catalogue .podcast-card").count(), 6);
       assert.match(await page.locator("#entityShowsTitle").innerText(), /Audio dramas and fiction podcasts|Complete catalogue/i);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
       await screenshot(page, `creator-7-lamb-${width}`);

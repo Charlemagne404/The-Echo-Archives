@@ -7,6 +7,7 @@ const {
   formatCount,
   formatRouteExpansion,
   getLatestFactsCheckedAt,
+  getMissingObjectiveFields,
   getPublicVerificationLabel,
   getShowContinuationRoutes,
   toPublicLabel,
@@ -488,13 +489,9 @@ function renderOfficialSummarySection(show) {
   if (!summary) {
     return "";
   }
-  const sourceHref = safeExternalHref(summary.sourceUrl);
   const attribution = summary.title === "Official description" && summary.description
     ? `<p class="detail-summary-attribution">${escapeHtml(summary.description)}</p>`
     : summary.title === "About this show" ? `<p>${escapeHtml(summary.description)}</p>` : "";
-  const sourceLink = sourceHref
-    ? `<a class="detail-link-chip" href="${escapeHtml(sourceHref)}" target="_blank" rel="noreferrer">View source</a>`
-    : "";
 
   return `
     <section class="detail-section detail-official-summary-section">
@@ -504,7 +501,6 @@ function renderOfficialSummarySection(show) {
           <div id="detail-official-summary-${escapeHtml(show.id)}" data-mobile-expandable-content><p>${escapeHtml(summary.text)}</p></div>
           <button class="detail-mobile-expand-toggle" data-mobile-expand-toggle type="button" aria-expanded="true" aria-controls="detail-official-summary-${escapeHtml(show.id)}" hidden>Read full description</button>
         </div>
-        ${sourceLink ? `<div class="detail-link-chip-row">${sourceLink}</div>` : ""}
       </article>
     </section>
   `;
@@ -721,13 +717,16 @@ function renderFactsLinksCard(show, { inline = false } = {}) {
     transcriptRow,
     show.length?.label ? `<div class="detail-fact-row is-wide"><dt>Runtime note</dt><dd class="detail-fact-value">${escapeHtml(show.length.label)}</dd></div>` : "",
   ].filter(Boolean);
-  if (rows.length === 0) return "";
+  const missingFields = getMissingObjectiveFields(show);
+  const missingMarkup = missingFields.length
+    ? `<p class="detail-facts-gap-note">Some archive details are not listed yet: ${escapeHtml(missingFields.join(", "))}. Have a reliable source? <a href="${escapeHtml(createSubmissionHref("correction", show.id))}">Suggest a factual correction</a>.</p>`
+    : "";
+  if (rows.length === 0 && !missingMarkup) return "";
   return `
     <section class="${inline ? "detail-section detail-facts-links-card detail-facts-links-card--inline" : "detail-side-card detail-facts-links-card"}" id="facts-links" tabindex="-1">
       <div class="detail-side-card-header detail-side-card-header--checked"><h2>Facts &amp; links</h2><p class="detail-last-checked"><span>Last checked</span>${factsCheckedMarkup}</p></div>
-      <dl class="detail-fact-list">
-        ${rows.join("")}
-      </dl>
+      ${rows.length ? `<dl class="detail-fact-list">${rows.join("")}</dl>` : ""}
+      ${missingMarkup}
     </section>
   `;
 }
@@ -901,7 +900,7 @@ function getCollectionAccent(coverShows) {
   return String(accent || "");
 }
 
-function renderShowContinuationSection(show, relationshipState = null) {
+function renderShowContinuationSection(show, relationshipState = null, catalog = []) {
   if (!relationshipState) return "";
   if (
     relationshipState.authoredNeighbors.length > 0 ||
@@ -913,14 +912,14 @@ function renderShowContinuationSection(show, relationshipState = null) {
     return "";
   }
 
-  const routes = getShowContinuationRoutes(show);
+  const routes = getShowContinuationRoutes(show, catalog);
   return `
     <section class="detail-section detail-continuation-section" aria-labelledby="detail-continuation-title">
       <div class="detail-section-header">
         <div>
           <p class="detail-continuation-kicker">Archive navigation</p>
           <h2 id="detail-continuation-title">Continue exploring</h2>
-          <p>The archive does not have enough relationship data to make a “Try next” recommendation for this show yet. These links browse verified catalogue routes; they are not recommendations.</p>
+          <p>No related shows are linked yet. These archive routes are not recommendations; they lead to published entries that share a catalogued detail, or back to the wider archive.</p>
         </div>
       </div>
       <nav class="detail-continuation-links" aria-label="Continue exploring the archive">
@@ -999,7 +998,7 @@ function createShowPageMarkup(show, showMap, collections = [], reviewData = {}, 
         }))}
         ${renderSimilarSection(show, showMap, collections, similarityIndex, relationshipState)}
         ${renderCollectionsSection(show, collections, showMap, relationshipState)}
-        ${renderShowContinuationSection(show, relationshipState)}
+        ${renderShowContinuationSection(show, relationshipState, getShowRecords(showMap))}
         ${renderCorrectionSection(show)}
       </div>
     </section>

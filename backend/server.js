@@ -4,6 +4,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const express = require("express");
 const { createBoundedHttpServer } = require("./lib/http-server");
+const { RuntimePageCache } = require("./lib/runtime-page-cache");
 const { recoverCatalogPublication, completeCatalogPublicationRecovery } = require("../tools/lib/catalog-publication-transaction");
 
 const config = require("./lib/config");
@@ -1142,6 +1143,7 @@ async function startServer() {
 
   if (config.SERVE_STATIC) {
     const runtimePrerenderCache = new Map();
+    const publicPageRenderCache = new RuntimePageCache({ maxEntries: 160, maxBytes: 16 * 1024 * 1024 });
 
     function readPublicPageTemplate(fileName) {
       return fs.readFileSync(path.join(config.STATIC_ROOT, fileName), "utf8");
@@ -1279,10 +1281,16 @@ async function startServer() {
         return sendMarkdown(res, markdown);
       }
 
-      let rendered = renderEntityPage(readPublicPageTemplate("creators.html"), { entity, entities: state.entities, shows: state.publicCatalog, collections: state.collections, siteUrl: config.SITE_URL, query, entityType, sort });
+      publicPageRenderCache.retainRevision(state.publicDataRevision);
+      const renderKey = `${state.publicDataRevision}:${JSON.stringify(["entity", entity?.id || "directory", query, entityType, sort])}`;
+      let rendered = publicPageRenderCache.get(renderKey);
+      if (rendered === undefined) {
+        rendered = renderEntityPage(readPublicPageTemplate("creators.html"), { entity, entities: state.entities, shows: state.publicCatalog, collections: state.collections, siteUrl: config.SITE_URL, query, entityType, sort });
+        if (isNoIndex) rendered = injectNoIndex(rendered, { follow: true });
+        publicPageRenderCache.set(renderKey, rendered);
+      }
       if (isNoIndex) {
         res.set("X-Robots-Tag", "noindex, follow, noarchive");
-        rendered = injectNoIndex(rendered, { follow: true });
       }
       const shareCached = setPublicHtmlCacheHeaders(req, res, {
         eligible: entity ? isIndexableEntity(entity, state.publicCatalog) : !query && !entityType && !sort,
@@ -1502,28 +1510,23 @@ async function startServer() {
       }
 
       const template = readPublicPageTemplate("show.html");
-      let rendered = injectPageMetadata(
-        injectShowRootContent(
-          template,
-          createShowPageMarkup(
-            show,
-            showMap,
-            state.collections,
-            publishedListenerReviewService.getPublicReviewPage(show.id, { page: 1, pageSize: 1 }),
-            state.similarityIndex,
-          ),
-        ),
-        buildShowPageMetadata({
+      const reviewData = publishedListenerReviewService.getPublicReviewPage(show.id, { page: 1, pageSize: 1 });
+      publicPageRenderCache.retainRevision(state.publicDataRevision);
+      const renderKey = `${state.publicDataRevision}:show:${show.id}:${hashPublicData(reviewData)}`;
+      let rendered = publicPageRenderCache.get(renderKey);
+      if (rendered === undefined) {
+        rendered = injectPageMetadata(
+          injectShowRootContent(template, createShowPageMarkup(show, showMap, state.collections, reviewData, state.similarityIndex)),
+          buildShowPageMetadata({ siteUrl: config.SITE_URL, show }),
+        );
+        rendered = injectStructuredData(rendered, buildShowStructuredData({
           siteUrl: config.SITE_URL,
           show,
-        }),
-      );
-      rendered = injectStructuredData(rendered, buildShowStructuredData({
-        siteUrl: config.SITE_URL,
-        show,
-        collections: state.collections,
-      }));
-      rendered = injectJsonBootstrap(rendered, "showBootstrap", serializeRuntimeShow(show));
+          collections: state.collections,
+        }));
+        rendered = injectJsonBootstrap(rendered, "showBootstrap", serializeRuntimeShow(show));
+        publicPageRenderCache.set(renderKey, rendered);
+      }
 
       const shareCached = setPublicHtmlCacheHeaders(req, res, { negotiatedMarkdown: prefersMarkdown(req.get("accept")) });
       return res.type("html").send(applyRuntimeSiteConfig(rendered, shareCached ? "" : req.cspNonce));

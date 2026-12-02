@@ -102,7 +102,7 @@ test("main routes render expected page titles", async () => {
   }
 });
 
-test("collections trust bar matches the browse hero", async () => {
+test("creator and collection trust bars match the browse hero", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const trustBarStyles = async (selector) =>
     page.locator(selector).evaluate((element) => {
@@ -124,6 +124,14 @@ test("collections trust bar matches the browse hero", async () => {
   try {
     await gotoSmokePage(page, `${baseUrl}/`, { waitUntil: "networkidle" });
     const browseStyles = await trustBarStyles(".archive-trust-grid");
+    const browseLabels = await page.locator(".archive-trust-grid .archive-trust-item").allTextContents();
+
+    await gotoSmokePage(page, `${baseUrl}/creators`, { waitUntil: "networkidle" });
+    const creatorStyles = await trustBarStyles("#creatorsHero .archive-trust-grid");
+    const creatorLabels = await page.locator("#creatorsHero .archive-trust-grid .archive-trust-item").allTextContents();
+
+    assert.deepEqual(creatorStyles, browseStyles);
+    assert.deepEqual(creatorLabels, browseLabels);
 
     await gotoSmokePage(page, `${baseUrl}/collections`, { waitUntil: "networkidle" });
     const collectionStyles = await trustBarStyles(".collections-hero-panel .archive-trust-grid");

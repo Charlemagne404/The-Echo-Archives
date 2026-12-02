@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const archiveRecord = require("../../shared/archive-record.js");
+const { renderArchiveTrustItems } = require("../../shared/archive-trust-bar.js");
 
 const TOP_RATED_BADGE_ASSET_URL = "/images/badges/top-rated-bookmark.png";
 const DEFAULT_FALLBACK_COVER_IMAGE = "/images/Circle2-Logo-S.png";
@@ -427,10 +428,8 @@ function renderMostPopularCard(show, index = 0) {
     chips.push('<span class="popular-card-chip is-imported">Imported</span>');
   }
   const accentStyle = show.accent?.rgb ? ` style="--popular-card-accent-rgb: ${escapeAttribute(show.accent.rgb)};"` : "";
-  const subtitle = String(show.subtitle || "").trim();
   const cardMetadata = getMostPopularCardMetadata(show);
   const metaText = cardMetadata.text;
-  const copy = String(show.archiveTake || show.description || "").trim();
 
   return `
     <div class="popular-card-shell" data-library-show-card="true" data-library-show-id="${escapeAttribute(show.id || "")}">
@@ -441,9 +440,7 @@ function renderMostPopularCard(show, index = 0) {
       <div class="popular-card-body">
         <div class="popular-card-status"${chips.length === 0 ? " hidden" : ""}>${chips.join("")}</div>
         <h3 class="popular-card-title">${escapeHtml(show.title || "Untitled show")}</h3>
-        <p class="popular-card-subtitle"${subtitle ? "" : " hidden"}>${escapeHtml(subtitle)}</p>
         <p class="popular-card-meta" data-card-meta-kind="${escapeAttribute(cardMetadata.kind)}"${metaText ? "" : " hidden"}>${escapeHtml(metaText)}</p>
-        <p class="popular-card-copy"${copy ? "" : " hidden"}>${escapeHtml(copy)}</p>
         <div class="popular-card-footer">
           <div class="popular-card-ratings">
             ${renderPrimaryScore(show)}
@@ -503,7 +500,6 @@ function renderCollectionDirectoryCard(collection, showMap, { compact = false, d
     <p class="collections-directory-description">${escapeHtml(description)}</p>
     <p class="collections-card-meta">${escapeHtml(meta)}</p>
     <div class="collection-intent-tags">${intentTags}</div>
-    <div class="collection-directory-actions"><span class="collection-action">Open collection</span></div>
   </a>`;
 }
 
@@ -640,15 +636,7 @@ function renderHomePagePrerender(pageBody, { rootDir, shows, collections: runtim
 
   let rendered = pageBody;
 
-  rendered = replaceMarkup(rendered, /(<strong id="homeShowCount">)[^<]*(<\/strong>)/, `$1${stats.showCount}$2`, "show count");
-  rendered = replaceMarkup(rendered, /(<strong id="homeReviewCount">)[^<]*(<\/strong>)/, `$1${stats.fullReviewCount}$2`, "review count");
-  rendered = replaceMarkup(rendered, /(<strong id="homeCollectionCount">)[^<]*(<\/strong>)/, `$1${stats.collectionCount}$2`, "collection count");
-  rendered = replaceMarkup(
-    rendered,
-    /(<strong id="homeLastUpdated">)[^<]*(<\/strong>)/,
-    `$1${escapeHtml(formatCompactDate(stats.latestUpdatedAt))}$2`,
-    "last updated",
-  );
+  rendered = replaceElementContentsById(rendered, "archiveTrustBar", renderArchiveTrustItems(stats, { idPrefix: "home" }));
   rendered = replaceMarkup(
     rendered,
     /(<p id="resultsSummary" class="results-summary"[^>]*>)[\s\S]*?(<\/p>)/,

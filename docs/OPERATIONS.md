@@ -572,6 +572,12 @@ Keep these ownership rules intact:
 
 Catalog/page builds also own `images/generated/covers/`, `images/generated/info/`, and the root route CSS bundles. Run `npm run build:catalog` before `npm run build:pages`; review generated image, runtime catalog, stylesheet, page, and service-worker output together. Only tracked non-HTML artifacts produce Git diffs; do not copy responsive image metadata into authored catalog records or hand-edit generated variants.
 
+The generated footer labels its product version from `backend/package.json`. Its
+Business enquiries link uses `ECHO_BUSINESS_CONTACT_EMAIL` when the build
+environment provides a valid address; when unset, it points to Continental's
+public contact route. There is no general Echo Archives business email
+configured in this repository. Do not substitute the privacy contact address.
+
 ## Catalog And Asset Checks
 
 Normal validation and startup do not download covers or rewrite authored

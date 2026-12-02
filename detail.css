@@ -691,6 +691,20 @@
   gap: 13px;
 }
 
+.detail-facts-gap-note {
+  margin: 0;
+  padding: 12px 16px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: rgba(235, 239, 239, 0.66);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.detail-facts-gap-note a {
+  color: #f29a70;
+  text-underline-offset: 0.18em;
+}
+
 .detail-fact-row {
   display: grid;
   grid-template-columns: minmax(0, 126px) minmax(0, 1fr);
