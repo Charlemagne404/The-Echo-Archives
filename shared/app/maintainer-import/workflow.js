@@ -1,5 +1,3 @@
-const COMPACT_WORKSPACE_QUERY = "(max-width: 720px)";
-
 export const IMPORT_RUN_TIMEOUT_MS = 120_000;
 
 export function waitForDelay(delayMs, signal) {
@@ -31,12 +29,6 @@ export function waitForVisibleDocument(signal) {
     document.addEventListener("visibilitychange", onVisibilityChange);
     signal?.addEventListener("abort", onAbort, { once: true });
   });
-}
-
-export function revealCompactDetail(elements) {
-  if (!window.matchMedia(COMPACT_WORKSPACE_QUERY).matches) return;
-  elements.detailCard?.scrollIntoView({ block: "start", behavior: "auto" });
-  window.requestAnimationFrame(() => elements.detailHeading?.focus({ preventScroll: true }));
 }
 
 async function readFileInput(fileInput) {

@@ -967,6 +967,109 @@ test("undated review drafts stay out of public catalog, show, and review routes"
   }
 });
 
+test("public catalogue projections filter importer identifiers and draft show/entity sentinels", async () => {
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "echo-public-projection-"));
+  let context;
+
+  try {
+    for (const name of fs.readdirSync(siteRoot)) {
+      if (["catalog-src", "data"].includes(name)) {
+        fs.cpSync(path.join(siteRoot, name), path.join(fixtureRoot, name), { recursive: true });
+      } else if (name === "import-staging") {
+        continue;
+      } else if (!name.startsWith(".")) {
+        fs.symlinkSync(path.join(siteRoot, name), path.join(fixtureRoot, name));
+      }
+    }
+
+    const showOrderPath = path.join(fixtureRoot, "catalog-src", "shows", "_order.json");
+    const showOrder = JSON.parse(fs.readFileSync(showOrderPath, "utf8"));
+    const publishedShowId = showOrder[0];
+    const publishedShowPath = path.join(fixtureRoot, "catalog-src", "shows", `${publishedShowId}.json`);
+    const publishedShow = JSON.parse(fs.readFileSync(publishedShowPath, "utf8"));
+    const expectedPublicIdentifiers = { ...(publishedShow.metadata?.import?.identifiers || {}) };
+    publishedShow.metadata = {
+      ...publishedShow.metadata,
+      import: {
+        ...publishedShow.metadata?.import,
+        identifiers: {
+          ...expectedPublicIdentifiers,
+          candidateId: "PRIVATE_IMPORT_CANDIDATE_SENTINEL",
+          sourceSubmissionId: "PRIVATE_SOURCE_SUBMISSION_SENTINEL",
+          sourceSubmissionIds: ["PRIVATE_SOURCE_SUBMISSION_SENTINEL"],
+          contactEmail: "PRIVATE_IMPORT_EMAIL@example.invalid",
+        },
+      },
+    };
+    fs.writeFileSync(publishedShowPath, JSON.stringify(publishedShow, null, 2));
+
+    const draftEntity = {
+      id: "private-projection-draft-entity",
+      name: "PRIVATE_DRAFT_ENTITY_SENTINEL",
+      type: "studio",
+      aliases: [],
+      publication: "draft",
+      indexable: false,
+    };
+    const entitiesPath = path.join(fixtureRoot, "catalog-src", "entities.json");
+    const entities = JSON.parse(fs.readFileSync(entitiesPath, "utf8"));
+    entities.push(draftEntity);
+    fs.writeFileSync(entitiesPath, JSON.stringify(entities, null, 2));
+
+    const draftShowId = "private-projection-draft-show";
+    const draftShow = {
+      ...publishedShow,
+      id: draftShowId,
+      title: "PRIVATE_DRAFT_SHOW_SENTINEL",
+      status: "draft",
+      entityLinks: [{ entityId: draftEntity.id, role: "studio" }],
+    };
+    fs.writeFileSync(path.join(fixtureRoot, "catalog-src", "shows", `${draftShowId}.json`), JSON.stringify(draftShow, null, 2));
+    showOrder.push(draftShowId);
+    fs.writeFileSync(showOrderPath, JSON.stringify(showOrder, null, 2));
+
+    context = await startPublicRouteServer({ STATIC_ROOT: fixtureRoot });
+
+    const showsResponse = await fetch(`${context.baseUrl}/data/shows.json`);
+    assert.equal(showsResponse.status, 200);
+    const showsBody = await showsResponse.text();
+    const publicShows = JSON.parse(showsBody);
+    const publicShow = publicShows.find((show) => show.id === publishedShowId);
+    assert.ok(publicShow, "the published fixture show remains publicly visible");
+    assert.deepEqual(publicShow.metadata.import.identifiers, expectedPublicIdentifiers);
+    assert.ok(!showsBody.includes(draftShowId));
+
+    const entitiesResponse = await fetch(`${context.baseUrl}/data/entities.json`);
+    assert.equal(entitiesResponse.status, 200);
+    const entitiesBody = await entitiesResponse.text();
+    assert.ok(!entitiesBody.includes(draftEntity.id));
+    assert.ok(!entitiesBody.includes("PRIVATE_DRAFT_ENTITY_SENTINEL"));
+
+    const graphResponse = await fetch(`${context.baseUrl}/data/entity-graph.json`);
+    assert.equal(graphResponse.status, 200);
+    const graphBody = await graphResponse.text();
+    assert.ok(!graphBody.includes(draftShowId));
+    assert.ok(!graphBody.includes(draftEntity.id));
+
+    assert.equal((await fetch(`${context.baseUrl}/shows/${draftShowId}`)).status, 404);
+    assert.equal((await fetch(`${context.baseUrl}/creators/${draftEntity.id}`)).status, 404);
+    const publishedHtmlResponse = await fetch(`${context.baseUrl}/shows/${publishedShowId}`);
+    assert.equal(publishedHtmlResponse.status, 200);
+    const publishedHtmlBody = await publishedHtmlResponse.text();
+    for (const sentinel of [
+      "PRIVATE_IMPORT_CANDIDATE_SENTINEL",
+      "PRIVATE_SOURCE_SUBMISSION_SENTINEL",
+      "PRIVATE_IMPORT_EMAIL@example.invalid",
+      "PRIVATE_DRAFT_SHOW_SENTINEL",
+    ]) {
+      assert.ok(![showsBody, entitiesBody, graphBody, publishedHtmlBody].some((body) => body.includes(sentinel)));
+    }
+  } finally {
+    if (context) await stopPublicRouteServer(context);
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
 test("submission show context exposes only public objective fields", async () => {
   const context = await startPublicRouteServer();
   const [knownShow] = JSON.parse(fs.readFileSync(path.join(siteRoot, "data", "shows.json"), "utf8"));
@@ -1188,6 +1291,7 @@ test("public data responses are versionable and exclude server-only catalog fiel
     assert.ok(Array.isArray(await collectionsResponse.json()));
 
     const homeHtml = await (await fetch(`${context.baseUrl}/`)).text();
+    assert.match(homeHtml, /Latest catalogue update/);
     const archiveStatsVersion = homeHtml.match(/data-archive-stats-version="([a-f0-9]{10})"/)?.[1];
     assert.ok(archiveStatsVersion, "the initial HTML exposes the version of its archive stats payload");
     const archiveStatsResponse = await fetch(`${context.baseUrl}/data/archive-stats.json?v=${archiveStatsVersion}`);
@@ -1195,6 +1299,24 @@ test("public data responses are versionable and exclude server-only catalog fiel
     const archiveStats = await archiveStatsResponse.json();
     assert.equal(archiveStats.showCount, shows.length);
     assert.equal(archiveStats.fullReviewCount, shows.filter((show) => show.reviewStatus === "full-review").length);
+    assert.match(homeHtml, new RegExp(`<strong id="homeShowCount">${archiveStats.showCount}</strong>`));
+    assert.match(homeHtml, new RegExp(`<strong id="homeReviewCount">${archiveStats.fullReviewCount}</strong>`));
+    const latestCompactUpdate = archiveStats.latestUpdatedAt
+      ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
+        .format(new Date(`${archiveStats.latestUpdatedAt}T00:00:00Z`))
+      : "Not cataloged";
+    assert.match(homeHtml, new RegExp(`<strong id="homeLastUpdated">${latestCompactUpdate}</strong>`));
+
+    const creatorsHtml = await (await fetch(`${context.baseUrl}/for-creators`)).text();
+    assert.match(creatorsHtml, new RegExp(`<strong id="creatorsCreatorCount">${archiveStats.creatorCount}</strong>`));
+    assert.match(creatorsHtml, new RegExp(`<strong id="creatorsShowCount">${archiveStats.showCount}</strong>`));
+    assert.match(creatorsHtml, new RegExp(`<strong id="creatorsMetadataCount">${archiveStats.metadataCheckedCount}</strong>`));
+    assert.match(creatorsHtml, new RegExp(`<strong id="creatorsReviewCount">${archiveStats.fullReviewCount}</strong>`));
+    const latestCatalogueUpdate = archiveStats.latestUpdatedAt
+      ? new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })
+        .format(new Date(`${archiveStats.latestUpdatedAt}T00:00:00Z`))
+      : "Not listed yet";
+    assert.match(creatorsHtml, new RegExp(`<strong id="creatorsLastUpdated">${latestCatalogueUpdate}</strong>`));
   } finally {
     await stopPublicRouteServer(context);
   }

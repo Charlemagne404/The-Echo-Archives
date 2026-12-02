@@ -33,6 +33,7 @@ function createSubmissionRouter({
       const result = submissionService.submit(req.body || {}, {
         sourceIp: req.ip || "",
         userAgent: req.get("user-agent") || "",
+        idempotencyKey: req.get("Idempotency-Key") || "",
       });
 
       if (result.filtered) {
@@ -42,16 +43,18 @@ function createSubmissionRouter({
       }
 
       const internal = isInternalRequest(req);
-      recordAnalytics({
-        ...getAnalyticsRequestContext(req),
-        eventName: "Catalogue Submission",
-        properties: {
-          submission_type: result.submission.submissionType,
-          ...(result.submission.existingShowId ? { show_id: result.submission.existingShowId } : {}),
-        },
-        userAgent: req.get("user-agent") || "",
-        internal,
-      });
+      if (!result.submission.idempotentReplay) {
+        recordAnalytics({
+          ...getAnalyticsRequestContext(req),
+          eventName: "Catalogue Submission",
+          properties: {
+            submission_type: result.submission.submission_type,
+            ...(result.submission.existing_show_id ? { show_id: result.submission.existing_show_id } : {}),
+          },
+          userAgent: req.get("user-agent") || "",
+          internal,
+        });
+      }
 
       if (!internal) {
         try {

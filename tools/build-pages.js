@@ -353,7 +353,7 @@ function isAnalyticsEnabled(entry) {
 const PRIMARY_NAV_ITEMS = [
     { id: "browse", label: "Browse", detail: "All shows and archive filters", href: "/" },
     { id: "collections", label: "Collections", detail: "Shows grouped by mood and theme", href: "/collections" },
-    { id: "creators", label: "Creators", detail: "People and studios behind the shows", href: "/creators" },
+    { id: "creators", label: "Studios & Networks", detail: "Production organizations behind the shows", href: "/creators" },
     { id: "about", label: "About", detail: "What the archive is building", href: "/about" },
     { id: "submit", label: "Submit", detail: "Add shows or send corrections", href: "/submit" },
     { id: "for-creators", label: "For creators", detail: "Verification and standards", href: "/for-creators" },
@@ -365,7 +365,7 @@ const MOBILE_DRAWER_SECTIONS = [
     items: [
       { id: "browse", label: "Browse", href: "/", icon: "search" },
       { id: "collections", label: "Collections", href: "/collections", icon: "folder" },
-      { id: "creators", label: "Creators", href: "/creators", icon: "person" },
+      { id: "creators", label: "Studios & Networks", href: "/creators", icon: "person" },
       { id: "about", label: "About", href: "/about", icon: "info" },
     ],
   },

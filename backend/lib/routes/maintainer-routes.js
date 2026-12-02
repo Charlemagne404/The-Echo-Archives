@@ -1,5 +1,9 @@
 const path = require("node:path");
 const express = require("express");
+const { isSameOriginMaintainerRequest } = require("../maintainer-request-origin");
+
+const AUTHENTICATED_MAINTAINER_ACTOR = "authenticated-maintainer";
+const SAFE_REQUEST_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 function parseBoolean(value) {
   return ["1", "true", "yes", "on"].includes(String(value || "").trim().toLowerCase());
@@ -51,9 +55,30 @@ function createMaintainerRouter({
     if (!auth.hasSession(req)) {
       return next(createAuthRequiredError());
     }
+    if (!SAFE_REQUEST_METHODS.has(req.method) && !isSameOriginMaintainerRequest(req)) {
+      const error = new Error("Cross-origin maintainer requests are not allowed.");
+      error.statusCode = 403;
+      return next(error);
+    }
 
     return next();
   }
+
+  function createSameOriginMaintainerRequestGuard({ requireBrowserOriginMetadata = false } = {}) {
+    return (req, _res, next) => {
+      if (!isSameOriginMaintainerRequest(req, { requireBrowserOriginMetadata })) {
+        const error = new Error("Cross-origin maintainer requests are not allowed.");
+        error.statusCode = 403;
+        return next(error);
+      }
+      return next();
+    };
+  }
+
+  const requireSameOriginMaintainerRequest = createSameOriginMaintainerRequestGuard();
+  const requireBrowserSameOriginMaintainerRequest = createSameOriginMaintainerRequestGuard({
+    requireBrowserOriginMetadata: true,
+  });
 
   router.get("/api/maintainer/assets/external-verification.js", requireMaintainerSession, (_req, res, next) => {
     res.type("application/javascript");
@@ -70,6 +95,9 @@ function createMaintainerRouter({
   router.get("/maintainer/analytics.html", sendMaintainerPage("maintainer/analytics.html"));
 
   router.post("/api/maintainer/session", (req, res, next) => {
+    if (!isSameOriginMaintainerRequest(req)) {
+      return res.status(403).json({ error: "Cross-origin maintainer requests are not allowed." });
+    }
     if (!auth.authenticate(req.body?.passphrase || "")) {
       rateLimiter?.check("maintainer-login", req.ip || "");
       const error = new Error("Incorrect maintainer passphrase.");
@@ -82,6 +110,9 @@ function createMaintainerRouter({
   });
 
   router.delete("/api/maintainer/session", (req, res) => {
+    if (!isSameOriginMaintainerRequest(req)) {
+      return res.status(403).json({ error: "Cross-origin maintainer requests are not allowed." });
+    }
     auth.clearSessionCookie(req, res);
     return res.status(204).end();
   });
@@ -187,7 +218,7 @@ function createMaintainerRouter({
       const submission = submissionService.getForMaintainer(req.params.id);
       return res.status(202).json(await importService.seedSubmissionForMaintainer(
         submission,
-        req.body?.reviewedBy || "",
+        AUTHENTICATED_MAINTAINER_ACTOR,
       ));
     } catch (error) {
       return next(error);
@@ -255,7 +286,7 @@ function createMaintainerRouter({
         await importService.seedCandidates({
           entries: Array.isArray(req.body?.entries) ? req.body.entries : [],
           searchResults: Array.isArray(req.body?.searchResults) ? req.body.searchResults : [],
-          actor: req.body?.reviewedBy || "",
+          actor: AUTHENTICATED_MAINTAINER_ACTOR,
           autoHydrate: false,
         }),
       );
@@ -264,7 +295,7 @@ function createMaintainerRouter({
     }
   });
 
-  router.get("/api/maintainer/imports/search", requireMaintainerSession, async (req, res, next) => {
+  router.get("/api/maintainer/imports/search", requireMaintainerSession, requireBrowserSameOriginMaintainerRequest, async (req, res, next) => {
     try {
       return res.json(
         await importService.searchExternalSources({
@@ -294,7 +325,7 @@ function createMaintainerRouter({
 
   router.post("/api/maintainer/imports/runs/:runId/retry", requireMaintainerSession, (req, res, next) => {
     try {
-      return res.status(202).json(importService.retryRunForMaintainer(req.params.runId, req.body?.reviewedBy || ""));
+      return res.status(202).json(importService.retryRunForMaintainer(req.params.runId, AUTHENTICATED_MAINTAINER_ACTOR));
     } catch (error) {
       return next(error);
     }
@@ -302,7 +333,7 @@ function createMaintainerRouter({
 
   router.post("/api/maintainer/imports/prepare-all", requireMaintainerSession, (req, res, next) => {
     try {
-      return res.status(202).json(importService.rerunAllForMaintainer(req.body?.reviewedBy || ""));
+      return res.status(202).json(importService.rerunAllForMaintainer(AUTHENTICATED_MAINTAINER_ACTOR));
     } catch (error) {
       return next(error);
     }
@@ -310,7 +341,7 @@ function createMaintainerRouter({
 
   router.post("/api/maintainer/imports/audit", requireMaintainerSession, async (req, res, next) => {
     try {
-      return res.status(202).json(await importService.auditCatalog({ actor: req.body?.reviewedBy || "" }));
+      return res.status(202).json(await importService.auditCatalog({ actor: AUTHENTICATED_MAINTAINER_ACTOR }));
     } catch (error) {
       return next(error);
     }
@@ -339,7 +370,7 @@ function createMaintainerRouter({
       }
       return res.status(202).json({ ...(await importService.runDueDiscovery({
         force: true,
-        actor: req.body?.reviewedBy || "",
+        actor: AUTHENTICATED_MAINTAINER_ACTOR,
       })), createdDefaultSource });
     } catch (error) {
       return next(error);
@@ -365,7 +396,7 @@ function createMaintainerRouter({
   router.post("/api/maintainer/imports/discovery/sources/:sourceId/run", requireMaintainerSession, (req, res, next) => {
     try {
       return res.status(202).json(importService.enqueueDiscoverySource(req.params.sourceId, {
-        actor: req.body?.reviewedBy || "",
+        actor: AUTHENTICATED_MAINTAINER_ACTOR,
         force: true,
       }));
     } catch (error) {
@@ -391,7 +422,7 @@ function createMaintainerRouter({
     try {
       return res.json(await importService.batchPublishForMaintainer(
         Array.isArray(req.body?.candidateIds) ? req.body.candidateIds : [],
-        req.body?.reviewedBy || "",
+        AUTHENTICATED_MAINTAINER_ACTOR,
         req.body?.publicationTier || "",
       ));
     } catch (error) {
@@ -417,7 +448,7 @@ function createMaintainerRouter({
 
   router.post("/api/maintainer/elevations/:showId/factual-draft", requireMaintainerSession, (req, res, next) => {
     try {
-      return res.status(202).json(elevationService.createFactualDraft(req.params.showId, req.body?.reviewedBy || ""));
+      return res.status(202).json(elevationService.createFactualDraft(req.params.showId, AUTHENTICATED_MAINTAINER_ACTOR));
     } catch (error) {
       return next(error);
     }
@@ -433,7 +464,7 @@ function createMaintainerRouter({
 
   router.post("/api/maintainer/elevations/:showId/review-publish", requireMaintainerSession, async (req, res, next) => {
     try {
-      return res.json(await elevationService.publishReview(req.params.showId, req.body?.reviewedBy || ""));
+      return res.json(await elevationService.publishReview(req.params.showId, AUTHENTICATED_MAINTAINER_ACTOR));
     } catch (error) {
       return next(error);
     }
@@ -449,7 +480,7 @@ function createMaintainerRouter({
 
   router.post("/api/maintainer/elevations/drafts/:candidateId/promote", requireMaintainerSession, async (req, res, next) => {
     try {
-      return res.json(await importService.promoteElevationForMaintainer(req.params.candidateId, req.body?.reviewedBy || ""));
+      return res.json(await importService.promoteElevationForMaintainer(req.params.candidateId, AUTHENTICATED_MAINTAINER_ACTOR));
     } catch (error) {
       return next(error);
     }
@@ -468,7 +499,7 @@ function createMaintainerRouter({
   router.post("/api/maintainer/imports/:id/hydrate", requireMaintainerSession, (req, res, next) => {
     try {
       return res.status(202).json(importService.enqueueForMaintainer(req.params.id, {
-        actor: req.body?.reviewedBy || "",
+        actor: AUTHENTICATED_MAINTAINER_ACTOR,
         runType: "hydrate",
         incrementRevision: true,
       }));
@@ -477,10 +508,10 @@ function createMaintainerRouter({
     }
   });
 
-  router.patch("/api/maintainer/imports/:id/review", requireMaintainerSession, (req, res, next) => {
+  router.patch("/api/maintainer/imports/:id/review", requireMaintainerSession, async (req, res, next) => {
     try {
       return res.json({
-        candidate: importService.reviewForMaintainer(req.params.id, {
+        candidate: await importService.reviewForMaintainer(req.params.id, {
           status: req.body?.status,
           scopeStatus: req.body?.scopeStatus,
           reviewNotes: req.body?.reviewNotes,
@@ -488,7 +519,7 @@ function createMaintainerRouter({
           duplicateOfShowId: req.body?.duplicateOfShowId,
           duplicateOfCandidateId: req.body?.duplicateOfCandidateId,
           details: req.body?.details,
-        }, req.body?.reviewedBy || ""),
+        }, AUTHENTICATED_MAINTAINER_ACTOR),
       });
     } catch (error) {
       return next(error);
@@ -498,7 +529,7 @@ function createMaintainerRouter({
   router.post("/api/maintainer/imports/:id/draft", requireMaintainerSession, (req, res, next) => {
     try {
       return res.status(202).json(importService.enqueueForMaintainer(req.params.id, {
-        actor: req.body?.reviewedBy || "",
+        actor: AUTHENTICATED_MAINTAINER_ACTOR,
         runType: "prepare",
         incrementRevision: true,
       }));
@@ -509,7 +540,7 @@ function createMaintainerRouter({
 
   router.post("/api/maintainer/imports/:id/retry", requireMaintainerSession, (req, res, next) => {
     try {
-      return res.status(202).json(importService.retryForMaintainer(req.params.id, req.body?.reviewedBy || ""));
+      return res.status(202).json(importService.retryForMaintainer(req.params.id, AUTHENTICATED_MAINTAINER_ACTOR));
     } catch (error) {
       return next(error);
     }
@@ -517,7 +548,7 @@ function createMaintainerRouter({
 
   router.post("/api/maintainer/imports/:id/reopen", requireMaintainerSession, (req, res, next) => {
     try {
-      return res.status(202).json(importService.reopenForMaintainer(req.params.id, req.body?.reviewedBy || ""));
+      return res.status(202).json(importService.reopenForMaintainer(req.params.id, AUTHENTICATED_MAINTAINER_ACTOR));
     } catch (error) {
       return next(error);
     }
@@ -529,7 +560,7 @@ function createMaintainerRouter({
         req.params.id,
         req.body?.fieldName,
         req.body?.evidenceId,
-        req.body?.reviewedBy || "",
+        AUTHENTICATED_MAINTAINER_ACTOR,
       ));
     } catch (error) {
       return next(error);
@@ -559,7 +590,7 @@ function createMaintainerRouter({
     try {
       return res.json(await importService.publishForMaintainer(
         req.params.id,
-        req.body?.reviewedBy || "",
+        AUTHENTICATED_MAINTAINER_ACTOR,
         req.body?.publicationTier || "",
       ));
     } catch (error) {
@@ -569,7 +600,7 @@ function createMaintainerRouter({
 
   router.post("/api/maintainer/imports/:id/factual-review", requireMaintainerSession, (req, res, next) => {
     try {
-      return res.json({ candidate: importService.markFactsReviewedForMaintainer(req.params.id, req.body?.reviewedBy || "") });
+      return res.json({ candidate: importService.markFactsReviewedForMaintainer(req.params.id, AUTHENTICATED_MAINTAINER_ACTOR) });
     } catch (error) {
       return next(error);
     }
@@ -577,7 +608,7 @@ function createMaintainerRouter({
 
   router.post("/api/maintainer/imports/:id/promote", requireMaintainerSession, async (req, res, next) => {
     try {
-      return res.json(await importService.promoteForMaintainer(req.params.id, req.body?.reviewedBy || ""));
+      return res.json(await importService.promoteForMaintainer(req.params.id, AUTHENTICATED_MAINTAINER_ACTOR));
     } catch (error) {
       return next(error);
     }
@@ -594,7 +625,7 @@ function createMaintainerRouter({
   router.post("/api/maintainer/collections/candidates/generate", requireMaintainerSession, async (req, res, next) => {
     try {
       return res.status(202).json(await collectionService.generateCandidates({
-        actor: req.body?.reviewedBy || "",
+        actor: AUTHENTICATED_MAINTAINER_ACTOR,
         includeSemantic: req.body?.includeSemantic !== false,
       }));
     } catch (error) {
@@ -604,7 +635,7 @@ function createMaintainerRouter({
 
   router.patch("/api/maintainer/collections/candidates/:candidateId", requireMaintainerSession, (req, res, next) => {
     try {
-      return res.json({ candidate: collectionService.updateCandidate(req.params.candidateId, req.body || {}, req.body?.reviewedBy || "") });
+      return res.json({ candidate: collectionService.updateCandidate(req.params.candidateId, req.body || {}, AUTHENTICATED_MAINTAINER_ACTOR) });
     } catch (error) {
       return next(error);
     }
@@ -613,7 +644,7 @@ function createMaintainerRouter({
   router.post("/api/maintainer/collections/candidates/:candidateId/approve", requireMaintainerSession, async (req, res, next) => {
     try {
       return res.json(await collectionService.approveCandidate(req.params.candidateId, {
-        actor: req.body?.reviewedBy || "",
+        actor: AUTHENTICATED_MAINTAINER_ACTOR,
         edits: req.body?.edits || {},
       }));
     } catch (error) {
@@ -624,7 +655,7 @@ function createMaintainerRouter({
   router.post("/api/maintainer/collections/candidates/:candidateId/reject", requireMaintainerSession, (req, res, next) => {
     try {
       return res.json({ candidate: collectionService.rejectCandidate(req.params.candidateId, {
-        actor: req.body?.reviewedBy || "",
+        actor: AUTHENTICATED_MAINTAINER_ACTOR,
         reviewNotes: req.body?.reviewNotes || "",
       }) });
     } catch (error) {
@@ -632,7 +663,7 @@ function createMaintainerRouter({
     }
   });
 
-  router.get("/api/maintainer/collections/:collectionId", requireMaintainerSession, async (req, res, next) => {
+  router.get("/api/maintainer/collections/:collectionId", requireMaintainerSession, requireSameOriginMaintainerRequest, async (req, res, next) => {
     try {
       return res.json(await collectionService.getForMaintainer(req.params.collectionId));
     } catch (error) {
@@ -643,7 +674,7 @@ function createMaintainerRouter({
   router.patch("/api/maintainer/collections/:collectionId", requireMaintainerSession, async (req, res, next) => {
     try {
       return res.json(await collectionService.editCollection(req.params.collectionId, req.body || {}, {
-        actor: req.body?.reviewedBy || "",
+        actor: AUTHENTICATED_MAINTAINER_ACTOR,
       }));
     } catch (error) {
       return next(error);
@@ -654,7 +685,7 @@ function createMaintainerRouter({
     try {
       return res.status(202).json(await collectionService.recalculate({
         collectionIds: [req.params.collectionId],
-        actor: req.body?.reviewedBy || "",
+        actor: AUTHENTICATED_MAINTAINER_ACTOR,
         forceSemantic: true,
         reason: "maintainer-regenerate",
       }));
@@ -668,7 +699,7 @@ function createMaintainerRouter({
       return res.json(await collectionService.setMembershipOverride(req.params.collectionId, req.params.showId, {
         decision: req.body?.decision,
         reason: req.body?.reason || "",
-        actor: req.body?.reviewedBy || "",
+        actor: AUTHENTICATED_MAINTAINER_ACTOR,
       }));
     } catch (error) {
       return next(error);
@@ -678,7 +709,7 @@ function createMaintainerRouter({
   router.delete("/api/maintainer/collections/:collectionId/memberships/:showId", requireMaintainerSession, async (req, res, next) => {
     try {
       return res.json(await collectionService.clearMembershipOverride(req.params.collectionId, req.params.showId, {
-        actor: req.body?.reviewedBy || "",
+        actor: AUTHENTICATED_MAINTAINER_ACTOR,
       }));
     } catch (error) {
       return next(error);

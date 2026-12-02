@@ -77,6 +77,13 @@ test("show submissions accept the v2 minimal contract and preserve optional cont
     shortDescription: "A spoiler-free description of the show.",
     verificationNotes: "Press kit is available on the official site.",
   });
+  const events = context.service.getForMaintainer(result.submission.id).events;
+  assert.equal(events.length, 1);
+  assert.equal(events[0].eventType, "submission-created");
+  assert.equal(events[0].actorKind, "public");
+  assert.equal(events[0].nextStatus, "new");
+  assert.equal(events[0].nextPriority, "normal");
+  assert.doesNotMatch(JSON.stringify(events), /hello@example\.com|Press kit|test-agent/i);
 
   cleanupTempService(context);
 });
@@ -329,6 +336,17 @@ test("v2 corrections validate only the active subtype and store structured detai
     assert.deepEqual(metadata.submission.payload_json.correctionDetails, {
       field: "creator",
       proposedValue: "Updated Studio",
+    });
+
+    const tags = submit(context, {
+      ...base,
+      correctionType: "metadata",
+      correctionDetails: { field: "other", proposedValue: "Tags/categories: Horror, mystery" },
+      sourceLinks: ["https://official.example/genres"],
+    }, { sourceIp: "127.0.0.25" });
+    assert.deepEqual(tags.submission.payload_json.correctionDetails, {
+      field: "other",
+      proposedValue: "Tags/categories: Horror, mystery",
     });
 
     const status = submit(context, {

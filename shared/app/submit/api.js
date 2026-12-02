@@ -4,8 +4,10 @@ import {
   pickPrimaryListenLink,
 } from "./utils.js";
 import { getDiscoveryAnalyticsHeaders } from "../discovery-analytics.js";
+import { createSubmissionIdempotencyManager } from "./idempotency.js";
 
 const LEGAL_DOCUMENT_VERSION = "2026-09-15";
+const submissionIdempotency = createSubmissionIdempotencyManager();
 
 function legalAcknowledgementFields(draft) {
   return {
@@ -23,6 +25,9 @@ function buildCorrectionDetails(draft) {
         ...(draft.linkAction === "replace" ? { replacementUrl: draft.replacementUrl } : {}),
       };
     case "metadata":
+      if (draft.metadataField === "tags") {
+        return { field: "other", proposedValue: `Tags/categories: ${draft.proposedMetadataValue}` };
+      }
       return { field: draft.metadataField, proposedValue: draft.proposedMetadataValue };
     case "status":
       return {
@@ -156,15 +161,18 @@ export async function loadShowContext(showId) {
 }
 
 export async function submitSubmission(payload) {
+  const body = JSON.stringify(payload);
+  const { key: idempotencyKey, fingerprint } = await submissionIdempotency.getKey(body);
   let response;
   try {
     response = await fetch("/api/submissions/shows", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "Idempotency-Key": idempotencyKey,
         ...getDiscoveryAnalyticsHeaders(),
       },
-      body: JSON.stringify(payload),
+      body,
     });
   } catch (_error) {
     throw new Error("The submission could not be sent. Check your connection and try again.");
@@ -179,6 +187,9 @@ export async function submitSubmission(payload) {
     const separator = /[.!?]$/.test(baseMessage) ? "" : ".";
     throw new Error(`${baseMessage}${separator}${retryMessage}`);
   }
+  if (result.accepted === true) {
+    submissionIdempotency.clearKey(body, idempotencyKey, fingerprint);
+  }
   return result;
 }
 
@@ -191,13 +202,33 @@ export function getPendingCopy(mode) {
   }
 }
 
-export function getSuccessCopy(mode) {
-  switch (mode) {
-    case "correction": return "Correction received for factual review.";
-    case "listener-review": return "Listener review received for moderation.";
-    case "creator-verification": return "Creator verification request received.";
-    default: return "New show received for archive screening.";
-  }
+export function getSuccessDetails(mode, submissionId = "") {
+  const details = {
+    correction: {
+      title: "Correction received for review",
+      message: "A maintainer will review the facts and sources you provided. Receipt does not mean the requested change has been approved.",
+    },
+    "listener-review": {
+      title: "Listener review received",
+      message: "The review is in the moderation queue. Receipt does not mean it will be published; reviews are checked before they appear.",
+    },
+    "creator-verification": {
+      title: "Verification request received",
+      message: "This request concerns the selected show and the role you described. A maintainer will review the evidence; receipt does not mean the connection has been verified.",
+    },
+    show: {
+      title: "Show submission received",
+      message: "A maintainer will screen the show for archive fit and duplicates. If it appears suitable, a maintainer may prepare source-backed details for editorial review. Publication is a separate decision, and receipt does not guarantee inclusion.",
+    },
+  }[mode] || {
+    title: "Submission received",
+    message: "A maintainer will review the information you sent. Receipt does not mean it has been approved.",
+  };
+  const safeSubmissionId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(submissionId || ""))
+    ? String(submissionId)
+    : "";
+
+  return { ...details, submissionId: safeSubmissionId };
 }
 
 function readHoneypotValue() {

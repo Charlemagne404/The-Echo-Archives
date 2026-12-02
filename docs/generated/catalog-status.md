@@ -1,6 +1,6 @@
 # Catalog Status
 
-Latest catalog update: `2026-10-04`
+Latest catalog update: `2026-12-01`
 
 ## Snapshot
 

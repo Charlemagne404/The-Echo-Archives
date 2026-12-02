@@ -13,22 +13,24 @@ Use it as the current-release reality check alongside:
 
 ## Snapshot Date
 
-This narrative snapshot reflects the repository implementation as of **2026-09-29**. The latest
-catalog-authored update in the generated snapshot is **2026-09-20**; for exact
-counts and coverage gaps, use [`docs/generated/catalog-status.md`](generated/catalog-status.md).
-The 2.0 release candidate is not a production deployment claim.
+This narrative snapshot reflects the repository implementation as of **2026-09-29**. The
+latest catalog-authored update in the canonical generated snapshot is **2026-10-04**; for
+exact counts and coverage gaps, use [`docs/generated/catalog-status.md`](generated/catalog-status.md).
+The prose below is not the source of catalog counts. The 2.0 release candidate is not a
+production deployment claim.
 
 ## Current Release Posture
 
 The 1.0 product baseline and 1.1.0 Creators release are represented in the
 repository. The current 2.0 candidate adds rich Discovery queries and opt-in,
 browser-local Personal Discovery through compact Listener Library controls. It
-is a static-first, listener-facing archive with protected
-maintainer workflows and a current catalog of 752 published shows, 7 full
-reviews, and 54 runtime collections (47 authored plus 7 generated similarity
-companions). Current authored collection materialization is 1,130 valid
-memberships across 371 shows. The Archivist remains preserved but disabled by
-default, and production community rating writes remain configuration-gated.
+is a static-first, listener-facing archive with protected maintainer workflows.
+The latest generated repository catalog snapshot records 752 published shows,
+8 full reviews, and 54 runtime collections (47 authored plus 7 generated
+similarity companions); it does not establish production catalog counts.
+Current authored collection materialization is 1,130 valid memberships across
+371 shows. The Archivist remains preserved but disabled by default, and
+production community rating writes remain configuration-gated.
 
 Release status is separate from catalog-quality and production-operations
 gates. The current generated catalog report marks Gate B complete with zero
@@ -114,15 +116,15 @@ Generated runtime/public catalog output now lives under:
 
 What that means in practice:
 
-- the catalog is broad at 752 published shows, but it is still uneven in depth
+- the latest generated repository snapshot is broad at 752 published shows, but it is still uneven in depth
 - metadata structure is stronger than review depth
 - the archive already supports recommendation logic, but coverage is still narrow
 - creator verification is supported by the system but not yet represented in live catalog data
-- the importer supports an automation-checked `imported` tier, now used by 517 live catalog records
-- 228 live records are `indexed-only` and 7 have full editorial reviews
+- the importer supports an automation-checked `imported` tier, used by 517 generated repository records
+- 227 generated repository records are `indexed-only` and 8 have full editorial reviews
 
 The generated report records zero core metadata gaps, zero actionable RSS gaps,
-six documented missing RSS links, eight documented runtime unknowns, 29 explicit
+six documented missing RSS links, eight documented runtime unknowns, 30 explicit
 research-gap records, and no editorial, collection, taxonomy, or scope blockers.
 Sparse indexed-only discovery gaps remain informational when they contain no
 unsupported editorial claims.

@@ -70,7 +70,7 @@ test("the current source snapshot reports graph coverage without loading generat
     creatorAttributionGapCount: 484,
     infrastructureOnlyUnlinkedShowCount: 2,
     potentialDuplicateEntityCount: 0,
-    thinHighValueEntityCount: 6,
+    thinHighValueEntityCount: 0,
     derivedEntityConnectionCount: 40,
     missingReverseEdgeCount: 0,
     unexpectedReverseEdgeCount: 0,
@@ -112,7 +112,7 @@ test("the current source snapshot reports graph coverage without loading generat
   assert.equal(report.navigationReciprocity.ok, true);
   assert.equal(report.entityEntityRelationships.authored, false);
   assert.equal(report.entityEntityRelationships.derivedSharedShowConnections.length, 40);
-  assert.equal(report.thinHighValueEntities.length, 6);
+  assert.equal(report.thinHighValueEntities.length, 0);
   assert.ok(report.entityCoverageByType.every((entry) => Object.hasOwn(entry, "linkedEntityPercent")));
   assert.ok(report.evidence.byField.every((entry) => Number.isInteger(entry.uniqueValueCount)));
 });

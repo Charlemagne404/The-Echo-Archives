@@ -221,6 +221,13 @@ export function focusMaintainerWorkspace() {
   });
 }
 
+export function revealMaintainerDetail(elements) {
+  if (window.matchMedia("(max-width: 720px)").matches) {
+    elements.detailCard?.scrollIntoView({ block: "start", behavior: "auto" });
+  }
+  window.requestAnimationFrame(() => elements.detailHeading?.focus({ preventScroll: true }));
+}
+
 export function buildFilterSummary(filters, total, formatStatus, formatSubmissionType) {
   const parts = [];
   if (filters.q) {

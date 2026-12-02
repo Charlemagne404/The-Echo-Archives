@@ -411,11 +411,43 @@ function buildUsageStats(shows, fieldName, taxonomyMaps) {
   };
 }
 
+function getEpisodeCountComparison(length) {
+  const episodeCounts = isObject(length?.episodeCounts) ? length.episodeCounts : {};
+  const fullEpisodes = Number(episodeCounts.full);
+  const storyEpisodes = Number(episodeCounts.story);
+  const totalObservedEpisodes = Number(episodeCounts.totalObserved);
+  const label = text(length?.label);
+
+  if (/\bnumbered story (?:episodes|chapters)\b/i.test(label) && Number.isFinite(storyEpisodes) && storyEpisodes > 0) {
+    return { count: storyEpisodes, scope: "story", field: "length.episodeCounts.story" };
+  }
+
+  const declaresTotalFeedEntries = /\btotal feed entries\b/i.test(label)
+    || /\bfeed entries\s*\(\s*\d+\s+full\b/i.test(label);
+  if (declaresTotalFeedEntries) {
+    if (Number.isFinite(totalObservedEpisodes) && totalObservedEpisodes > 0) {
+      return { count: totalObservedEpisodes, scope: "totalObserved", field: "length.episodeCounts.totalObserved" };
+    }
+    const observedParts = [episodeCounts.full, episodeCounts.bonus, episodeCounts.trailer].map(Number);
+    if (Number.isFinite(fullEpisodes) && fullEpisodes > 0 && observedParts.every((count) => Number.isFinite(count) && count >= 0)) {
+      return {
+        count: observedParts.reduce((total, count) => total + count, 0),
+        scope: "full+bonus+trailer",
+        field: "length.episodeCounts.full + length.episodeCounts.bonus + length.episodeCounts.trailer",
+      };
+    }
+  }
+
+  return Number.isFinite(fullEpisodes) && fullEpisodes > 0
+    ? { count: fullEpisodes, scope: "full", field: "length.episodeCounts.full" }
+    : null;
+}
+
 function getLengthQuality(show) {
   const length = isObject(show?.length) ? show.length : {};
   const episodes = Number(length.episodes);
-  const fullEpisodes = Number(length.episodeCounts?.full);
-  const avgMinutes = Number(length.avgEpisodeMinutes || length.medianEpisodeMinutes);
+  const episodeCountComparison = getEpisodeCountComparison(length);
+  const avgMinutes = Number(length.avgEpisodeMinutes);
   const totalHours = Number(length.totalHours || length.totalObservedHours);
   const issues = [];
 
@@ -425,11 +457,20 @@ function getLengthQuality(show) {
     if (!Number.isFinite(value) || value < 0) issues.push({ code: "invalid-number", field: `length.${fieldName}`, value: length[fieldName] });
   });
 
-  if (episodes > 0 && fullEpisodes > 0 && episodes !== fullEpisodes && !/at-least/i.test(text(length.countQualifier))) {
+  if (
+    episodes > 0 && episodeCountComparison && episodes !== episodeCountComparison.count &&
+    !/at-least/i.test(text(length.countQualifier))
+  ) {
     issues.push({
       code: "episode-count-discrepancy",
-      field: "length.episodes / length.episodeCounts.full",
-      values: { episodes, fullEpisodes, countQualifier: text(length.countQualifier) || null },
+      field: `length.episodes / ${episodeCountComparison.field}`,
+      values: {
+        episodes,
+        comparableEpisodes: episodeCountComparison.count,
+        comparisonScope: episodeCountComparison.scope,
+        fullEpisodes: Number(length.episodeCounts?.full) || null,
+        countQualifier: text(length.countQualifier) || null,
+      },
     });
   }
 
@@ -654,18 +695,24 @@ function getFormatEvidence(show) {
 function getGenreEvidence(show, taxonomyMaps) {
   const evidence = [];
   const genres = new Set(meaningfulArray(show.genres).map(displayKey));
+  const sourceText = `${text(show.title)} ${text(show.description)}`;
+  const getCandidate = (value) => {
+    const key = displayKey(value);
+    if (key === "science" && /\b(?:science fiction|sci[ -]?fi)\b/i.test(sourceText)) return "sci-fi";
+    return SOURCE_CATEGORY_GENRE_ALIASES[key];
+  };
   const sourceValues = [
     ...meaningfulArray(show.metadata?.sourceCategories).map((value) => ({ path: "metadata.sourceCategories", value })),
     ...meaningfulArray(show.metadata?.sourceTags).map((value) => ({ path: "metadata.sourceTags", value })),
   ];
   sourceValues.forEach(({ path: sourcePath, value }) => {
-    const candidate = SOURCE_CATEGORY_GENRE_ALIASES[displayKey(value)];
+    const candidate = getCandidate(value);
     if (candidate && !genres.has(displayKey(candidate))) evidence.push({ path: sourcePath, value, candidate });
   });
 
   meaningfulArray(show.tags).forEach((tag) => {
     const canonicalTag = canonicalizeDiscoveryTag(tag);
-    const candidate = SOURCE_CATEGORY_GENRE_ALIASES[displayKey(canonicalTag)] || SOURCE_CATEGORY_GENRE_ALIASES[displayKey(tag)];
+    const candidate = getCandidate(canonicalTag) || getCandidate(tag);
     if (candidate && !genres.has(displayKey(candidate))) evidence.push({ path: "tags", value: tag, candidate });
   });
 
@@ -674,7 +721,7 @@ function getGenreEvidence(show, taxonomyMaps) {
     .filter((entry) => entry?.facet === "genre")
     .map((entry) => entry.label);
   taxonomyGenreTags.forEach((value) => {
-    const candidate = SOURCE_CATEGORY_GENRE_ALIASES[displayKey(value)];
+    const candidate = getCandidate(value);
     if (candidate && !genres.has(displayKey(candidate))) evidence.push({ path: "tags.taxonomyFacet=genre", value, candidate });
   });
 

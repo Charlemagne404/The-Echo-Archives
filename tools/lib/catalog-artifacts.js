@@ -13,6 +13,26 @@ const { buildEntityGraphData } = require("../../backend/lib/entity-graph");
 const { buildPhase2Readiness } = require("../../backend/lib/discovery-gaps");
 const { hasRichReviewContent } = require("../../backend/lib/reviews");
 
+const PUBLIC_IMPORT_IDENTIFIER_FIELDS = [
+  "amazonMusicId",
+  "podcastGuid",
+  "podcastIndexGuid",
+  "rssUrl",
+  "appleCollectionId",
+  "podcastIndexFeedId",
+];
+
+function serializePublicImportIdentifiers(identifiers) {
+  if (!identifiers || typeof identifiers !== "object" || Array.isArray(identifiers)) return undefined;
+  const projection = Object.fromEntries(PUBLIC_IMPORT_IDENTIFIER_FIELDS
+    .filter((field) => typeof identifiers[field] === "string")
+    .map((field) => [field, identifiers[field]]));
+  if (Array.isArray(identifiers.feedRedirects)) {
+    projection.feedRedirects = identifiers.feedRedirects.filter((value) => typeof value === "string");
+  }
+  return projection;
+}
+
 function serializeRuntimeShow(record) {
   const {
     imageSrc: _imageSrc,
@@ -35,7 +55,7 @@ function serializeRuntimeShow(record) {
       ...serializable.metadata,
       import: {
         pipelineVersion: importMetadata.pipelineVersion,
-        identifiers: importMetadata.identifiers,
+        identifiers: serializePublicImportIdentifiers(importMetadata.identifiers),
         selectedSources: (importMetadata.selectedSources || []).map(({ sourceType, sourceUrl, fetchedAt }) => ({
           sourceType,
           sourceUrl,

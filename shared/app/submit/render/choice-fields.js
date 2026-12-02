@@ -117,6 +117,7 @@ export function renderChipGroupField({
               data-create-tag="${escapeAttribute(query)}"
               data-tag-field="${fieldName}"
               role="option"
+              tabindex="-1"
               aria-selected="false"
             >
               <span class="submit-tag-action-label">Create tag</span>
@@ -132,6 +133,7 @@ export function renderChipGroupField({
                 data-tag-suggestion="${escapeAttribute(option)}"
                 data-tag-field="${fieldName}"
                 role="option"
+                tabindex="-1"
                 aria-selected="${String(index === highlightIndex)}"
               >
                 <span>${escapeHtml(option)}</span>

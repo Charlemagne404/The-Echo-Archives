@@ -265,16 +265,20 @@ export function getArchiveStats(shows, collections) {
   };
 }
 
-export function applyArchiveStats(prefix, stats) {
+export function applyArchiveStats(prefix, stats, { preserveCollectionMetadata = false } = {}) {
   setTextContent(`${prefix}ShowCount`, String(stats.showCount));
   setTextContent(`${prefix}ReviewCount`, String(stats.fullReviewCount));
-  setTextContent(`${prefix}CollectionCount`, String(stats.collectionCount));
+  if (!preserveCollectionMetadata) {
+    setTextContent(`${prefix}CollectionCount`, String(stats.collectionCount));
+  }
   const formattedDate = stats.latestUpdatedAt
     ? prefix === "home"
       ? formatCompactDate(stats.latestUpdatedAt)
       : formatDate(stats.latestUpdatedAt)
     : "Unknown";
-  setTextContent(`${prefix}LastUpdated`, formattedDate);
+  if (!preserveCollectionMetadata) {
+    setTextContent(`${prefix}LastUpdated`, formattedDate);
+  }
 }
 
 export function getVisibleFilterTags(shows) {

@@ -126,10 +126,12 @@ function renderControlState(control, runtimeState) {
       : runtimeState.entries === null && !runtimeState.loading
         ? "Recovery needed"
         : entry ? (entry.state === "hidden" ? "Hidden" : STATE_LABELS[entry.state]) : "Save";
-    summary.textContent = statusText;
+    summary.textContent = isDetail ? "Manage Library" : statusText;
     summary.setAttribute("aria-label", unavailable
       ? `${title}: local Library saving is unavailable`
-      : entry ? `Manage ${title} in your Library. Current state: ${STATE_LABELS[entry.state]}.` : `Add ${title} to your Library`);
+      : isDetail
+        ? `Manage ${title} in your Library. Current state: ${entry ? STATE_LABELS[entry.state] : "Not saved"}.`
+        : entry ? `Manage ${title} in your Library. Current state: ${STATE_LABELS[entry.state]}.` : `Add ${title} to your Library`);
     summary.setAttribute("aria-disabled", String(unavailable));
     summary.tabIndex = 0;
     const stateSelect = control.querySelector("[data-library-state-select]");

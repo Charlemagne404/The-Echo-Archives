@@ -128,9 +128,10 @@
   {
     "id": "desert-skies",
     "length": {
-      "episodes": 46,
-      "avgEpisodeMinutes": 37,
-      "totalHours": 8.2
+      "episodes": 40,
+      "avgEpisodeMinutes": 33,
+      "totalHours": 22.1,
+      "durationCoverage": 1
     }
   },
   {
@@ -1316,7 +1317,7 @@
   {
     "id": "edict-zero-fis",
     "length": {
-      "episodes": 60,
+      "episodes": 52,
       "durationCoverage": 0
     }
   },

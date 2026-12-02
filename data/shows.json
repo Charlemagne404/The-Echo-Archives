@@ -3824,12 +3824,25 @@
       "Found family"
     ],
     "length": {
-      "label": "Season 3 active; 29 numbered story chapters verified through Chapter 29, plus bonus/FM/presenting feed entries",
+      "label": "Season 3 active; 40 full feed episodes (32 numbered chapters through Chapter 31), plus 7 bonus entries; 33 min average",
       "seasons": 3,
-      "episodes": 46,
-      "avgEpisodeMinutes": 37,
-      "totalHours": 8.2,
-      "feedEntriesApprox": 53
+      "episodes": 40,
+      "avgEpisodeMinutes": 33,
+      "medianEpisodeMinutes": 34,
+      "minEpisodeMinutes": 4,
+      "maxEpisodeMinutes": 62,
+      "totalHours": 22.1,
+      "totalObservedHours": 22.1,
+      "durationCoverage": 1,
+      "countQualifier": "at-least",
+      "episodeCounts": {
+        "full": 40,
+        "bonus": 7,
+        "trailer": 0,
+        "totalObserved": 47,
+        "exact": false
+      },
+      "feedEntriesApprox": 47
     },
     "ratings": {
       "archive": 7
@@ -3859,12 +3872,12 @@
       "hex": "#ae7b4c",
       "rgb": "174, 123, 76"
     },
-    "updatedAt": "2026-09-14",
+    "updatedAt": "2026-12-01",
     "releaseDates": {
       "first": "2022-07-12",
-      "latest": "2026-06-22",
-      "note": "latest verified numbered story chapter is Chapter 29 on 2026-06-08; broader feed includes bonus/FM/presenting entries.",
-      "latestStory": "2026-06-08"
+      "latest": "2026-07-07",
+      "note": "Publisher RSS lists Chapter 31 as the latest story episode on 2026-07-07; the broader feed also includes bonus and Desert Skies FM entries.",
+      "latestStory": "2026-07-07"
     },
     "officialLinks": {
       "website": "https://desertskiespodcast.com/",
@@ -3903,8 +3916,8 @@
         "https://cms.megaphone.fm/channel/desertskies",
         "https://feeds.megaphone.fm/desertskies"
       ],
-      "objectiveNote": "Current feed and platform metadata now cover the previously unresolved archive-modeling questions for this record.",
-      "objectiveVerifiedAt": "2026-07-18",
+      "objectiveNote": "Current feed and platform metadata cover the archive-modeling questions for this record. Episode and runtime fields were refreshed from the publisher RSS feed on 2026-12-01, preserving its full-versus-bonus counts.",
+      "objectiveVerifiedAt": "2026-12-01",
       "reviewFile": "reviews/desert-skies.json",
       "schedule": {
         "cadence": "unknown",
@@ -3965,7 +3978,7 @@
     "imageAlt": "Desert Skies cover art",
     "summary": "On a lonely highway between life and the next life there's one last stop that we all have to make. Desert Skies Astral Plane Fuel and Service Station serves travelers as they embark on their journey through the celestial spheres. Meet the Attendant, the Mechanic, and C.A.S.H. Register. Together, they'll make sure you're prepared for the ride. All episodes written and produced, and all characters performed, by Jared Carter. Club 86: https://patreon.com/desertskies Merch: https://desertskies.myshopify.com Discord: https://discord.gg/7fuUU78mUh Website: https://desertskiespodcast.com/",
     "finalRating": 7,
-    "searchText": "desert skies a warmer stranger fantasy comedy entry on a lonely highway between life and the next life theres one last stop that we all have to make desert skies astral plane fuel and service station serves travelers as they embark on their journey through the celestial spheres meet the attendant the mechanic and cash register together theyll make sure youre prepared for the ride all episodes written and produced and all characters performed by jared carter club 86 https patreoncom desertskies merch https desertskiesmyshopifycom discord https discordgg 7fuuu78muh website https desertskiespodcastcom useful when the listener wants something gentler without losing personality afterlife road trip found family fantasy comedy drama warm weird hopeful narrated serialized primarily narrated character driven low medium easy entry desert skies desert skies podcast emotion fantasy comedy drama comedic tone jared carter jared carter voices every character english english midnight burger story welcome to night vale ongoing indexed only indexed entry unknown unknown jared carter jared carter jared carter jared carter voices every character not verified not verified not verified not verified not verified not verified available via official transcript index not applicable official site links to platform listening and support pages original fiction astral plane fuel and service station serialized fantasy comedy drama low current feed and platform metadata now cover the previously unresolved archive modeling questions for this record",
+    "searchText": "desert skies a warmer stranger fantasy comedy entry on a lonely highway between life and the next life theres one last stop that we all have to make desert skies astral plane fuel and service station serves travelers as they embark on their journey through the celestial spheres meet the attendant the mechanic and cash register together theyll make sure youre prepared for the ride all episodes written and produced and all characters performed by jared carter club 86 https patreoncom desertskies merch https desertskiesmyshopifycom discord https discordgg 7fuuu78muh website https desertskiespodcastcom useful when the listener wants something gentler without losing personality afterlife road trip found family fantasy comedy drama warm weird hopeful narrated serialized primarily narrated character driven low medium easy entry desert skies desert skies podcast emotion fantasy comedy drama comedic tone jared carter jared carter voices every character english english midnight burger story welcome to night vale ongoing indexed only indexed entry unknown unknown jared carter jared carter jared carter jared carter voices every character not verified not verified not verified not verified not verified not verified available via official transcript index not applicable official site links to platform listening and support pages original fiction astral plane fuel and service station serialized fantasy comedy drama low current feed and platform metadata cover the archive modeling questions for this record episode and runtime fields were refreshed from the publisher rss feed on 2026 12 01 preserving its full versus bonus counts",
     "tagTokens": [
       "afterlife",
       "road-trip",
@@ -7953,7 +7966,8 @@
     "genres": [
       "horror",
       "mystery",
-      "thriller"
+      "thriller",
+      "drama"
     ],
     "tones": [
       "dark",
@@ -8055,7 +8069,7 @@
     ],
     "cast": [],
     "createdAt": "2026-06-30",
-    "updatedAt": "2026-09-14",
+    "updatedAt": "2026-12-01",
     "similarReasons": {
       "the-white-vault": "Keeps the dread intense while turning the threat colder and more environmental.",
       "tower-4": "A quieter paranoia branch if the voice-driven unease is the part you want to keep.",
@@ -8088,7 +8102,8 @@
         "https://www.malevolent.ca/blog/",
         "https://podcasts.apple.com/us/podcast/malevolent/id1525652021",
         "https://feeds.acast.com/public/shows/62691b95c9c07f0012550c9c",
-        "https://www.malevolent.ca/for-your-consideration/"
+        "https://www.malevolent.ca/for-your-consideration/",
+        "https://www.malevolent.ca/about/"
       ],
       "sourceCategories": [
         "Fiction",
@@ -8151,7 +8166,7 @@
     "imageAlt": "Malevolent cover art",
     "summary": "Do not fear the dark, fear what darkness brings... Arkham Private Investigator Arthur Lester wakes up with no memory of who he is or what has happened, only a nameless, eerie voice guiding him through the darkness. Blind, terrified, and confused, his journey will lead him towards a series of mysteries in the hopes of understanding the truth of what has transpired. As cosmic horrors seep into the world around, Arthur must ask himself whether this entity truly seeks to help him, or are its intentions more… Malevolent Malevolent is produced, written, edited, performed, scored & created by Harlan Guthrie. This podcast contains mature themes, explicit language, bodily horror, violence, otherworldly terror and death. Listener discretion is advised. Full transcripts of every episode are available here . Hosted on Acast. See acast.com/privacy for more information.",
     "finalRating": null,
-    "searchText": "malevolent cosmic horror mystery with enough momentum to make the darkness feel athletic do not fear the dark fear what darkness brings arkham private investigator arthur lester wakes up with no memory of who he is or what has happened only a nameless eerie voice guiding him through the darkness blind terrified and confused his journey will lead him towards a series of mysteries in the hopes of understanding the truth of what has transpired as cosmic horrors seep into the world around arthur must ask himself whether this entity truly seeks to help him or are its intentions more malevolent malevolent is produced written edited performed scored and created by harlan guthrie this podcast contains mature themes explicit language bodily horror violence otherworldly terror and death listener discretion is advised full transcripts of every episode are available here hosted on acast see acastcom privacy for more information a strong escalation pick when the listener wants more occult intensity without losing narrative drive cosmic horror private investigator 1930s horror mystery thriller dark tense cinematic narrated serialized primarily narrated plot driven high deep dive late night headphones on cold isolation horror memory possession occult investigation mature themes explicit language body horror violence otherworldly terror death rusty quill rusty quill ltd harlan guthrie rusty quill ltd english english the white vault tower 4 impact winter archive 81 ongoing indexed only harlan guthrie harlan guthrie harlan guthrie harlan guthrie harlan guthrie harlan guthrie harlan guthrie harlan guthrie rusty quill ltd full transcripts for every episode not applicable available through the official feed and major podcast platforms 1 text html english original fiction 1930s lovecraftian horror across shifting locations arthur lester and the entity sharing his body high official site and live rss feed verify the canonical start link current feed count seven observed seasons latest release historical cadence transcripts platform links content warnings language format and explicit flag feed counts are observed rather than claimed complete",
+    "searchText": "malevolent cosmic horror mystery with enough momentum to make the darkness feel athletic do not fear the dark fear what darkness brings arkham private investigator arthur lester wakes up with no memory of who he is or what has happened only a nameless eerie voice guiding him through the darkness blind terrified and confused his journey will lead him towards a series of mysteries in the hopes of understanding the truth of what has transpired as cosmic horrors seep into the world around arthur must ask himself whether this entity truly seeks to help him or are its intentions more malevolent malevolent is produced written edited performed scored and created by harlan guthrie this podcast contains mature themes explicit language bodily horror violence otherworldly terror and death listener discretion is advised full transcripts of every episode are available here hosted on acast see acastcom privacy for more information a strong escalation pick when the listener wants more occult intensity without losing narrative drive cosmic horror private investigator 1930s horror mystery thriller drama dark tense cinematic narrated serialized primarily narrated plot driven high deep dive late night headphones on cold isolation horror memory possession occult investigation mature themes explicit language body horror violence otherworldly terror death rusty quill rusty quill ltd harlan guthrie rusty quill ltd english english the white vault tower 4 impact winter archive 81 ongoing indexed only harlan guthrie harlan guthrie harlan guthrie harlan guthrie harlan guthrie harlan guthrie harlan guthrie harlan guthrie rusty quill ltd full transcripts for every episode not applicable available through the official feed and major podcast platforms 1 text html english original fiction 1930s lovecraftian horror across shifting locations arthur lester and the entity sharing his body high official site and live rss feed verify the canonical start link current feed count seven observed seasons latest release historical cadence transcripts platform links content warnings language format and explicit flag feed counts are observed rather than claimed complete",
     "tagTokens": [
       "cosmic-horror",
       "private-investigator",
@@ -20912,7 +20927,9 @@
     },
     "genres": [
       "drama",
-      "sci-fi"
+      "sci-fi",
+      "horror",
+      "supernatural"
     ],
     "tones": [
       "dark",
@@ -21016,7 +21033,8 @@
     },
     "metadata": {
       "objectiveSources": [
-        "https://rss.libsyn.com/shows/201380/destinations/1436573.xml"
+        "https://rss.libsyn.com/shows/201380/destinations/1436573.xml",
+        "https://voicefromdarkness.libsyn.com/about"
       ],
       "sourceCategories": [
         "Fiction",
@@ -21410,7 +21428,7 @@
     },
     "featured": false,
     "createdAt": "2026-07-21",
-    "updatedAt": "2026-09-17",
+    "updatedAt": "2026-12-01",
     "creatorId": "jac-rhys",
     "discovery": {
       "voiceStyle": "primarily-narrated",
@@ -21433,7 +21451,7 @@
     "imageAlt": "A Voice From Darkness cover art",
     "summary": "Join parapsychologist and radio broadcaster Dr. Malcolm Ryder as he helps those who suffer the supernatural on his call-in radio show.",
     "finalRating": null,
-    "searchText": "a voice from darkness join parapsychologist and radio broadcaster dr malcolm ryder as he helps those who suffer the supernatural on his call in radio show supernatural call in radio paranormal drama sci fi dark tense weird serialized primarily narrated balanced medium medium late night headphones on binge listening a voice from darkness american folklore and magical realism call in supernatural cases parapsychology and the strange jac rhys english the magnus archives unclear indexed only jac rhys jac rhys unknown unknown 0 a call in radio show dealing with supernatural cases parapsychologist and broadcaster dr malcolm ryder with callers original fiction horror audio drama in call in radio form",
+    "searchText": "a voice from darkness join parapsychologist and radio broadcaster dr malcolm ryder as he helps those who suffer the supernatural on his call in radio show supernatural call in radio paranormal drama sci fi horror supernatural dark tense weird serialized primarily narrated balanced medium medium late night headphones on binge listening a voice from darkness american folklore and magical realism call in supernatural cases parapsychology and the strange jac rhys english the magnus archives unclear indexed only jac rhys jac rhys unknown unknown 0 a call in radio show dealing with supernatural cases parapsychologist and broadcaster dr malcolm ryder with callers original fiction horror audio drama in call in radio form",
     "tagTokens": [
       "supernatural",
       "call-in-radio",
@@ -29471,7 +29489,9 @@
       "amazonMusic": "https://music.amazon.com/podcasts/1be3bd4a-dab8-46fd-816f-090e54fdf126"
     },
     "genres": [
-      "drama"
+      "drama",
+      "supernatural",
+      "horror"
     ],
     "tones": [
       "dark",
@@ -29587,7 +29607,8 @@
         "https://shows.acast.com/hi-nay/episodes/episode-88-nasagip-saved",
         "https://shows.acast.com/hi-nay",
         "https://feeds.acast.com/public/shows/hi-nay",
-        "https://podcasts.apple.com/us/podcast/hi-nay/id1549371727?uo=4"
+        "https://podcasts.apple.com/us/podcast/hi-nay/id1549371727?uo=4",
+        "https://hinaypod.com/"
       ],
       "sourceCategories": [
         "Fiction",
@@ -30214,6 +30235,16 @@
               "https://shows.acast.com/hi-nay/episodes",
               "https://shows.acast.com/hi-nay/episodes/episode-88-nasagip-saved"
             ]
+          },
+          "genres": {
+            "confidence": 1,
+            "method": "official-show-description",
+            "sources": [
+              {
+                "sourceType": "website",
+                "sourceUrl": "https://hinaypod.com/"
+              }
+            ]
           }
         },
         "importedAt": "2026-07-21T13:55:20.746Z",
@@ -30225,7 +30256,7 @@
     },
     "featured": false,
     "createdAt": "2026-07-21",
-    "updatedAt": "2026-07-21",
+    "updatedAt": "2026-12-01",
     "creatorId": "motzie-dapul",
     "discovery": {
       "voiceStyle": "mixed",
@@ -30248,7 +30279,7 @@
     "imageAlt": "Hi Nay cover art",
     "summary": "Hi Nay, literally translated to “Hi Mom”, is a supernatural horror fictional podcast about Filipina immigrant Mari Datuin, whose babaylan (shaman) family background accidentally gets her involved in stopping dangerous supernatural events in Toronto. Written, directed, produced, and created by Motzie Dapul and co-created by Reg Geli. Hosted on Acast. See acast.com/privacy for more information.",
     "finalRating": null,
-    "searchText": "hi nay hi nay literally translated to hi mom is a supernatural horror fictional podcast about filipina immigrant mari datuin whose babaylan shaman family background accidentally gets her involved in stopping dangerous supernatural events in toronto written directed produced and created by motzie dapul and co created by reg geli hosted on acast see acastcom privacy for more information horror supernatural mystery filipino drama dark tense serialized episodic mixed character driven variable deep dive long walks binge listening late night hi nay family legacy immigration filipino folklore violence death supernatural peril motzie dapul english old gods of appalachia hello from the hallowoods the night post ongoing indexed only motzie dapul motzie dapul unknown unknown 0",
+    "searchText": "hi nay hi nay literally translated to hi mom is a supernatural horror fictional podcast about filipina immigrant mari datuin whose babaylan shaman family background accidentally gets her involved in stopping dangerous supernatural events in toronto written directed produced and created by motzie dapul and co created by reg geli hosted on acast see acastcom privacy for more information horror supernatural mystery filipino drama supernatural horror dark tense serialized episodic mixed character driven variable deep dive long walks binge listening late night hi nay family legacy immigration filipino folklore violence death supernatural peril motzie dapul english old gods of appalachia hello from the hallowoods the night post ongoing indexed only motzie dapul motzie dapul unknown unknown 0",
     "tagTokens": [
       "horror",
       "supernatural",
@@ -72143,8 +72174,8 @@
     "coverAlt": "Edict Zero - FIS cover art",
     "status": "published",
     "reviewStatus": "indexed-only",
-    "releaseStatus": "active",
-    "completionStatus": "ongoing",
+    "releaseStatus": "completed",
+    "completionStatus": "finished",
     "listenLinks": {
       "start": "https://feeds.feedburner.com/EdictZero-Fis",
       "website": "https://edictzero.com/",
@@ -72159,7 +72190,10 @@
       "cinematic",
       "weird"
     ],
-    "formats": [],
+    "formats": [
+      "full-cast",
+      "serialized"
+    ],
     "tags": [
       "Sci-fi",
       "Cyberpunk",
@@ -72180,20 +72214,21 @@
     ],
     "transcriptLanguages": [],
     "length": {
-      "label": "at least 60 full episodes",
-      "episodes": 60,
+      "label": "52 FIS episodes; completed summer 2024",
+      "episodes": 52,
       "durationCoverage": 0,
-      "countQualifier": "at-least",
+      "countQualifier": "exact",
       "episodeCounts": {
-        "full": 60,
+        "full": 52,
         "bonus": 0,
-        "trailer": 0
+        "trailer": 0,
+        "exact": true
       }
     },
     "releaseDates": {
       "first": "2010-09-09",
-      "latest": "2026-07-31",
-      "latestFeedItem": "2026-07-31"
+      "latest": "2024-06-15",
+      "note": "The FIS series concluded with EP612 on 2024-06-15. The shared RSS feed also carries Captain Afterland and Afterlore; later feed dates do not represent FIS releases."
     },
     "ratings": {},
     "facts": {},
@@ -72227,10 +72262,10 @@
     ],
     "cast": [],
     "verification": {
-      "status": "maintainer-source-reviewed",
-      "verifiedAt": "2026-08-14",
-      "source": "https://edictzero.com/fis-episodes-season-2/; https://edictzero.com/fis-episodes-season-1/; https://edictzero.com/edict-zero-fis-episodes/; https://edictzero.com/afterlore-series-episodes/; https://edictzero.com/; https://feeds.feedburner.com/EdictZero-Fis",
-      "note": "A maintainer reviewed factual source metadata only. This does not verify or endorse ratings, reviews, or recommendations."
+      "status": "delegated-source-reviewed",
+      "verifiedAt": "2026-12-01",
+      "source": "https://edictzero.com/edict-zero-fis-series/; https://edictzero.com/fis-episodes-season-1/; https://edictzero.com/fis-episodes-season-2/; https://edictzero.com/fis-episodes-season-6/; https://edictzero.com/edict-zero-fis-episodes/; https://edictzero.com/; https://feeds.feedburner.com/EdictZero-Fis",
+      "note": "An authorized delegated AI reviewer checked factual source metadata only. This does not verify or endorse ratings, reviews, or recommendations. The shared RSS feed also carries Captain Afterland and Afterlore; those entries are excluded from FIS-specific counts and lifecycle."
     },
     "availability": {
       "transcripts": "unknown",
@@ -72245,10 +72280,11 @@
     },
     "metadata": {
       "objectiveSources": [
-        "https://edictzero.com/fis-episodes-season-2/",
+        "https://edictzero.com/edict-zero-fis-series/",
         "https://edictzero.com/fis-episodes-season-1/",
+        "https://edictzero.com/fis-episodes-season-2/",
+        "https://edictzero.com/fis-episodes-season-6/",
         "https://edictzero.com/edict-zero-fis-episodes/",
-        "https://edictzero.com/afterlore-series-episodes/",
         "https://edictzero.com/",
         "https://feeds.feedburner.com/EdictZero-Fis"
       ],
@@ -72421,7 +72457,10 @@
           },
           "episodeCount": {
             "confidence": 1,
-            "method": "maintainer-edit"
+            "method": "official-series-page",
+            "sources": [
+              "https://edictzero.com/edict-zero-fis-series/"
+            ]
           },
           "episodeCountObserved": {
             "confidence": 0.95,
@@ -72444,13 +72483,12 @@
             ]
           },
           "episodeCounts": {
-            "confidence": 0.95,
-            "method": "direct",
+            "confidence": 1,
+            "method": "official-series-page-scope-review",
             "sources": [
-              {
-                "sourceType": "rss",
-                "sourceUrl": "https://feeds.feedburner.com/EdictZero-Fis"
-              }
+              "https://edictzero.com/edict-zero-fis-series/",
+              "https://edictzero.com/fis-episodes-season-6/",
+              "https://feeds.feedburner.com/EdictZero-Fis"
             ]
           },
           "scheduledReleaseCount": {
@@ -72469,7 +72507,11 @@
           },
           "latestPublicationDate": {
             "confidence": 1,
-            "method": "maintainer-edit"
+            "method": "official-fis-episode-listing",
+            "sources": [
+              "https://edictzero.com/fis-episodes-season-6/",
+              "https://feeds.feedburner.com/EdictZero-Fis"
+            ]
           },
           "latestAnyPublicationDate": {
             "confidence": 0.95,
@@ -72608,12 +72650,25 @@
             "method": "maintainer-edit"
           },
           "releaseStatus": {
-            "confidence": 0.7,
-            "method": "recent-full-episode"
+            "confidence": 1,
+            "method": "official-series-page",
+            "sources": [
+              "https://edictzero.com/edict-zero-fis-series/"
+            ]
           },
           "completionStatus": {
-            "confidence": 0.7,
-            "method": "recent-full-episode"
+            "confidence": 1,
+            "method": "official-series-page",
+            "sources": [
+              "https://edictzero.com/edict-zero-fis-series/"
+            ]
+          },
+          "formats": {
+            "confidence": 1,
+            "method": "official-series-page",
+            "sources": [
+              "https://edictzero.com/edict-zero-fis-series/"
+            ]
           }
         },
         "importedAt": "2026-08-14T20:21:47.092Z",
@@ -72630,11 +72685,13 @@
           "reviewedAt": "2026-08-14T20:21:47.097Z",
           "inputRevision": 2
         }
-      }
+      },
+      "objectiveNote": "Formats, episode count, lifecycle, and final release date were reviewed against official FIS series and episode pages on 2026-12-01. The RSS feed also carries Captain Afterland and Afterlore, so feed-wide episode counts and later dates are excluded from FIS-specific fields.",
+      "objectiveVerifiedAt": "2026-12-01"
     },
     "featured": false,
     "createdAt": "2026-08-14",
-    "updatedAt": "2026-09-17",
+    "updatedAt": "2026-12-01",
     "creatorId": "slipgate-nine-entertainment",
     "discovery": {
       "voiceStyle": "primarily-acted",
@@ -72651,7 +72708,7 @@
     "imageAlt": "Edict Zero - FIS cover art",
     "summary": "The science fiction audio drama series produced by Slipgate Nine Entertainment.",
     "finalRating": null,
-    "searchText": "edict zero fis edict zero fis the science fiction audio drama series produced by slipgate nine entertainment sci fi cyberpunk conspiracy drama sci fi tense cinematic weird primarily acted plot driven high deep dive serious sci fi headphones on worldbuilding edict zero fis edict zero fis episodes law enforcement investigation mystery within mysteries cyberpunk power and authority slipgate nine entertainment english the cipher ongoing indexed only slipgate nine entertainment slipgate nine entertainment unknown unknown 0 new earth its federation and the fis task force headquarters in capitol city a special unit of federal investigative services agents original fiction full cast serialized cyberpunk investigative audio drama",
+    "searchText": "edict zero fis edict zero fis the science fiction audio drama series produced by slipgate nine entertainment sci fi cyberpunk conspiracy drama sci fi tense cinematic weird full cast serialized primarily acted plot driven high deep dive serious sci fi headphones on worldbuilding edict zero fis edict zero fis episodes law enforcement investigation mystery within mysteries cyberpunk power and authority slipgate nine entertainment english the cipher finished indexed only slipgate nine entertainment slipgate nine entertainment unknown unknown 0 new earth its federation and the fis task force headquarters in capitol city a special unit of federal investigative services agents original fiction full cast serialized cyberpunk investigative audio drama formats episode count lifecycle and final release date were reviewed against official fis series and episode pages on 2026 12 01 the rss feed also carries captain afterland and afterlore so feed wide episode counts and later dates are excluded from fis specific fields",
     "tagTokens": [
       "sci-fi",
       "cyberpunk",
@@ -78557,7 +78614,8 @@
     },
     "genres": [
       "drama",
-      "comedy"
+      "comedy",
+      "horror"
     ],
     "tones": [
       "funny",
@@ -79121,6 +79179,16 @@
           "completionStatus": {
             "confidence": 0,
             "method": "unknown"
+          },
+          "genres": {
+            "confidence": 1,
+            "method": "official-show-page-review",
+            "sources": [
+              {
+                "sourceType": "website",
+                "sourceUrl": "https://art19.com/shows/hannahpocalypse"
+              }
+            ]
           }
         },
         "importedAt": "2026-08-14T20:45:23.011Z",
@@ -79142,7 +79210,7 @@
     },
     "featured": false,
     "createdAt": "2026-08-14",
-    "updatedAt": "2026-09-17",
+    "updatedAt": "2026-12-01",
     "creatorId": "red-fathom-entertainment",
     "networkId": "art19",
     "discovery": {
@@ -79160,7 +79228,7 @@
     "imageAlt": "Hannahpocalypse cover art",
     "summary": "Hannahpocalypse is a comedy/horror audio drama that follows living dead girl Hannah; a zombie ‘living’ her best life long after the zombie apocalypse has come and gone.",
     "finalRating": null,
-    "searchText": "hannahpocalypse hannahpocalypse is a comedy horror audio drama that follows living dead girl hannah a zombie living her best life long after the zombie apocalypse has come and gone comedy horror zombie apocalypse post apocalyptic drama comedy funny dark hopeful serialized primarily acted character driven variable medium warm weird binge listening long walks hannahpocalypse life after the apocalypse unlikely friendship robots and rebuilding mature language violence horror elements red fathom entertainment art19 english world gone wrong a fictional chat show about friendship at the end of the world unclear indexed only red fathom entertainment red fathom entertainment art19 unknown unknown 0 a post apocalyptic wasteland more than 150 years after the zombie apocalypse hannah the last zombie and the human survivors she meets original fiction serialized comedy horror audio drama",
+    "searchText": "hannahpocalypse hannahpocalypse is a comedy horror audio drama that follows living dead girl hannah a zombie living her best life long after the zombie apocalypse has come and gone comedy horror zombie apocalypse post apocalyptic drama comedy horror funny dark hopeful serialized primarily acted character driven variable medium warm weird binge listening long walks hannahpocalypse life after the apocalypse unlikely friendship robots and rebuilding mature language violence horror elements red fathom entertainment art19 english world gone wrong a fictional chat show about friendship at the end of the world unclear indexed only red fathom entertainment red fathom entertainment art19 unknown unknown 0 a post apocalyptic wasteland more than 150 years after the zombie apocalypse hannah the last zombie and the human survivors she meets original fiction serialized comedy horror audio drama",
     "tagTokens": [
       "comedy",
       "horror",
@@ -87082,7 +87150,9 @@
       "rss": "https://anchor.fm/s/9b66e068/podcast/rss"
     },
     "genres": [
-      "drama"
+      "drama",
+      "mystery",
+      "horror"
     ],
     "tones": [
       "dark",
@@ -87570,6 +87640,16 @@
             "sources": [
               "https://anchor.fm/s/9b66e068/podcast/rss"
             ]
+          },
+          "genres": {
+            "confidence": 1,
+            "method": "official-show-description",
+            "sources": [
+              {
+                "sourceType": "website",
+                "sourceUrl": "https://www.badlandscola.com/"
+              }
+            ]
           }
         },
         "importedAt": "2026-08-14T20:55:26.940Z",
@@ -87591,7 +87671,7 @@
     },
     "featured": false,
     "createdAt": "2026-08-14",
-    "updatedAt": "2026-09-17",
+    "updatedAt": "2026-12-01",
     "creatorId": "renee-taylor-klint",
     "networkId": "badlands-cola",
     "discovery": {
@@ -87609,7 +87689,7 @@
     "imageAlt": "Badlands Cola cover art",
     "summary": "Badlands Cola is a cinematic mystery/horror audio drama about eldritch fossils, hate-flirting, and liminal nightmares that yawn wide in the night. In a desert town full of strange fossils and even stranger people, a hard-hearted PI and a broken-down radio DJ attempt to dig up the skeletal past of a cult before it can reform. www.BadlandsCola.com",
     "finalRating": null,
-    "searchText": "badlands cola a strange audio drama badlands cola is a cinematic mystery horror audio drama about eldritch fossils hate flirting and liminal nightmares that yawn wide in the night in a desert town full of strange fossils and even stranger people a hard hearted pi and a broken down radio dj attempt to dig up the skeletal past of a cult before it can reform wwwbadlandscolacom mystery horror eldritch private investigator drama dark tense weird serialized plot driven high primarily acted medium headphones on late night binge listening badlands cola badlands cola a strange audio drama eldritch fossils and cults private investigator and radio dj partnership desert town nightmares explicit language physical violence blood gore injuries emotional abuse cults death dying consensual sex sexual themes renee taylor klint badlands cola english the angel of vine unclear indexed only renee taylor klint renee taylor klint badlands cola unknown unknown 0 a desert town full of strange fossils and stranger people a hard hearted private investigator and a broken down radio dj original fiction cinematic mystery horror audio drama",
+    "searchText": "badlands cola a strange audio drama badlands cola is a cinematic mystery horror audio drama about eldritch fossils hate flirting and liminal nightmares that yawn wide in the night in a desert town full of strange fossils and even stranger people a hard hearted pi and a broken down radio dj attempt to dig up the skeletal past of a cult before it can reform wwwbadlandscolacom mystery horror eldritch private investigator drama mystery horror dark tense weird serialized plot driven high primarily acted medium headphones on late night binge listening badlands cola badlands cola a strange audio drama eldritch fossils and cults private investigator and radio dj partnership desert town nightmares explicit language physical violence blood gore injuries emotional abuse cults death dying consensual sex sexual themes renee taylor klint badlands cola english the angel of vine unclear indexed only renee taylor klint renee taylor klint badlands cola unknown unknown 0 a desert town full of strange fossils and stranger people a hard hearted private investigator and a broken down radio dj original fiction cinematic mystery horror audio drama",
     "tagTokens": [
       "mystery",
       "horror",
@@ -188913,7 +188993,9 @@
       "rss": "https://feeds.captivate.fm/frequency/"
     },
     "genres": [
-      "drama"
+      "drama",
+      "sci-fi",
+      "horror"
     ],
     "tones": [],
     "formats": [
@@ -188998,7 +189080,8 @@
         "https://frequency.captivate.fm/episode/-episode-seven",
         "https://frequency.captivate.fm/",
         "https://feeds.captivate.fm/frequency/",
-        "https://podcasts.apple.com/us/podcast/frequency-a-sci-fi-horror-audio-drama/id1839063098?uo=4"
+        "https://podcasts.apple.com/us/podcast/frequency-a-sci-fi-horror-audio-drama/id1839063098?uo=4",
+        "https://frequency.captivate.fm/episode/to-the-station-episode-one"
       ],
       "sourceCategories": [
         "Fiction",
@@ -189534,6 +189617,16 @@
           "completionStatus": {
             "confidence": 0,
             "method": "unknown"
+          },
+          "genres": {
+            "confidence": 1,
+            "method": "official-show-description",
+            "sources": [
+              {
+                "sourceType": "website",
+                "sourceUrl": "https://frequency.captivate.fm/episode/to-the-station-episode-one"
+              }
+            ]
           }
         },
         "importedAt": "2026-08-15T17:44:13.437Z",
@@ -189551,7 +189644,7 @@
     },
     "featured": false,
     "createdAt": "2026-08-15",
-    "updatedAt": "2026-08-15",
+    "updatedAt": "2026-12-01",
     "creatorId": "sarberry-jam-productions",
     "spoilerFreeReviewParagraphs": [],
     "thoughtsParagraphs": [],
@@ -189568,7 +189661,7 @@
     "imageAlt": "Frequency - A Sci-Fi Horror Audio Drama cover art",
     "summary": "After a career-ending scandal, a scientist retreats with her companion AI into the lonely mountains - only to uncover secrets buried in the woods… and perhaps in her own mind. Frequency is an audio horror drama of strange signals, haunted airwaves, and hidden truths. Told through the thoughts of neuroscientist Elise, it follows her struggle to reckon with her past - and the people forever changed by her work. Content Warning: This show contains themes of isolation, paranoia, and horror. Listener discretion advised. If you enjoy The Magnus Archives, Archive 81, or Limetown, and stories that blend psychological dread with technological terror, you’ll want to tune in. But remember- once you start listening, you may not be able to stop.",
     "finalRating": null,
-    "searchText": "frequency a sci fi horror audio drama a sci fi horror audio drama about radios and neuroscience set in the rural mountains after a career ending scandal a scientist retreats with her companion ai into the lonely mountains only to uncover secrets buried in the woods and perhaps in her own mind frequency is an audio horror drama of strange signals haunted airwaves and hidden truths told through the thoughts of neuroscientist elise it follows her struggle to reckon with her past and the people forever changed by her work content warning this show contains themes of isolation paranoia and horror listener discretion advised if you enjoy the magnus archives archive 81 or limetown and stories that blend psychological dread with technological terror youll want to tune in but remember once you start listening you may not be able to stop drama episodic frequency a sci fi horror audio drama sarberry jam productions english unclear imported sarberry jam productions sarberry jam productions unknown unknown 0",
+    "searchText": "frequency a sci fi horror audio drama a sci fi horror audio drama about radios and neuroscience set in the rural mountains after a career ending scandal a scientist retreats with her companion ai into the lonely mountains only to uncover secrets buried in the woods and perhaps in her own mind frequency is an audio horror drama of strange signals haunted airwaves and hidden truths told through the thoughts of neuroscientist elise it follows her struggle to reckon with her past and the people forever changed by her work content warning this show contains themes of isolation paranoia and horror listener discretion advised if you enjoy the magnus archives archive 81 or limetown and stories that blend psychological dread with technological terror youll want to tune in but remember once you start listening you may not be able to stop drama sci fi horror episodic frequency a sci fi horror audio drama sarberry jam productions english unclear imported sarberry jam productions sarberry jam productions unknown unknown 0",
     "tagTokens": [],
     "bestForTokens": [],
     "coverVariants": [
@@ -339611,7 +339704,9 @@
       "sci-fi"
     ],
     "tones": [],
-    "formats": [],
+    "formats": [
+      "full-cast"
+    ],
     "tags": [],
     "aliases": [
       "The Sherwood Society"
@@ -340115,6 +340210,13 @@
           "completionStatus": {
             "confidence": 0,
             "method": "unknown"
+          },
+          "formats": {
+            "confidence": 0.95,
+            "method": "official-feed-format-review",
+            "sources": [
+              "https://feeds.acast.com/public/shows/69a3f34347697ac803ecf5d7"
+            ]
           }
         },
         "importedAt": "2026-08-15T20:38:19.372Z",
@@ -340132,7 +340234,7 @@
     },
     "featured": false,
     "createdAt": "2026-08-15",
-    "updatedAt": "2026-08-15",
+    "updatedAt": "2026-12-01",
     "creatorId": "ashlee-craft",
     "spoilerFreeReviewParagraphs": [],
     "thoughtsParagraphs": [],
@@ -340149,7 +340251,7 @@
     "imageAlt": "The Sherwood Society cover art",
     "summary": "A weird fiction absurdist dramedy podcast from Ashlee Craft. Hosted on Acast. See acast.com/privacy for more information.",
     "finalRating": null,
-    "searchText": "the sherwood society a weird fiction absurdist dramedy podcast from ashlee craft hosted on acast see acastcom privacy for more information drama comedy sci fi the sherwood society ashlee craft english unclear imported ashlee craft ashlee craft unknown unknown 0",
+    "searchText": "the sherwood society a weird fiction absurdist dramedy podcast from ashlee craft hosted on acast see acastcom privacy for more information drama comedy sci fi full cast the sherwood society ashlee craft english unclear imported ashlee craft ashlee craft unknown unknown 0",
     "tagTokens": [],
     "bestForTokens": [],
     "coverVariants": [
@@ -385429,7 +385531,10 @@
       "sci-fi"
     ],
     "tones": [],
-    "formats": [],
+    "formats": [
+      "full-cast",
+      "serialized"
+    ],
     "tags": [],
     "aliases": [
       "Captain Kayato and the Catsairs"
@@ -385926,6 +386031,13 @@
           "completionStatus": {
             "confidence": 0,
             "method": "unknown"
+          },
+          "formats": {
+            "confidence": 1,
+            "method": "official-feed-format-review",
+            "sources": [
+              "https://feeds.async.com/48933738-4bda-4111-819c-2893c0602471.rss"
+            ]
           }
         },
         "importedAt": "2026-08-15T21:06:34.530Z",
@@ -385943,7 +386055,7 @@
     },
     "featured": false,
     "createdAt": "2026-08-15",
-    "updatedAt": "2026-08-15",
+    "updatedAt": "2026-12-01",
     "creatorId": "brent-alles",
     "spoilerFreeReviewParagraphs": [],
     "thoughtsParagraphs": [],
@@ -385960,7 +386072,7 @@
     "imageAlt": "Captain Kayato and the Catsairs cover art",
     "summary": "(Audio theatrical play series.) Speeding across the cosmos in the Freedomquest, the Seventh Fastest Ship in the Galaxy, it’s Captain Kayato and the Catsairs! Captain Kayato, “Big” Bill, Sam Antha, and Dean Nah are joined by their latest “cadet,” the human Rikki Rocket. They continue their quest to rob the evil, rich aliens of the galaxy and give what they steal back to its rightful owners!",
     "finalRating": null,
-    "searchText": "captain kayato and the catsairs audio theatrical play series speeding across the cosmos in the freedomquest the seventh fastest ship in the galaxy its captain kayato and the catsairs captain kayato big bill sam antha and dean nah are joined by their latest cadet the human rikki rocket they continue their quest to rob the evil rich aliens of the galaxy and give what they steal back to its rightful owners drama sci fi captain kayato and the catsairs brent alles english unclear imported brent alles brent alles unknown unknown 0",
+    "searchText": "captain kayato and the catsairs audio theatrical play series speeding across the cosmos in the freedomquest the seventh fastest ship in the galaxy its captain kayato and the catsairs captain kayato big bill sam antha and dean nah are joined by their latest cadet the human rikki rocket they continue their quest to rob the evil rich aliens of the galaxy and give what they steal back to its rightful owners drama sci fi full cast serialized captain kayato and the catsairs brent alles english unclear imported brent alles brent alles unknown unknown 0",
     "tagTokens": [],
     "bestForTokens": [],
     "coverVariants": [
@@ -433270,7 +433382,8 @@
     "genres": [
       "horror",
       "thriller",
-      "drama"
+      "drama",
+      "supernatural"
     ],
     "tones": [
       "dark",
@@ -433450,8 +433563,8 @@
             "method": "maintainer-edit"
           },
           "genres": {
-            "confidence": 0.95,
-            "method": "reviewed-genre-selection",
+            "confidence": 1,
+            "method": "official-show-page-review",
             "sources": [
               {
                 "sourceType": "external-research",
@@ -433464,6 +433577,10 @@
               {
                 "sourceType": "external-research",
                 "sourceUrl": "https://podcasts.apple.com/us/podcast/afflicted-a-horror-thriller-audio-drama/id1648705536?uo=4"
+              },
+              {
+                "sourceType": "website",
+                "sourceUrl": "https://art19.com/shows/afflicted"
               }
             ]
           },
@@ -433577,7 +433694,7 @@
     },
     "featured": false,
     "createdAt": "2026-09-06",
-    "updatedAt": "2026-09-14",
+    "updatedAt": "2026-12-01",
     "creatorId": "ransom-media-productions",
     "discovery": {
       "voiceStyle": "primarily-acted",
@@ -433600,7 +433717,7 @@
     "imageAlt": "Afflicted cover art",
     "summary": "Lovecraft Country meets True Blood in this horror thriller from award-winning producers Tonia Ransom and Jen Zink. In season one, a small East Texas town suffers supernatural disasters caused by a demonic book bound in human flesh, and only hoodoo can save it.",
     "finalRating": null,
-    "searchText": "afflicted lovecraft country meets true blood in this horror thriller from award winning producers tonia ransom and jen zink in season one a small east texas town suffers supernatural disasters caused by a demonic book bound in human flesh and only hoodoo can save it supernatural demons small town investigation horror thriller drama dark tense serialized full cast anthology primarily acted plot driven high medium late night binge listening afflicted hoodoo and protection small town catastrophe community under pressure grief graphic murder gore medical trauma natural disasters mental health slurs ransom media productions the harrowing finished indexed only ransom media productions tonia ransom unknown unknown 0 original fiction the small east texas town of gunnaway a demonic book bound in human flesh drives a season of supernatural disasters",
+    "searchText": "afflicted lovecraft country meets true blood in this horror thriller from award winning producers tonia ransom and jen zink in season one a small east texas town suffers supernatural disasters caused by a demonic book bound in human flesh and only hoodoo can save it supernatural demons small town investigation horror thriller drama supernatural dark tense serialized full cast anthology primarily acted plot driven high medium late night binge listening afflicted hoodoo and protection small town catastrophe community under pressure grief graphic murder gore medical trauma natural disasters mental health slurs ransom media productions the harrowing finished indexed only ransom media productions tonia ransom unknown unknown 0 original fiction the small east texas town of gunnaway a demonic book bound in human flesh drives a season of supernatural disasters",
     "tagTokens": [
       "supernatural",
       "demons",

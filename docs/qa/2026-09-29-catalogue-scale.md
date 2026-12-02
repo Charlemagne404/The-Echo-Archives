@@ -18,6 +18,10 @@ Include the mobile-sized Chromium check and machine-readable JSON:
 npm run --silent benchmark:catalog-scale -- --sizes=2000,5000,10000,25000 --coverage-full-max=2000 --coverage-samples=12 --page-samples=250 --browser --json > /tmp/echo-catalog-scale.json
 ```
 
+The current runner accepts `--search-warmup-iterations` and `--search-iterations`; warm-ups are excluded from measured samples, and the per-query sample counts are included in JSON output. Defaults are two warm-up iterations and five measured iterations per query. The 2026-09-29 results below predate these controls and contain no separate warm-up phase.
+
+Current browser mode fetches the compact synthetic search-index JSON from a temporary loopback HTTP server before measuring parse, hydration, search, and card rendering. It does not measure internet, CDN, TLS, or compressed delivery. The browser results below predate the HTTP transfer measurement and pass JSON into the browser process directly.
+
 The 2,000-show fixture runs recommendation coverage for every show. Larger fixtures sample 12 show paths. Page generation renders every show at 2,000 and samples 250 pages at larger sizes; the reported full-page time is a linear projection from that sample, not a complete 25,000-page build. Browser work runs at the largest requested size. JSON mode sends progress to stderr and the report to stdout.
 
 ## Results
@@ -37,7 +41,7 @@ The 25,000-show page projection is about 3.1 minutes. An earlier 250-page sample
 
 At 25,000 shows, the paired exact-title reference query (`Synthetic Signal 00000`) took 663 ms through the exhaustive candidate oracle and 52 ms through indexed candidate selection, a 12.7× reduction in that run. The unchanged scorer, sorting, evidence, and result order are checked against the exhaustive path in deterministic tests.
 
-Five-run search averages at 25,000 shows were:
+Five-run search averages at 25,000 shows were (with five samples per query, nearest-rank p95 is the maximum sample):
 
 | Query | Results | Average | Sample p95 |
 | --- | ---: | ---: | ---: |

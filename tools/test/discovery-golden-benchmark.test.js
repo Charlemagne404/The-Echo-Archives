@@ -15,13 +15,19 @@ const {
   validateCorpus,
   validateTargetContract,
 } = require("../lib/discovery-golden-benchmark");
-const { assertTargetContractAbsentForCapture } = require("../report-discovery-benchmark");
+const {
+  assertTargetContractAbsentForCapture,
+  getBenchmarkExitCode,
+  parseArguments,
+} = require("../report-discovery-benchmark");
 
 const siteRoot = path.resolve(__dirname, "../..");
 const corpusPath = path.join(siteRoot, "docs/2.0/discovery-benchmark/golden-queries.v1.json");
 const targetPath = path.join(siteRoot, "docs/2.0/discovery-benchmark/target-contract.v2.json");
+const relevanceSchemaPath = path.join(siteRoot, "docs/2.0/discovery-benchmark/relevance-judgments.v1.schema.json");
 const corpus = JSON.parse(fs.readFileSync(corpusPath, "utf8"));
 const targetContract = JSON.parse(fs.readFileSync(targetPath, "utf8"));
+const relevanceSchema = JSON.parse(fs.readFileSync(relevanceSchemaPath, "utf8"));
 const context = readBenchmarkContext(siteRoot);
 
 function clone(value) {
@@ -38,6 +44,38 @@ test("the reviewed corpus and separate target contract validate against current 
   assert.equal(corpus.baseline.implementationCommit, "55ca3969c850cabbc3c0159aae4e3c77da7e0410");
   assert.equal(corpus.baseline.counts.publishedShows, 752);
   assert.equal(corpus.cases.length, 57);
+});
+
+test("human relevance judgments use a blind, versioned schema with separate reviewer types", () => {
+  assert.equal(relevanceSchema.$schema, "https://json-schema.org/draft/2020-12/schema");
+  assert.equal(relevanceSchema.properties.schemaVersion.const, 1);
+  assert.equal(relevanceSchema.properties.protocolVersion.const, "1.0.0");
+  const judgment = relevanceSchema.$defs.judgment;
+  assert.equal(judgment.additionalProperties, false);
+  assert.deepEqual(judgment.properties.reviewerType.enum, ["listener", "editorial"]);
+  assert.equal(judgment.properties.grade.minimum, 0);
+  assert.equal(judgment.properties.grade.maximum, 3);
+  assert.equal(judgment.properties.confidence.minimum, 1);
+  assert.equal(judgment.properties.confidence.maximum, 3);
+  assert.equal(Object.hasOwn(judgment.properties, "rank"), false);
+  assert.equal(Object.hasOwn(judgment.properties, "score"), false);
+  assert.equal(Object.hasOwn(judgment.properties, "modelExplanation"), false);
+});
+
+test("reviewed catalogue drift can be allowed for strict assertions without hiding assertion failures", () => {
+  assert.equal(getBenchmarkExitCode({ catalogueDrift: true, supportedFailures: 0, strict: true, allowCatalogueDrift: false }), 2);
+  assert.equal(getBenchmarkExitCode({ catalogueDrift: true, supportedFailures: 0, strict: true, allowCatalogueDrift: true }), 0);
+  assert.equal(getBenchmarkExitCode({ catalogueDrift: true, supportedFailures: 1, strict: true, allowCatalogueDrift: true }), 1);
+  assert.equal(getBenchmarkExitCode({ catalogueDrift: true, supportedFailures: 1, strict: true, allowCatalogueDrift: false }), 2);
+  assert.equal(getBenchmarkExitCode({ catalogueDrift: false, supportedFailures: 1, strict: true, allowCatalogueDrift: false }), 1);
+
+  const options = parseArguments(["--strict", "--allow-catalogue-drift"]);
+  assert.equal(options.strict, true);
+  assert.equal(options.allowCatalogueDrift, true);
+  assert.throws(() => parseArguments(["--allow-catalogue-drift"]), /requires --strict/);
+  assert.throws(() => parseArguments(["--capture-baseline", "--json"]), /cannot be combined/);
+  assert.throws(() => parseArguments(["--capture-baseline", "--strict"]), /cannot be combined/);
+  assert.throws(() => parseArguments(["--strict", "--capture-baseline", "--allow-catalogue-drift"]), /cannot be combined/);
 });
 
 test("all formerly unsupported future assertions are reviewed into explicit product categories", () => {
@@ -78,6 +116,92 @@ test("acceptable-set assertions measure any allowed ID within top K", () => {
     results: [{ id: "other" }, { id: "accepted-b" }], observation: { topIds: ["other", "accepted-b"] },
   }, {});
   assert.equal(failing[0].status, "fail");
+});
+
+test("route recognition checks the executed intent surface and retrieval mode", () => {
+  const collectionCase = {
+    id: "collection-route-check",
+    surface: "collections-search",
+    target: { routeRecognition: { support: "current-v1", surface: "collections-search" } },
+  };
+  const mismatchedCollectionRoute = evaluateTarget(collectionCase, {
+    results: [],
+    discovery: {
+      intent: { surface: "show-search" },
+      retrievalTrace: { mode: "archive-search" },
+    },
+  }, {});
+  assert.equal(mismatchedCollectionRoute[0].status, "fail");
+
+  const actualCollectionRoute = evaluateTarget(collectionCase, {
+    results: [],
+    discovery: {
+      intent: { surface: "collections-search" },
+      retrievalTrace: { mode: "collections" },
+    },
+  }, {});
+  assert.equal(actualCollectionRoute[0].status, "pass");
+
+  const localLibraryCase = {
+    id: "local-library-route-check",
+    surface: "show-search",
+    target: { routeRecognition: { support: "discovery-v2", surface: "local-library" } },
+  };
+  const mismatchedLocalMode = evaluateTarget(localLibraryCase, {
+    results: [],
+    discovery: {
+      intent: { kind: "personal-library-status", surface: "show-search" },
+      retrievalTrace: { mode: "archive-search" },
+      candidateIds: [],
+      sections: { collections: [] },
+    },
+  }, {});
+  assert.equal(mismatchedLocalMode[0].status, "fail");
+
+  const actualLocalMode = evaluateTarget(localLibraryCase, {
+    results: [],
+    discovery: {
+      intent: { kind: "personal-library-status", surface: "show-search" },
+      retrievalTrace: { mode: "local-library-intent" },
+      candidateIds: [],
+      sections: { collections: [] },
+    },
+  }, {});
+  assert.equal(actualLocalMode[0].status, "pass");
+
+  const publicCases = [
+    { id: "current-public-route-check", target: { routeRecognition: { support: "current-v1", surface: "show-search" } } },
+    { id: "v2-public-route-check", target: { routeRecognition: { support: "discovery-v2", surface: "show-search" } } },
+  ].map((entry) => ({ ...entry, surface: "show-search" }));
+  const publicRetrievalModes = ["archive-search", "similarity", "typed-entity-relationship", "typed-entity-lookup"];
+
+  for (const publicCase of publicCases) {
+    for (const retrievalMode of publicRetrievalModes) {
+      const actualPublicRoute = evaluateTarget(publicCase, {
+        results: [],
+        discovery: {
+          intent: { surface: "show-search" },
+          retrievalTrace: { mode: retrievalMode },
+          candidateIds: [],
+          sections: { collections: [] },
+        },
+      }, {});
+      assert.equal(actualPublicRoute[0].status, "pass", `${publicCase.id} accepts ${retrievalMode}`);
+    }
+
+    for (const retrievalMode of [null, "unrecognized-mode"]) {
+      const missingOrUnknownMode = evaluateTarget(publicCase, {
+        results: [],
+        discovery: {
+          intent: { surface: "show-search" },
+          retrievalTrace: retrievalMode ? { mode: retrievalMode } : {},
+          candidateIds: [],
+          sections: { collections: [] },
+        },
+      }, {});
+      assert.equal(missingOrUnknownMode[0].status, "fail", `${publicCase.id} rejects ${retrievalMode}`);
+    }
+  }
 });
 
 test("prohibited IDs are checked only inside the declared top N", () => {
@@ -212,7 +336,7 @@ test("the frozen v1 White Vault defect remains visible and Discovery 2 removes i
   assert.equal(defect.fixedByDiscovery, true);
   const fixtureCase = getCase("similarity-white-vault-sci-fi");
   assert.ok(fixtureCase.baselineV1.topIds.includes("the-harrowing"));
-  assert.equal(report.baselineChanges.length, 0);
+  assert.ok(!report.baselineChanges.some((entry) => entry.id === "similarity-white-vault-sci-fi"));
 });
 
 test("malformed fixture shapes return actionable validation errors", () => {

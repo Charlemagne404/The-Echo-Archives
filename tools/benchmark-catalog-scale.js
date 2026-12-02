@@ -1,4 +1,6 @@
 const fs = require("node:fs");
+const http = require("node:http");
+const inspector = require("node:inspector");
 const os = require("node:os");
 const path = require("node:path");
 const { performance } = require("node:perf_hooks");
@@ -32,6 +34,10 @@ function parseArgs(argv) {
     coverageFullMax: 2_000,
     coverageSamples: 12,
     pageSamples: 250,
+    searchWarmupIterations: 2,
+    searchIterations: 5,
+    profileQuery: "",
+    profileIterations: 3,
     browser: false,
     json: false,
   };
@@ -56,8 +62,24 @@ function parseArgs(argv) {
       options.pageSamples = Number(argument.slice("--page-samples=".length));
     } else if (argument === "--page-samples") {
       options.pageSamples = Number(argv[++index]);
+    } else if (argument.startsWith("--search-warmup-iterations=")) {
+      options.searchWarmupIterations = Number(argument.slice("--search-warmup-iterations=".length));
+    } else if (argument === "--search-warmup-iterations") {
+      options.searchWarmupIterations = Number(argv[++index]);
+    } else if (argument.startsWith("--search-iterations=")) {
+      options.searchIterations = Number(argument.slice("--search-iterations=".length));
+    } else if (argument === "--search-iterations") {
+      options.searchIterations = Number(argv[++index]);
+    } else if (argument.startsWith("--profile-query=")) {
+      options.profileQuery = argument.slice("--profile-query=".length).trim();
+    } else if (argument === "--profile-query") {
+      options.profileQuery = String(argv[++index] || "").trim();
+    } else if (argument.startsWith("--profile-iterations=")) {
+      options.profileIterations = Number(argument.slice("--profile-iterations=".length));
+    } else if (argument === "--profile-iterations") {
+      options.profileIterations = Number(argv[++index]);
     } else {
-      throw new Error("Unknown argument. Use --sizes, --coverage-full-max, --coverage-samples, --page-samples, --browser, or --json.");
+      throw new Error("Unknown argument. Use --sizes, --coverage-full-max, --coverage-samples, --page-samples, --search-warmup-iterations, --search-iterations, --profile-query, --profile-iterations, --browser, or --json.");
     }
   }
 
@@ -72,6 +94,18 @@ function parseArgs(argv) {
   }
   if (!Number.isInteger(options.pageSamples) || options.pageSamples < 1) {
     throw new Error("--page-samples must be a positive integer.");
+  }
+  if (!Number.isInteger(options.searchWarmupIterations) || options.searchWarmupIterations < 0) {
+    throw new Error("--search-warmup-iterations must be a non-negative integer.");
+  }
+  if (!Number.isInteger(options.searchIterations) || options.searchIterations < 1) {
+    throw new Error("--search-iterations must be a positive integer.");
+  }
+  if (options.profileQuery.length > 2000) {
+    throw new Error("--profile-query must be at most 2,000 characters.");
+  }
+  if (!Number.isInteger(options.profileIterations) || options.profileIterations < 1) {
+    throw new Error("--profile-iterations must be a positive integer.");
   }
   return options;
 }
@@ -97,6 +131,69 @@ function percentile(values, fraction) {
   const sorted = [...values].sort((left, right) => left - right);
   const rank = Math.max(0, Math.ceil(sorted.length * fraction) - 1);
   return Math.round(sorted[Math.min(sorted.length - 1, rank)] * 100) / 100;
+}
+
+function summarizeCpuProfile(profile, limit = 15) {
+  const nodesById = new Map((profile?.nodes || []).map((node) => [node.id, node]));
+  const functions = new Map();
+  const samples = Array.isArray(profile?.samples) ? profile.samples : [];
+  const timeDeltas = Array.isArray(profile?.timeDeltas) ? profile.timeDeltas : [];
+
+  samples.forEach((nodeId, index) => {
+    const node = nodesById.get(nodeId);
+    if (!node) return;
+    const frame = node.callFrame || {};
+    const functionName = frame.functionName || "(anonymous)";
+    const url = frame.url || "";
+    const lineNumber = Number(frame.lineNumber || 0) + 1;
+    const key = `${url}:${lineNumber}:${functionName}`;
+    const entry = functions.get(key) || {
+      url,
+      lineNumber,
+      functionName,
+      selfMicroseconds: 0,
+      samples: 0,
+    };
+    entry.selfMicroseconds += Number(timeDeltas[index] || 0);
+    entry.samples += 1;
+    functions.set(key, entry);
+  });
+
+  return [...functions.values()]
+    .sort((left, right) => right.selfMicroseconds - left.selfMicroseconds)
+    .slice(0, limit)
+    .map(({ selfMicroseconds, ...entry }) => ({
+      ...entry,
+      selfMilliseconds: Math.round((selfMicroseconds / 1000) * 100) / 100,
+    }));
+}
+
+function postInspector(session, method) {
+  return new Promise((resolve, reject) => {
+    session.post(method, (error, result) => {
+      if (error) reject(error);
+      else resolve(result);
+    });
+  });
+}
+
+async function profileCpuOperation(operation) {
+  const session = new inspector.Session();
+  session.connect();
+  let profiling = false;
+
+  try {
+    await postInspector(session, "Profiler.enable");
+    await postInspector(session, "Profiler.start");
+    profiling = true;
+    const value = operation();
+    const { profile } = await postInspector(session, "Profiler.stop");
+    profiling = false;
+    return { value, topFunctions: summarizeCpuProfile(profile) };
+  } finally {
+    if (profiling) await postInspector(session, "Profiler.stop").catch(() => {});
+    session.disconnect();
+  }
 }
 
 async function timeAsync(operation) {
@@ -136,15 +233,46 @@ async function measureBrowser(searchIndexJson, query, loadedShows) {
     throw new Error("Playwright is not installed under backend/node_modules. Run npm --prefix backend run test:setup:browser and retry.");
   }
   const { chromium } = require(playwrightPath);
-  const browser = await chromium.launch({ headless: true });
+  const cssPath = path.join(root, "home.css");
+  const css = fs.existsSync(cssPath) ? fs.readFileSync(cssPath, "utf8") : "";
+  const jsonBytes = Buffer.byteLength(searchIndexJson);
+  const fixtureServer = http.createServer((request, response) => {
+    if (request.url === "/search-index.json") {
+      response.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Length": jsonBytes,
+        "Cache-Control": "no-store",
+      });
+      response.end(searchIndexJson);
+      return;
+    }
+    if (request.url === "/" || request.url === "/benchmark") {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      response.end(`<!doctype html><meta charset="utf-8"><style>${css}\n.scale-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;padding:0.75rem}.scale-grid>*{min-width:0}.scale-grid img{max-width:100%;height:auto}</style><main><div id="scale-grid" class="scale-grid"></div></main>`);
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  await new Promise((resolve, reject) => {
+    fixtureServer.once("error", reject);
+    fixtureServer.listen(0, "127.0.0.1", resolve);
+  });
+  const fixtureUrl = `http://127.0.0.1:${fixtureServer.address().port}`;
+  let browser = null;
   try {
+    browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
-    const cssPath = path.join(root, "home.css");
-    const css = fs.existsSync(cssPath) ? fs.readFileSync(cssPath, "utf8") : "";
-    await page.setContent(`<!doctype html><meta charset="utf-8"><style>${css}\n.scale-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;padding:0.75rem}.scale-grid>*{min-width:0}.scale-grid img{max-width:100%;height:auto}</style><main><div id="scale-grid" class="scale-grid"></div></main>`);
+    await page.goto(`${fixtureUrl}/benchmark`);
     await page.addScriptTag({ path: path.join(root, "shared", "archive-search.js") });
-    const parsed = await page.evaluate(({ json, searchQuery }) => {
-      const started = performance.now();
+    const parsed = await page.evaluate(async ({ searchUrl, searchQuery }) => {
+      const requestStartedAt = performance.now();
+      const response = await fetch(searchUrl, { cache: "no-store" });
+      const headersAt = performance.now();
+      if (!response.ok) throw new Error(`Synthetic search-index request returned HTTP ${response.status}.`);
+      const json = await response.text();
+      const bodyReceivedAt = performance.now();
+      const parseStartedAt = performance.now();
       const records = JSON.parse(json);
       const parsedAt = performance.now();
       const indexed = window.EchoArchiveSearch.hydrateCatalogSearch(records);
@@ -154,12 +282,15 @@ async function measureBrowser(searchIndexJson, query, loadedShows) {
       return {
         count: records.length,
         ids: results.slice(0, 24).map((record) => record.id),
-        parseMilliseconds: Math.round((parsedAt - started) * 100) / 100,
+        requestMilliseconds: Math.round((bodyReceivedAt - requestStartedAt) * 100) / 100,
+        responseBodyMilliseconds: Math.round((bodyReceivedAt - headersAt) * 100) / 100,
+        responseBytes: Number(response.headers.get("content-length")) || new TextEncoder().encode(json).byteLength,
+        parseMilliseconds: Math.round((parsedAt - parseStartedAt) * 100) / 100,
         hydrateMilliseconds: Math.round((hydratedAt - parsedAt) * 100) / 100,
         searchMilliseconds: Math.round((searchedAt - hydratedAt) * 100) / 100,
         heapUsed: performance.memory?.usedJSHeapSize ?? null,
       };
-    }, { json: searchIndexJson, searchQuery: query });
+    }, { searchUrl: `${fixtureUrl}/search-index.json`, searchQuery: query });
 
     const byId = new Map(loadedShows.map((show) => [show.id, show]));
     const { renderCollectionShowCard } = require("./lib/home-page-prerender");
@@ -193,7 +324,11 @@ async function measureBrowser(searchIndexJson, query, loadedShows) {
     }, cardMarkup);
     return { ...parsed, ...rendered, viewport: "390x844" };
   } finally {
-    await browser.close();
+    try {
+      if (browser) await browser.close();
+    } finally {
+      await new Promise((resolve) => fixtureServer.close(() => resolve()));
+    }
   }
 }
 
@@ -352,7 +487,10 @@ async function benchmarkSize(size, options) {
     const queries = [query, "sci-fi", "synthetic creator", "finished sci-fi"];
     const searchLatencies = [];
     const searchSamples = [];
-    for (let iteration = 0; iteration < 5; iteration += 1) {
+    for (let iteration = 0; iteration < options.searchWarmupIterations; iteration += 1) {
+      queries.forEach((searchQuery) => archiveSearch.scoreCatalog(catalog, searchQuery));
+    }
+    for (let iteration = 0; iteration < options.searchIterations; iteration += 1) {
       for (const searchQuery of queries) {
         const started = performance.now();
         const matches = archiveSearch.scoreCatalog(catalog, searchQuery);
@@ -360,6 +498,23 @@ async function benchmarkSize(size, options) {
         searchLatencies.push(milliseconds);
         searchSamples.push({ query: searchQuery, iteration, milliseconds, resultCount: matches.length });
       }
+    }
+    let cpuProfile = null;
+    if (options.profileQuery) {
+      const profile = await profileCpuOperation(() => {
+        let resultCount = 0;
+        for (let iteration = 0; iteration < options.profileIterations; iteration += 1) {
+          resultCount = archiveSearch.scoreCatalog(catalog, options.profileQuery).length;
+        }
+        return resultCount;
+      });
+      cpuProfile = {
+        query: options.profileQuery,
+        iterations: options.profileIterations,
+        resultCount: profile.value,
+        topSelfTimeFunctions: profile.topFunctions,
+        timingNote: "CPU sampling is instrumented and is not included in the unprofiled search latency samples.",
+      };
     }
     const searchReferenceQuery = queries[0];
     const exhaustiveSearchStart = performance.now();
@@ -484,6 +639,8 @@ async function benchmarkSize(size, options) {
       search: {
         uniqueQueryCount: queries.length,
         queryCount: searchLatencies.length,
+        warmupIterationsPerQuery: options.searchWarmupIterations,
+        measurementIterationsPerQuery: options.searchIterations,
         measurements: queries.map((searchQuery) => {
           const samples = searchSamples.filter((sample) => sample.query === searchQuery);
           return {
@@ -504,6 +661,7 @@ async function benchmarkSize(size, options) {
         averageMs: Math.round((searchLatencies.reduce((sum, value) => sum + value, 0) / searchLatencies.length) * 100) / 100,
         p95Ms: percentile(searchLatencies, 0.95),
       },
+      cpuProfile,
       filters: {
         iterations: 30,
         averageMatches: Math.round(filteredCount / 30),
@@ -551,9 +709,17 @@ async function benchmarkSize(size, options) {
 
 function printSummary(results) {
   for (const result of results) {
+    const searchSummary = result.search.measurements
+      .map((measurement) => `${measurement.query}: ${measurement.averageMs}/${measurement.p95Ms} ms`)
+      .join("; ");
     process.stdout.write(`\n${result.catalogueSize.toLocaleString()} synthetic shows\n`);
     process.stdout.write(`  load ${result.timingsMs.catalogueLoading} ms; artifacts ${result.timingsMs.catalogueArtifactGeneration} ms; search-index ${result.timingsMs.searchIndexGeneration} ms (${(result.generatedDataBytes.searchIndex / 1_000_000).toFixed(2)} MB)\n`);
-    process.stdout.write(`  search avg/p95 ${result.search.averageMs}/${result.search.p95Ms} ms; 30 filters ${result.timingsMs.repeatedFilter} ms; 30 cached searches ${result.timingsMs.repeatedSearch} ms\n`);
+    process.stdout.write(`  search ${result.search.measurementIterationsPerQuery} samples/query (${result.search.warmupIterationsPerQuery} warm-ups); per-query avg/sample-p95 ${searchSummary}; 30 filters ${result.timingsMs.repeatedFilter} ms; 30 cached searches ${result.timingsMs.repeatedSearch} ms\n`);
+    if (result.cpuProfile) {
+      const localFunctions = result.cpuProfile.topSelfTimeFunctions.filter((entry) => entry.url.startsWith(`file://${root}/`));
+      const functions = localFunctions.length > 0 ? localFunctions : result.cpuProfile.topSelfTimeFunctions;
+      process.stdout.write(`  CPU profile ${result.cpuProfile.iterations}x ${JSON.stringify(result.cpuProfile.query)} (${result.cpuProfile.resultCount} results): ${functions.slice(0, 5).map((entry) => `${entry.functionName} (${path.basename(entry.url) || "runtime"}:${entry.lineNumber}) ${entry.selfMilliseconds} ms`).join("; ")}\n`);
+    }
     process.stdout.write(`  similarity index ${result.timingsMs.similarityIndexGeneration} ms; ${result.similarity.averageCandidatesPerAnchor} avg sample candidates; coverage ${result.timingsMs.recommendationCoverage.mode} ${result.timingsMs.recommendationCoverage.milliseconds} ms\n`);
     process.stdout.write(`  entity graph ${result.timingsMs.entityGraphGeneration} ms; sitemap ${result.timingsMs.sitemapGenerationAndEntryBuild} ms (${result.generatedDataBytes.sitemap} bytes); show pages ${result.pageGeneration.pages} in ${result.timingsMs.showPageGeneration} ms (projected all: ${result.pageGeneration.projectedAllPagesMilliseconds} ms)\n`);
     process.stdout.write(`  Discovery startup/parse/retrieve ${result.timingsMs.discoveryEngineStartup}/${result.timingsMs.discoveryParse}/${result.timingsMs.discoveryRetrieval} ms; archive-context startup ${result.timingsMs.backendArchiveContextStartup} ms\n`);
@@ -605,4 +771,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { benchmarkSize, main, parseArgs, percentile };
+module.exports = { benchmarkSize, main, parseArgs, percentile, summarizeCpuProfile };

@@ -35,25 +35,26 @@ The 1.0 product baseline is shipped in the repository. It includes:
 - grounded site-help and a preserved Archivist integration that is disabled by default
 - generated public pages, sitemap, robots rules, responsive assets, service-worker offline fallback, and route-level SEO metadata
 
-The current generated catalog snapshot contains:
+The latest generated repository catalog snapshot, authored **2026-10-04**, is
+recorded in [`docs/generated/catalog-status.md`](generated/catalog-status.md):
 
-| Metric | Current value |
+| Metric | Snapshot value |
 | --- | ---: |
 | Published shows | 752 |
 | Imported shows | 517 |
-| Indexed-only shows | 228 |
-| Full reviews | 7 |
+| Indexed-only shows | 227 |
+| Full reviews | 8 |
 | Runtime collections | 54 (47 authored + 7 generated) |
 | Creator-verified shows | 0 |
 
-Exact counts and gap detail remain generated evidence, not hand-maintained
-product copy. The latest catalog-authored update is 2026-09-20.
+Exact counts and gap detail remain generated repository evidence, not
+hand-maintained product copy. This local snapshot does not establish current
+production counts.
 
-The current generated report marks Gate B complete with zero blockers. Six
-missing RSS links, eight documented runtime gaps, and 29 research-gap records
-remain explicit in the generated report. This is separate from host, provider,
-recovery, browser, and deployment checks, which are recorded in the relevant
-dated QA reports.
+The report marks Gate B complete with zero blockers. Six missing RSS links,
+eight documented runtime gaps, and 30 research-gap records remain explicit.
+This catalog gate is separate from host, provider, recovery, browser, and
+deployment checks, which are recorded in the relevant dated QA reports.
 
 ## Roadmap Rules
 
@@ -81,9 +82,9 @@ Keep these out of scope unless a demonstrated bottleneck changes the decision:
 
 ## Current Priorities
 
-1. Review the six documented RSS gaps, eight documented runtime gaps, and 29 research-gap records when new evidence appears; Gate B has no remaining catalog blockers.
+1. Review the six documented RSS gaps, eight documented runtime gaps, and 30 research-gap records when new evidence appears; Gate B has no remaining catalog blockers in the latest generated repository snapshot.
 2. Complete the repository, host, external-provider, backup/restore, monitoring, and browser gates recorded in the relevant dated QA reports.
-3. Increase editorial depth beyond 7 full reviews without weakening the factual Imported/indexed-only lanes.
+3. Increase editorial depth beyond 8 full reviews without weakening the factual Imported/indexed-only lanes.
 4. Improve weak collection and similarity coverage where it creates a real listener route.
 5. Add creator verification only when a real official-source review has been completed.
 6. Keep search, filters, collection automation, and site-help grounded in current catalog data.

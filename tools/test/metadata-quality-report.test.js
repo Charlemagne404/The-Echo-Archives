@@ -156,6 +156,31 @@ test("metadata audit detects taxonomy, duplicate, casing, and usage signals", ()
   assert.ok(getGroup(report, "tag-genre-overlap").affectedIds.includes("taxonomy-show"));
 });
 
+test("genre audit interprets a Science category as sci-fi only when show text explicitly supports it", () => {
+  const scienceFiction = show("science-fiction-show", {
+    title: "Frequency - A Sci-Fi Horror Audio Drama",
+    genres: ["drama"],
+    tags: [],
+    metadata: { sourceCategories: ["Science"], sourceTags: [] },
+  });
+  const science = show("science-show", {
+    title: "Science Weekly",
+    genres: ["drama"],
+    tags: [],
+    metadata: { sourceCategories: ["Science"], sourceTags: [] },
+  });
+  const report = buildMetadataQualityReport({
+    shows: [scienceFiction, science],
+    collections: [],
+    entities: [],
+    taxonomy: { tags: [] },
+  });
+  const genreFindings = report.findings.filter((finding) => finding.groupId === "genre-evidence-not-in-genres");
+
+  assert.equal(genreFindings.find((finding) => finding.recordId === "science-fiction-show")?.evidence.candidate, "sci-fi");
+  assert.equal(genreFindings.find((finding) => finding.recordId === "science-show")?.evidence.candidate, "science");
+});
+
 test("metadata audit detects provider collisions, malformed URLs, status/runtime conflicts, and collection weakness", () => {
   const first = show("first-show", {
     metadata: {
@@ -212,6 +237,97 @@ test("metadata audit detects provider collisions, malformed URLs, status/runtime
   assert.ok(getGroup(report, "orphan-entities").affectedIds.includes("orphan-entity"));
   assert.equal(getGroup(report, "duplicate-provider-identities").severity, "critical");
   assert.equal(report.providerIdentities.unresolvedCollisions.length, 1);
+});
+
+test("runtime consistency compares totals to an explicit average, not the median", () => {
+  const report = buildMetadataQualityReport({
+    shows: [
+      show("median-only", {
+        length: {
+          episodes: 51,
+          medianEpisodeMinutes: 14,
+          minEpisodeMinutes: 2,
+          maxEpisodeMinutes: 152,
+          totalObservedHours: 19,
+        },
+      }),
+      show("average-mismatch", {
+        length: {
+          episodes: 51,
+          avgEpisodeMinutes: 14,
+          medianEpisodeMinutes: 14,
+          minEpisodeMinutes: 2,
+          maxEpisodeMinutes: 152,
+          totalObservedHours: 19,
+        },
+      }),
+    ],
+    collections: [],
+    entities: [],
+    taxonomy: { tags: [] },
+  });
+
+  const runtimeIssues = getGroup(report, "runtime-discrepancies");
+  assert.ok(runtimeIssues.affectedIds.includes("average-mismatch"));
+  assert.ok(!runtimeIssues.affectedIds.includes("median-only"));
+});
+
+test("episode-count audit compares explicit story and feed-entry scopes without hiding real mismatches", () => {
+  const storyScope = show("story-scope", {
+    length: {
+      label: "3 seasons / 15 numbered story chapters / 22 feed entries",
+      episodes: 15,
+      countQualifier: "observed",
+      episodeCounts: { full: 18, story: 15, bonus: 1, trailer: 3, totalObserved: 22 },
+    },
+  });
+  const feedScope = show("feed-scope", {
+    length: {
+      label: "7 seasons / 124 feed entries (111 full, 12 bonus, 1 trailer)",
+      episodes: 124,
+      episodeCounts: { full: 111, bonus: 12, trailer: 1 },
+    },
+  });
+  const fullFeedScope = show("full-feed-scope", {
+    length: {
+      label: "81 feed entries marked full / 6 bonus entries",
+      episodes: 81,
+      countQualifier: "observed",
+      episodeCounts: { full: 81, bonus: 6, trailer: 0, totalObserved: 87 },
+    },
+  });
+  const storyMismatch = show("story-mismatch", {
+    length: {
+      label: "15 numbered story episodes / 22 feed entries",
+      episodes: 18,
+      countQualifier: "observed",
+      episodeCounts: { full: 18, story: 15, bonus: 1, trailer: 3, totalObserved: 22 },
+    },
+  });
+  const feedMismatch = show("feed-mismatch", {
+    length: {
+      label: "124 feed entries (111 full, 12 bonus, 1 trailer)",
+      episodes: 111,
+      episodeCounts: { full: 111, bonus: 12, trailer: 1 },
+    },
+  });
+  const unscopedMismatch = show("unscoped-mismatch", {
+    length: { episodes: 12, episodeCounts: { full: 8 } },
+  });
+  const report = buildMetadataQualityReport({
+    shows: [storyScope, feedScope, fullFeedScope, storyMismatch, feedMismatch, unscopedMismatch],
+    collections: [],
+    entities: [],
+    taxonomy: { tags: [] },
+  });
+  const affectedIds = getGroup(report, "episode-count-discrepancies").affectedIds;
+
+  assert.ok(!affectedIds.includes("story-scope"));
+  assert.ok(!affectedIds.includes("feed-scope"));
+  assert.ok(!affectedIds.includes("full-feed-scope"));
+  assert.ok(affectedIds.includes("story-mismatch"));
+  assert.ok(affectedIds.includes("feed-mismatch"));
+  assert.ok(affectedIds.includes("unscoped-mismatch"));
 });
 
 test("metadata audit acknowledges reciprocal, source-backed intentional provider sharing without hiding it", () => {

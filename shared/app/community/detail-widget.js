@@ -1,18 +1,21 @@
 import {
   clearCommunityRating,
-  fetchCommunityConfig,
   fetchRatingSummaries,
   getExistingCommunityProfileId,
   submitCommunityRating,
 } from "./api.js";
 import {
-  formatDetailCommunitySummary,
-  getDetailCommunityMetricCount,
-  getDetailCommunityMetricValue,
-  normalizeCommunitySummary,
-} from "./formatters.js";
-import { configureRatingVerification, getRatingVerificationToken, resetRatingVerification } from "./turnstile.js";
-import { playRatingConfirmation, prepareRollingTextNode, setRollingTextNodeContent } from "./detail-motion.js";
+  getRatingVerificationToken,
+  RatingVerificationError,
+  resetRatingVerification,
+} from "./turnstile.js";
+import {
+  loadRatingConfiguration,
+  retryRatingConfiguration,
+} from "./rating-writer-state.js";
+import { setCommunityWidgetUnavailable, syncDetailRatingWidget } from "./detail-summary.js";
+import { playRatingConfirmation, prepareRollingTextNode } from "./detail-motion.js";
+import { formatDetailCommunitySummary, normalizeCommunitySummary } from "./formatters.js";
 
 function buildCommunityWidgetId(podcastId, suffix) {
   return `community-${String(podcastId || "show").replace(/[^a-zA-Z0-9_-]+/g, "-")}-${suffix}`;
@@ -23,27 +26,25 @@ export async function initializeDetailRatingPage(show) {
   if (!detailRoot || !show?.id) {
     return;
   }
+  if (detailRoot.querySelector(".community-review-panel")) return;
 
   const widget = mountDetailRatingWidget(detailRoot, { podcastId: show.id });
+  setRatingAnnouncement(widget, "Loading community ratings…");
   const requestId = beginSummaryRequest(widget);
-
-  try {
-    const config = await fetchCommunityConfig();
-    widget.writesEnabled = Boolean(config.ratings?.writeEnabled);
-    widget.verificationPromise = widget.writesEnabled ? configureRatingVerification(widget) : Promise.resolve();
-    const profileId = getExistingCommunityProfileId();
-    const summaries = await fetchRatingSummaries([show.id], profileId);
-    if (isActiveSummaryRequest(widget, requestId)) {
-      syncDetailRatingWidget(widget, summaries[show.id]);
-      if (!widget.writesEnabled) {
-        setCommunityWidgetReadOnly(widget);
+  const profileId = getExistingCommunityProfileId();
+  const configTask = loadRatingConfiguration(widget, () => isActiveSummaryRequest(widget, requestId));
+  const summaryTask = fetchRatingSummaries([show.id], profileId)
+    .then((summaries) => {
+      if (isActiveSummaryRequest(widget, requestId)) {
+        const summary = summaries[show.id];
+        syncDetailRatingWidget(widget, summary);
+        announceRatingResult(widget, "Community ratings loaded.", summary);
       }
-    }
-  } catch (_error) {
-    if (isActiveSummaryRequest(widget, requestId)) {
-      setCommunityWidgetUnavailable(widget);
-    }
-  }
+    })
+    .catch(() => {
+      if (isActiveSummaryRequest(widget, requestId)) setCommunityWidgetUnavailable(widget);
+    });
+  await Promise.all([configTask, summaryTask]);
 }
 
 function mountDetailRatingWidget(detailRoot, podcast) {
@@ -82,6 +83,12 @@ function mountDetailRatingWidget(detailRoot, podcast) {
   summary.className = "community-review-summary";
   summary.textContent = "Loading community ratings…";
 
+  const status = document.createElement("p");
+  status.className = "community-review-announcement";
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  status.setAttribute("aria-atomic", "true");
+
   const buttons = document.createElement("div");
   buttons.className = "community-review-buttons";
   buttons.setAttribute("role", "group");
@@ -104,7 +111,13 @@ function mountDetailRatingWidget(detailRoot, podcast) {
   verificationStatus.className = "community-turnstile-status";
   verificationStatus.setAttribute("aria-live", "polite");
 
-  verification.append(verificationSlot, verificationStatus);
+  const verificationRetry = document.createElement("button");
+  verificationRetry.type = "button";
+  verificationRetry.className = "community-turnstile-retry";
+  verificationRetry.textContent = "Retry rating check";
+  verificationRetry.hidden = true;
+
+  verification.append(verificationSlot, verificationStatus, verificationRetry);
 
   const body = document.createElement("div");
   body.className = "community-review-body";
@@ -116,10 +129,12 @@ function mountDetailRatingWidget(detailRoot, podcast) {
   clearButton.className = "community-review-clear";
   clearButton.textContent = "Clear your rating";
   clearButton.hidden = true;
+  clearButton.disabled = true;
 
   const ratingHint = document.createElement("p");
   ratingHint.className = "community-review-hint";
   ratingHint.textContent = "Choose a score to save it.";
+  ratingHint.hidden = true;
 
   const utility = document.createElement("div");
   utility.className = "community-review-utility";
@@ -129,6 +144,7 @@ function mountDetailRatingWidget(detailRoot, podcast) {
   const widget = {
     root: section,
     summary,
+    status,
     clearButton,
     ratingHint,
     ratingButtons,
@@ -139,7 +155,12 @@ function mountDetailRatingWidget(detailRoot, podcast) {
     verification,
     verificationSlot,
     verificationStatus,
+    verificationRetry,
     verificationPromise: Promise.resolve(),
+    verificationSetupPromise: null,
+    verificationGeneration: 0,
+    verificationState: "checking",
+    ratingMode: "checking",
     writesEnabled: false,
     turnstileEnabled: false,
     turnstileToken: "",
@@ -151,6 +172,10 @@ function mountDetailRatingWidget(detailRoot, podcast) {
 
   prepareRollingTextNode(metricValue);
   prepareRollingTextNode(metricCount);
+  verificationRetry.addEventListener("click", () => {
+    if (verificationRetry.disabled) return;
+    void retryRatingConfiguration(widget);
+  });
 
   for (let rating = 1; rating <= 10; rating += 1) {
     const button = document.createElement("button");
@@ -159,6 +184,7 @@ function mountDetailRatingWidget(detailRoot, podcast) {
     button.textContent = String(rating);
     button.setAttribute("aria-pressed", "false");
     button.setAttribute("aria-label", `Rate ${rating} out of 10`);
+    button.disabled = true;
     button.addEventListener("click", async () => {
       if (!widget.writesEnabled) {
         return;
@@ -166,19 +192,26 @@ function mountDetailRatingWidget(detailRoot, podcast) {
 
       const requestId = beginSummaryRequest(widget);
       setDetailWidgetBusy(widget, true);
+      setRatingAnnouncement(widget, "Saving your rating…");
+      let shouldResetVerification = false;
       try {
         const turnstileToken = await getRatingVerificationToken(widget);
+        shouldResetVerification = true;
         const result = await submitCommunityRating(podcast.podcastId, rating, turnstileToken);
         if (isActiveSummaryRequest(widget, requestId)) {
           syncDetailRatingWidget(widget, result.summary);
+          announceRatingResult(widget, "Your rating was saved.", result.summary);
           playRatingConfirmation(widget, rating);
         }
-      } catch (_error) {
-        if (isActiveSummaryRequest(widget, requestId)) {
+      } catch (error) {
+        if (error instanceof RatingVerificationError) {
+          setRatingAnnouncement(widget, "Your rating was not saved. Complete the listener check to continue.");
+        } else if (isActiveSummaryRequest(widget, requestId)) {
           widget.summary.textContent = "Saving your rating failed.";
+          setRatingAnnouncement(widget, "Saving your rating failed.");
         }
       } finally {
-        resetRatingVerification(widget);
+        if (shouldResetVerification) resetRatingVerification(widget);
         setDetailWidgetBusy(widget, false);
       }
     });
@@ -193,18 +226,25 @@ function mountDetailRatingWidget(detailRoot, podcast) {
 
     const requestId = beginSummaryRequest(widget);
     setDetailWidgetBusy(widget, true);
+    setRatingAnnouncement(widget, "Removing your rating…");
+    let shouldResetVerification = false;
     try {
       const turnstileToken = await getRatingVerificationToken(widget);
+      shouldResetVerification = true;
       const result = await clearCommunityRating(podcast.podcastId, turnstileToken);
       if (isActiveSummaryRequest(widget, requestId)) {
         syncDetailRatingWidget(widget, result.summary);
+        announceRatingResult(widget, "Your rating was removed.", result.summary);
       }
-    } catch (_error) {
-      if (isActiveSummaryRequest(widget, requestId)) {
+    } catch (error) {
+      if (error instanceof RatingVerificationError) {
+        setRatingAnnouncement(widget, "Your rating was not removed. Complete the listener check to continue.");
+      } else if (isActiveSummaryRequest(widget, requestId)) {
         widget.summary.textContent = "Removing your rating failed.";
+        setRatingAnnouncement(widget, "Removing your rating failed.");
       }
     } finally {
-      resetRatingVerification(widget);
+      if (shouldResetVerification) resetRatingVerification(widget);
       setDetailWidgetBusy(widget, false);
     }
   });
@@ -237,7 +277,7 @@ function mountDetailRatingWidget(detailRoot, podcast) {
   }
 
   body.append(buttons, utility, distribution, verification);
-  section.append(heading, metricRow, summary, body);
+  section.append(heading, metricRow, summary, status, body);
 
   const communitySlot = detailRoot.querySelector(".detail-community-slot");
   if (communitySlot) {
@@ -252,77 +292,19 @@ function mountDetailRatingWidget(detailRoot, podcast) {
 function beginSummaryRequest(widget) { widget.summaryRequestId += 1; return widget.summaryRequestId; }
 function isActiveSummaryRequest(widget, requestId) { return widget.summaryRequestId === requestId; }
 
-function syncDetailRatingWidget(widget, summary) {
-  if (!widget) {
-    return;
-  }
+function setRatingAnnouncement(widget, message) {
+  if (widget?.status) widget.status.textContent = message;
+}
 
-  summary = normalizeCommunitySummary(summary);
-  widget.lastSummary = summary || null;
-  const shouldAnimateMetrics = widget.hasHydratedSummary;
-
-  widget.summary.textContent = formatDetailCommunitySummary(summary);
-  setRollingTextNodeContent(widget.metricValue, getDetailCommunityMetricValue(summary), shouldAnimateMetrics);
-  setRollingTextNodeContent(widget.metricCount, getDetailCommunityMetricCount(summary), shouldAnimateMetrics);
-  const hasRatings = Boolean(summary?.ratingCount);
-  widget.metricCount.hidden = false;
-  widget.distribution.hidden = !hasRatings;
-  widget.clearButton.hidden = !summary?.myRating;
-  widget.ratingHint.hidden = Boolean(summary?.myRating);
-
-  widget.ratingButtons.forEach((button, index) => {
-    const rating = index + 1;
-    const isActive = summary?.myRating === rating;
-    button.classList.toggle("is-active", isActive);
-    button.setAttribute("aria-pressed", String(isActive));
-  });
-
-  const distributionValues = Object.values(summary?.distribution || {});
-  const maxCount = distributionValues.length > 0 ? Math.max(...distributionValues) : 0;
-
-  widget.distribution.querySelectorAll(".community-distribution-row").forEach((row) => {
-    const rating = row.dataset.ratingValue || "";
-    const count = summary?.distribution?.[rating] || 0;
-    const fill = row.querySelector(".community-distribution-fill");
-    const countNode = row.querySelector(".community-distribution-count");
-    row.setAttribute("aria-label", `${rating} out of 10: ${count} ${count === 1 ? "rating" : "ratings"}`);
-
-    if (fill) {
-      fill.style.width = `${maxCount > 0 ? (count / maxCount) * 100 : 0}%`;
-    }
-
-    if (countNode) {
-      setRollingTextNodeContent(countNode, String(count), shouldAnimateMetrics);
-    }
-  });
-
-  widget.hasHydratedSummary = true;
+function announceRatingResult(widget, message, summary) {
+  const normalized = normalizeCommunitySummary(summary);
+  const details = !normalized || normalized.ratingCount === 0
+    ? "No listener ratings have been recorded yet."
+    : formatDetailCommunitySummary(normalized);
+  setRatingAnnouncement(widget, `${message} ${details}`);
 }
 
 function setDetailWidgetBusy(widget, isBusy) {
   widget.ratingButtons.forEach((button) => { button.disabled = isBusy; });
   widget.clearButton.disabled = isBusy;
-}
-
-function setCommunityWidgetReadOnly(widget) {
-  widget.summary.textContent = "Public rating summaries remain visible when available. New rating submissions are not enabled on this deployment.";
-  widget.ratingButtons.forEach((button) => {
-    button.disabled = true;
-  });
-  widget.clearButton.hidden = true;
-  widget.ratingHint.hidden = false;
-}
-
-function setCommunityWidgetUnavailable(widget) {
-  widget.lastSummary = null;
-  widget.summary.textContent = "Community ratings are temporarily unavailable.";
-  setRollingTextNodeContent(widget.metricValue, "", false);
-  setRollingTextNodeContent(widget.metricCount, "", false);
-  widget.metricCount.hidden = true;
-  widget.distribution.hidden = true;
-  widget.ratingButtons.forEach((button) => {
-    button.disabled = true;
-  });
-  widget.clearButton.hidden = true;
-  widget.ratingHint.hidden = false;
 }

@@ -33,7 +33,8 @@
   },
   "genres": [
     "drama",
-    "comedy"
+    "comedy",
+    "horror"
   ],
   "tones": [
     "funny",
@@ -625,6 +626,16 @@
           "confidence": 0,
           "method": "unknown",
           "sources": []
+        },
+        "genres": {
+          "confidence": 1,
+          "method": "official-show-page-review",
+          "sources": [
+            {
+              "sourceType": "website",
+              "sourceUrl": "https://art19.com/shows/hannahpocalypse"
+            }
+          ]
         }
       },
       "importedAt": "2026-08-14T20:45:23.011Z",
@@ -654,9 +665,9 @@
         "completionStatus": "683144a12969e0fd85512737e57b4db93ed15ee760906165a5516d581a77889a",
         "listenLinks": "b7779c45dbdb18159d2beb17426daf230c23b5ee09f1c310a4e8c13a44dc47fe",
         "officialLinks": "d701fd9a35d2345792abc352be7aa0f8e0f543ad28cd62f29170458f5aaacd36",
-        "genres": "aaac86f3836e82ef2bd8a558bb12d51047b1eea06ad5b3aa723e5d919266ab1f",
-        "tags": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-        "formats": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "genres": "15089ac7d96a685956fe0564b76022072a581f54fe73c00e11e9d8174ec25e89",
+        "tags": "585a0604546220fbb06683d7658c7aad80e648a35ba71e46a359af1389f576b4",
+        "formats": "ccaff2679ec0db605a0aeac580f22995748c5dd17e29543a880dac4383bdff9e",
         "aliases": "d1c56cf508da0745fb2c5ef890221612210efcd2289c27c7a8b95402dc655720",
         "languages": "3a8d42ad01e01492ef4f7a44baf50bbaa34184e82870e129a3bcdb499224e246",
         "transcriptLanguages": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -666,7 +677,8 @@
         "creators": "e64a203de6a460ffa6f60ce2f62a8d03ed0282c92a1ec5407c54ea052c7630f2",
         "cast": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "availability": "4a026402c0761d5d1890d0b441d1216ac6b09aebd37753c585d4932564a0f4c5",
-        "verification": "395331c3725d3149f6b059035085c6ad93d3c2b147a8d5d2e941b28018651125"
+        "verification": "db348e943e4a57f654e3a952ac91db6b00a29b4f3f9f01de638993ea09b9d9c8",
+        "provenance": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
       },
       "optionalGaps": [
         "Structured creator/cast/production credits were not exposed by the sources.",
@@ -687,7 +699,7 @@
   },
   "featured": false,
   "createdAt": "2026-08-14",
-  "updatedAt": "2026-09-17",
+  "updatedAt": "2026-12-01",
   "creatorId": "red-fathom-entertainment",
   "networkId": "art19",
   "discovery": {

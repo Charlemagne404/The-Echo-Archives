@@ -625,4 +625,4 @@ function beginCatalogRuntimeSnapshot(root, { ownerUid, ownerGid } = {}) {
   };
 }
 
-module.exports = { beginCatalogPublication, beginCatalogRuntimeSnapshot, recoverCatalogPublication, ownsCatalogPublication, assertCatalogPublicationReadable, runWithCatalogPublication, sourcePaths, completeCatalogPublicationRecovery };
+module.exports = { beginCatalogPublication, beginCatalogRuntimeSnapshot, recoverCatalogPublication, ownsCatalogPublication, assertCatalogPublicationReadable, runWithCatalogPublication, sourcePaths, completeCatalogPublicationRecovery, readManifest };

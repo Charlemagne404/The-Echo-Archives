@@ -17,6 +17,7 @@ const {
   scoreCatalog,
   setupSmoke,
   teardownSmoke,
+  waitForAppReady,
   waitForMostPopularBandIds,
 } = require("./helpers/browser-smoke");
 
@@ -57,7 +58,7 @@ test("Ask the Archivist and the remade submit page interactions work across mode
       await route.fulfill({
         status: 202,
         contentType: "application/json",
-        body: JSON.stringify({ accepted: true, submissionId: "creator-correction-smoke" }),
+        body: JSON.stringify({ accepted: true, submissionId: "f4905ed0-c9d4-40a4-9225-9d977e7aa1f4" }),
       });
     });
     await page.route("**/api/submissions/shows/*/context", async (route) => {
@@ -357,6 +358,19 @@ test("Ask the Archivist and the remade submit page interactions work across mode
     assert.equal(formState.officialLinkRows, 0);
     assert.equal(formState.officialLinkButtons, 8);
     assert.equal(formState.emptyStateVisible, true);
+    const verificationGuidance = await page.evaluate(() => ({
+      intro: document.querySelector(".submit-form-intro")?.textContent?.replace(/\s+/g, " ").trim() || "",
+      boundaries: document.getElementById("submitSideRail")?.textContent?.replace(/\s+/g, " ").trim() || "",
+      showRequired: document.getElementById("submitExistingShowSearch")?.required || false,
+      roleVisible: Boolean(document.getElementById("submitRole")),
+      evidenceMethodVisible: document.querySelectorAll("[data-segment-field='verificationMethod']").length > 0,
+    }));
+    assert.match(verificationGuidance.intro, /selected show/i);
+    assert.match(verificationGuidance.boundaries, /does not verify all of a creator's or organization's work/i);
+    assert.match(verificationGuidance.boundaries, /ratings stay independent/i);
+    assert.equal(verificationGuidance.showRequired, true);
+    assert.equal(verificationGuidance.roleVisible, true);
+    assert.equal(verificationGuidance.evidenceMethodVisible, true);
 
     await page.locator('[data-segment-field="verificationMethod"][data-segment-value="official-domain-email"]').focus();
     await page.keyboard.press("ArrowRight");
@@ -442,10 +456,11 @@ test("Ask the Archivist and the remade submit page interactions work across mode
     assert.equal(formState.showSearch, "Impact Winter");
     assert.equal(formState.currentShowTitle, "Impact Winter");
 
-    await page.goto(
-      `${baseUrl}/submit?submissionType=correction&correctionType=creator-page&entityId=fool-and-scholar-productions&entityName=${encodeURIComponent("Fool & Scholar Productions")}`,
-      { waitUntil: "networkidle" },
-    );
+    await page.goto(`${baseUrl}/creators/fool-and-scholar-productions`, { waitUntil: "networkidle" });
+    await waitForAppReady(page);
+    await page.locator('.entity-detail-correction a[href^="/submit?"]').click();
+    await page.waitForURL(/\/submit\?/);
+    await waitForAppReady(page);
     await page.locator("#submitCreatorPageName").waitFor();
     formState = await page.evaluate(() => ({
       submissionType: document.getElementById("submissionType")?.value || "",
@@ -461,32 +476,63 @@ test("Ask the Archivist and the remade submit page interactions work across mode
     assert.equal(formState.submissionType, "correction");
     assert.equal(formState.correctionType, "creator-page");
     assert.equal(formState.creatorPageName, "Fool & Scholar Productions");
-    assert.equal(formState.creatorPageIssue, "missing-page");
+    assert.equal(formState.creatorPageIssue, "other");
     assert.equal(formState.creatorPageDetailsVisible, true);
     assert.equal(formState.relatedShowRequired, false);
     assert.match(formState.sourceLabel, /Official source/);
     assert.equal(formState.entityId, "fool-and-scholar-productions");
-    assert.equal(formState.entityName, "");
+    assert.equal(formState.entityName, "Fool & Scholar Productions");
+    assert.equal(await page.locator("#submitCreatorPageIssue option[value='missing-page']").count(), 0);
 
     await page.locator("#submitCreatorPageProposedValue").fill("Add The White Vault as a production-company connection.");
     await page.locator('[data-link-list="sourceLinks"][data-link-part="url"]').fill("https://www.foolandscholar.com/about");
     await page.locator("#submitLegalAcknowledgement").check();
     await page.locator("#submitPrimaryButton").click();
     await page.locator("#submitResultPanel h2").waitFor();
+    assert.match(await page.locator("#submitResultPanel").innerText(), /does not mean the requested change has been approved/i);
+    assert.match(await page.locator("#submitResultPanel").innerText(), /f4905ed0-c9d4-40a4-9225-9d977e7aa1f4/);
     assert.equal(creatorSubmissionPayload?.correctionType, "creator-page");
     assert.equal(creatorSubmissionPayload?.existingShowId, "");
     assert.equal(creatorSubmissionPayload?.showTitle, "Fool & Scholar Productions");
     assert.deepEqual(creatorSubmissionPayload?.correctionDetails, {
       creatorPageId: "fool-and-scholar-productions",
       creatorPageName: "Fool & Scholar Productions",
-      creatorPageIssue: "missing-page",
+      creatorPageIssue: "other",
       proposedValue: "Add The White Vault as a production-company connection.",
     });
     assert.deepEqual(creatorSubmissionPayload?.sourceLinks, ["https://www.foolandscholar.com/about"]);
 
+    await page.goto(`${baseUrl}/submit?submissionType=correction&correctionType=creator-page&entityName=New%20Studio`, {
+      waitUntil: "networkidle",
+    });
+    await waitForAppReady(page);
+    await page.locator("#submitCreatorPageIssue").waitFor();
+    assert.equal(await page.locator("#submitCreatorPageIssue").inputValue(), "missing-page");
+    assert.equal(await page.locator("#submitCreatorPageIssue option[value='missing-page']").count(), 1);
+
+    await page.goto(`${baseUrl}/shows/impact-winter`, { waitUntil: "networkidle" });
+    await waitForAppReady(page);
+    await page.locator('.detail-correction-action a[href^="/submit?"]').click();
+    await page.waitForURL(/\/submit\?/);
+    await waitForAppReady(page);
+    await page.locator("#submitMetadataField").waitFor();
+    const showCorrectionState = await page.evaluate(() => ({
+      correctionType: document.getElementById("submitCorrectionType")?.value || "",
+      correctionTypeParam: new URL(window.location.href).searchParams.get("correctionType") || "",
+      metadataField: document.getElementById("submitMetadataField")?.value || "",
+      showId: document.getElementById("existingShowId")?.value || "",
+    }));
+    assert.deepEqual(showCorrectionState, {
+      correctionType: "metadata",
+      correctionTypeParam: "metadata",
+      metadataField: "creator",
+      showId: "impact-winter",
+    });
+
     await page.goto(`${baseUrl}/submit?submissionType=listener-review&showId=impact-winter`, {
       waitUntil: "networkidle",
     });
+    await waitForAppReady(page);
     await page.waitForFunction(
       () => {
         const submissionType = document.getElementById("submissionType");
@@ -595,7 +641,8 @@ test("show context failures stay non-blocking and stale responses cannot replace
     await page.route(contextPattern, async (route) => {
       await route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"unavailable"}' });
     });
-    await page.goto(`${baseUrl}/submit?submissionType=correction&showId=impact-winter`, { waitUntil: "networkidle" });
+    await page.goto(`${baseUrl}/submit?submissionType=correction&correctionType=broken-link&showId=impact-winter`, { waitUntil: "networkidle" });
+    await waitForAppReady(page);
     await page.locator('.submit-current-show[data-state="error"]').waitFor({ timeout: 10_000 });
     assert.equal(await page.locator("#existingShowId").inputValue(), "impact-winter");
     assert.match(await page.locator(".submit-current-show").innerText(), /still submit/i);
@@ -671,7 +718,7 @@ test("submit success and failure flows use one persistent result surface and pre
       await route.fulfill({
         status: 202,
         contentType: "application/json",
-        body: JSON.stringify({ accepted: true, submissionId: "smoke-submission" }),
+        body: JSON.stringify({ accepted: true, submissionId: "2aef29f6-bbb2-4b60-9c67-20f37bb323dc" }),
       });
     });
     await fillValidShowSubmission();
@@ -699,7 +746,10 @@ test("submit success and failure flows use one persistent result surface and pre
       activeTag: document.activeElement?.tagName || "",
       toastCount: document.querySelectorAll(".archive-toast-message").length,
     }));
-    assert.match(successState.result, /New show received for archive screening\./);
+    assert.match(successState.result, /Show submission received/);
+    assert.match(successState.result, /receipt does not guarantee inclusion/i);
+    assert.match(successState.result, /a maintainer may contact you if clarification is needed/i);
+    assert.match(successState.result, /Reference for follow-up: 2aef29f6-bbb2-4b60-9c67-20f37bb323dc/);
     assert.match(successState.result, /Submit another/);
     assert.equal(successState.formHidden, true);
     assert.equal(successState.activeTag, "H2");
@@ -851,18 +901,21 @@ test("submit drafts stay isolated across modes and show-specific correction cont
     await page.locator('[data-submission-mode="show"]').click();
     assert.equal(await page.locator("#submitShowTitle").inputValue(), "Mode Isolation Show");
 
-    await page.goto(`${baseUrl}/submit?submissionType=correction&showId=impact-winter`, { waitUntil: "networkidle" });
+    await page.goto(`${baseUrl}/submit?submissionType=correction&correctionType=broken-link&showId=impact-winter`, { waitUntil: "networkidle" });
+    await waitForAppReady(page);
     await page.locator("#submitAffectedUrl").waitFor();
     await page.locator("#submitAffectedUrl").fill("https://impact.example/old");
     await page.locator("#submitReplacementUrl").fill("https://impact.example/new");
 
-    await page.goto(`${baseUrl}/submit?submissionType=correction&showId=solar`, { waitUntil: "networkidle" });
+    await page.goto(`${baseUrl}/submit?submissionType=correction&correctionType=broken-link&showId=solar`, { waitUntil: "networkidle" });
+    await waitForAppReady(page);
     await page.locator("#submitAffectedUrl").waitFor();
     assert.equal(await page.locator("#existingShowId").inputValue(), "solar");
     assert.equal(await page.locator("#submitAffectedUrl").inputValue(), "");
     assert.equal(await page.locator("#submitReplacementUrl").inputValue(), "");
 
-    await page.goto(`${baseUrl}/submit?submissionType=correction&showId=impact-winter`, { waitUntil: "networkidle" });
+    await page.goto(`${baseUrl}/submit?submissionType=correction&correctionType=broken-link&showId=impact-winter`, { waitUntil: "networkidle" });
+    await waitForAppReady(page);
     await page.locator("#submitAffectedUrl").waitFor();
     assert.equal(await page.locator("#submitAffectedUrl").inputValue(), "https://impact.example/old");
     assert.equal(await page.locator("#submitReplacementUrl").inputValue(), "https://impact.example/new");

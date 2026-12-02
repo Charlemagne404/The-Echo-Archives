@@ -12,6 +12,14 @@ import { renderFormRow, renderSelectField, renderTextInputField, renderTextareaF
 import { renderShowContext } from "../supporting.js";
 
 function renderCreatorPageDetails(draft) {
+  const hasExistingCreatorPage = Boolean(draft.creatorPageId);
+  const issueOptions = hasExistingCreatorPage
+    ? CREATOR_PAGE_ISSUE_OPTIONS.filter(({ value }) => value !== "missing-page")
+    : CREATOR_PAGE_ISSUE_OPTIONS;
+  const creatorPageIssue = hasExistingCreatorPage && draft.creatorPageIssue === "missing-page"
+    ? "other"
+    : draft.creatorPageIssue;
+
   return [
     renderFormRow([
       renderTextInputField({
@@ -26,8 +34,8 @@ function renderCreatorPageDetails(draft) {
         id: "submitCreatorPageIssue",
         label: "What needs updating?",
         required: true,
-        value: draft.creatorPageIssue,
-        options: CREATOR_PAGE_ISSUE_OPTIONS,
+        value: creatorPageIssue,
+        options: issueOptions,
       }),
     ]),
     renderTextareaField({

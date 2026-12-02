@@ -76,7 +76,8 @@ check_required_systemd_failures() {
 check_offsite_backup_freshness() {
   local marker_time
   local now
-  local marker_age_hours
+  local marker_age_seconds
+  local max_age_seconds
 
   if ! systemctl is-enabled --quiet "${OFFSITE_BACKUP_TIMER}"; then
     log "WARN: off-site backup freshness is not required because ${OFFSITE_BACKUP_TIMER} is disabled."
@@ -90,9 +91,10 @@ check_offsite_backup_freshness() {
   [[ "${marker_time}" =~ ^[0-9]+$ && "${now}" =~ ^[0-9]+$ &&
     "${marker_time}" -le "${now}" ]] ||
     fail "Off-site backup success marker timestamp is invalid or in the future."
-  marker_age_hours=$(( (now - marker_time) / 3600 ))
-  (( marker_age_hours <= MAX_BACKUP_AGE_HOURS )) ||
-    fail "Off-site backup success marker is ${marker_age_hours}h old."
+  marker_age_seconds=$(( now - marker_time ))
+  max_age_seconds=$(( MAX_BACKUP_AGE_HOURS * 3600 ))
+  (( marker_age_seconds <= max_age_seconds )) ||
+    fail "Off-site backup success marker is ${marker_age_seconds}s old (maximum ${max_age_seconds}s)."
 }
 
 trap cleanup EXIT

@@ -71,10 +71,13 @@ function runOffsiteFreshnessFixture({ timerEnabled, marker }) {
 
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "echo-offsite-monitor-"));
   const markerPath = path.join(fixture, "offsite-backup-success");
+  const fixedNow = 1_750_000_000;
   if (marker !== "missing") {
     fs.writeFileSync(markerPath, "fixture\n");
-    const ageHours = marker === "stale" ? 31 : 1;
-    const timestamp = new Date(Date.now() - ageHours * 60 * 60 * 1000);
+    const ageSeconds = marker === "stale"
+      ? 31 * 60 * 60
+      : typeof marker === "number" ? marker : 60 * 60;
+    const timestamp = new Date((fixedNow - ageSeconds) * 1000);
     fs.utimesSync(markerPath, timestamp, timestamp);
   }
 
@@ -88,6 +91,13 @@ OFFSITE_BACKUP_TIMER="echo-archives-offsite-backup.timer"
 OFFSITE_SUCCESS_MARKER="$1"
 MAX_BACKUP_AGE_HOURS=30
 TIMER_ENABLED="$2"
+date() {
+  if [[ "$1" == +%s ]]; then
+    printf '%s\\n' "$FIXED_NOW"
+    return 0
+  fi
+  command date "$@"
+}
 log() { printf '%s\\n' "$*"; }
 fail() {
   printf 'FAIL: %s\\n' "$*" >&2
@@ -108,7 +118,11 @@ printf 'PASS\\n'
         markerPath,
         timerEnabled ? "true" : "false",
       ],
-      { cwd: ROOT, encoding: "utf8" },
+      {
+        cwd: ROOT,
+        encoding: "utf8",
+        env: { ...process.env, FIXED_NOW: String(fixedNow) },
+      },
     );
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
@@ -256,6 +270,19 @@ test("enabled offsite freshness accepts a fresh marker and rejects stale or miss
   const fresh = runOffsiteFreshnessFixture({ timerEnabled: true, marker: "fresh" });
   assert.equal(fresh.status, 0, fresh.stderr);
   assert.match(fresh.stdout, /PASS/);
+
+  const atLimit = runOffsiteFreshnessFixture({
+    timerEnabled: true,
+    marker: 30 * 60 * 60,
+  });
+  assert.equal(atLimit.status, 0, atLimit.stderr);
+
+  const oneSecondOver = runOffsiteFreshnessFixture({
+    timerEnabled: true,
+    marker: 30 * 60 * 60 + 1,
+  });
+  assert.equal(oneSecondOver.status, 42, oneSecondOver.stdout);
+  assert.match(oneSecondOver.stderr, /108001s old \(maximum 108000s\)/);
 
   for (const marker of ["stale", "missing"]) {
     const result = runOffsiteFreshnessFixture({ timerEnabled: true, marker });

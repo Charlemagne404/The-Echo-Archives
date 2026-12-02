@@ -315,6 +315,11 @@ test("quick-save cards and show controls persist and synchronize without exposin
     await detail.waitForSelector(".podcast-detail .detail-actions");
     const detailControl = detail.locator('button[data-library-control="detail-quick-save"]');
     await detailControl.waitFor();
+    const manageLibraryControl = detail.locator('details[data-library-control="detail"] > summary');
+    await manageLibraryControl.waitFor();
+    assert.equal((await manageLibraryControl.innerText()).trim(), "Manage Library");
+    assert.match(await manageLibraryControl.getAttribute("aria-label"), /Current state: Saved\./);
+    assert.match(await detailControl.getAttribute("aria-label"), /(?:Save .* for later to|Remove .* from) your local Library/);
     const similarHosts = detail.locator(".detail-similar-card[data-library-show-card][data-library-show-id]");
     const similarControls = detail.locator(".detail-similar-card > button.library-card-quick-save");
     await assertEventually(async () => {
@@ -330,6 +335,8 @@ test("quick-save cards and show controls persist and synchronize without exposin
     await assertEventually(async () => {
       assert.equal(await detailControl.getAttribute("aria-pressed"), "true");
       assert.match(await detailControl.getAttribute("aria-label"), /Current status: Saved\./);
+      assert.equal((await manageLibraryControl.innerText()).trim(), "Manage Library");
+      assert.match(await manageLibraryControl.getAttribute("aria-label"), /Current state: Saved\./);
     });
     assert.equal(await detailControl.locator("[data-library-state-select], [data-library-rating-select]").count(), 0,
       "public show actions expose quick-save without private management fields");
@@ -353,10 +360,13 @@ test("quick-save cards and show controls persist and synchronize without exposin
 
     await detail.setViewportSize({ width: 390, height: 844 });
     const detailControlBounds = await detailControl.boundingBox();
+    const manageLibraryBounds = await manageLibraryControl.boundingBox();
     assert.ok(
       detailControlBounds.x >= 0 && detailControlBounds.x + detailControlBounds.width <= 390
-        && detailControlBounds.y >= 0 && detailControlBounds.y + detailControlBounds.height <= 844,
-      `the compact quick-save control remains visible at a 390px viewport (${JSON.stringify(detailControlBounds)})`,
+        && detailControlBounds.y >= 0 && detailControlBounds.y + detailControlBounds.height <= 844
+        && manageLibraryBounds.x >= 0 && manageLibraryBounds.x + manageLibraryBounds.width <= 390
+        && manageLibraryBounds.y >= 0 && manageLibraryBounds.y + manageLibraryBounds.height <= 844,
+      `the quick-save and Library management controls remain visible at a 390px viewport (${JSON.stringify({ detailControlBounds, manageLibraryBounds })})`,
     );
     const urlAndHistory = await detail.evaluate(() => `${location.href}\n${JSON.stringify(history.state)}`);
     assert.doesNotMatch(urlAndHistory, /personalContext|personalDiscovery|privateRating|"rating"|"state"|hidden|listening|saved/i);

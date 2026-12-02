@@ -25,13 +25,20 @@ require_command() {
   command -v "$1" >/dev/null 2>&1 || die "required command is missing: $1"
 }
 
-for command_name in cp date getent grep id install rmdir setfacl stat systemd-analyze systemctl useradd; do
+for command_name in cp date getent grep id install node rmdir setfacl stat systemd-analyze systemctl useradd; do
   require_command "${command_name}"
 done
 
 [[ -d "${REPO_ROOT}" && ! -L "${REPO_ROOT}" ]] || die "repository is missing or unsafe: ${REPO_ROOT}"
 [[ "${DEPLOY_ROOT}" == "/srv/echo-archives" ]] ||
   die "checked-in systemd units use the reviewed architecture root /srv/echo-archives"
+RETENTION_AUTHORIZATION_DROPIN=/etc/systemd/system/echo-archives-offsite-backup.service.d/retention.conf
+RETENTION_PREFLIGHT_HELPER="${SCRIPT_ROOT}/offsite-backup-workflow.js"
+[[ -f "${RETENTION_PREFLIGHT_HELPER}" && ! -L "${RETENTION_PREFLIGHT_HELPER}" ]] ||
+  die "off-site backup workflow helper is missing or unsafe: ${RETENTION_PREFLIGHT_HELPER}"
+node "${RETENTION_PREFLIGHT_HELPER}" assert-retention-authorization-absent \
+  "${RETENTION_AUTHORIZATION_DROPIN}" ||
+  die "refusing bootstrap because the retention authorization drop-in already exists or cannot be safely inspected: ${RETENTION_AUTHORIZATION_DROPIN}"
 id "${DEPLOY_USER}" >/dev/null 2>&1 || die "deployment user does not exist: ${DEPLOY_USER}"
 getent group "${DEPLOY_GROUP}" >/dev/null 2>&1 || die "deployment group does not exist: ${DEPLOY_GROUP}"
 
@@ -138,7 +145,8 @@ install_host_tooling() {
   install -d -o root -g "${RUNTIME_GROUP}" -m 0750 "${HOST_TOOLING_DIR}"
   for source_path in \
     "${REPO_ROOT}/deploy/check-echo-archives-production.sh" \
-    "${REPO_ROOT}/deploy/echo-archives-offsite-backup.sh"; do
+    "${REPO_ROOT}/deploy/echo-archives-offsite-backup.sh" \
+    "${REPO_ROOT}/deploy/offsite-backup-workflow.js"; do
     local source_name="${source_path##*/}"
     [[ -f "${source_path}" && ! -L "${source_path}" ]] ||
       die "host tooling source is missing or unsafe: ${source_path}"
@@ -163,6 +171,9 @@ if [[ -e "${LEGACY_DISCOVERY_DROPIN}" ]]; then
 fi
 
 install_host_tooling
+install -o root -g root -m 0750 \
+  "${REPO_ROOT}/deploy/verify-echo-archives-offsite-restore.sh" \
+  /usr/local/sbin/echo-archives-offsite-restore
 
 install -m 0644 "${REPO_ROOT}/deploy/echo-archives.service" \
   /etc/systemd/system/echo-archives.service

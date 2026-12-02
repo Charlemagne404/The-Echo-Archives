@@ -54,6 +54,7 @@ export const CORRECTION_LINK_ACTION_OPTIONS = [
 export const CORRECTION_METADATA_FIELD_OPTIONS = [
   { value: "creator", label: "Creator or network" },
   { value: "description", label: "Description" },
+  { value: "tags", label: "Tags or categories" },
   { value: "release-date", label: "Release date" },
   { value: "runtime", label: "Runtime" },
   { value: "language", label: "Language" },

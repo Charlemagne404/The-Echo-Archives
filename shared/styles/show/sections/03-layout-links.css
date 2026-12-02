@@ -42,6 +42,33 @@
   background: rgba(8, 11, 14, 0.48);
 }
 
+.detail-listen-alternates {
+  display: flex;
+  flex: 1 0 100%;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.detail-listen-alternates-label {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.detail-listen-alternates .detail-link-chip-row {
+  gap: 6px;
+}
+
+.detail-listen-alternates .detail-listen-alternate {
+  min-height: 32px;
+  padding-inline: 10px;
+  font-size: 0.76rem;
+}
+
 .detail-creator-links-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

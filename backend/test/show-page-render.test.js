@@ -522,6 +522,35 @@ test("Derelict's primary listen handoff uses its verified Apple show page", () =
   assert.doesNotMatch(markup, /derelictpodcast\.com\/season-one/);
 });
 
+test("show heroes surface unique alternate listening links with accessible provider names", () => {
+  const primaryUrl = "https://listen.example/derelict";
+  const spotifyUrl = "https://open.spotify.com/show/derelict";
+  const rssUrl = "https://feeds.example/derelict";
+  const show = {
+    ...showMap.get("derelict"),
+    listenLinks: {
+      start: primaryUrl,
+      apple: primaryUrl,
+      spotify: spotifyUrl,
+      website: spotifyUrl,
+      rss: rssUrl,
+    },
+  };
+  const markup = createShowPageMarkup(show, new Map([[show.id, show]]), collections);
+  const alternateRow = markup.match(/<div class="detail-listen-alternates"[\s\S]*?<\/div><\/div>/)?.[0] || "";
+
+  assert.match(alternateRow, /aria-label="More ways to listen"/);
+  assert.match(alternateRow, /aria-label="Listen on Spotify"[^>]*>Spotify<\/a>/);
+  assert.match(alternateRow, /aria-label="Open the RSS feed"[^>]*>RSS<\/a>/);
+  assert.match(alternateRow, /data-discovery-link-role="alternate"[^>]*data-discovery-surface="show_page_hero"/);
+  assert.equal((alternateRow.match(/<a\b/g) || []).length, 2);
+  assert.doesNotMatch(alternateRow, new RegExp(primaryUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.equal(alternateRow.split(spotifyUrl).length - 1, 1, "duplicate provider URLs appear only once in the hero row");
+
+  const singleLinkMarkup = createShowPageMarkup({ ...show, listenLinks: { start: primaryUrl } }, new Map([[show.id, show]]), collections);
+  assert.doesNotMatch(singleLinkMarkup, /detail-listen-alternates/);
+});
+
 test("server-rendered show pages never coerce missing or invalid archive ratings to zero", () => {
   const baseShow = showMap.get("impact-winter");
   const unratedValues = [null, undefined, "", "   ", "not rated", "8.5", Number.NaN];

@@ -408,6 +408,14 @@
     width: 100%;
   }
 
+  .detail-actions .detail-listen-alternates {
+    grid-column: 1 / -1;
+  }
+
+  .detail-listen-alternates .detail-listen-alternate {
+    min-height: 44px;
+  }
+
   .detail-actions .detail-copy-link-button {
     grid-column: auto;
     width: 100%;
@@ -479,13 +487,6 @@
   .detail-mobile-expand-toggle:not([hidden]):focus-visible {
     border-bottom-color: rgba(var(--detail-accent-rgb), 0.7);
     color: var(--text-primary);
-  }
-
-  .detail-page #backToTop.is-mobile-reading-hidden {
-    opacity: 0 !important;
-    pointer-events: none !important;
-    visibility: hidden !important;
-    transform: translateY(8px);
   }
 
   .community-review-actions {

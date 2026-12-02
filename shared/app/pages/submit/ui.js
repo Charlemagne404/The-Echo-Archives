@@ -112,16 +112,23 @@ export function createSubmitUiController({ state, elements }) {
         params.delete("showId");
       }
 
-      if (state.activeMode === "correction" && draft.correctionType === "creator-page") {
-        if (draft.creatorPageId) params.set("entityId", draft.creatorPageId);
-        else params.delete("entityId");
-        params.set("correctionType", "creator-page");
+      if (state.activeMode === "correction") {
+        if (draft.correctionType === "creator-page") {
+          if (draft.creatorPageId) params.set("entityId", draft.creatorPageId);
+          else params.delete("entityId");
+          if (draft.creatorPageName) params.set("entityName", draft.creatorPageName);
+          else params.delete("entityName");
+        } else {
+          params.delete("entityId");
+          params.delete("entityName");
+        }
+        if (draft.correctionType) params.set("correctionType", draft.correctionType);
+        else params.delete("correctionType");
       } else {
         params.delete("entityId");
         params.delete("entityName");
         params.delete("correctionType");
       }
-      params.delete("entityName");
     }
 
     const nextQuery = params.toString();
@@ -154,13 +161,16 @@ export function createSubmitUiController({ state, elements }) {
     elements.submitButtonText.textContent = isPending ? pendingLabel : config.submitLabel;
   }
 
-  function showSuccess(message) {
+  function showSuccess({ title, message, submissionId = "" }) {
     elements.form.hidden = true;
     elements.resultPanel.hidden = false;
     elements.resultPanel.innerHTML = `
       <div class="submit-result-icon" aria-hidden="true">${iconMarkup("check")}</div>
       <p class="submit-result-kicker">Submission received</p>
-      <h2 tabindex="-1">${escapeHtml(message)}</h2>
+      <h2 tabindex="-1">${escapeHtml(title)}</h2>
+      <p>${escapeHtml(message)}</p>
+      <p>If you provided an email, a maintainer may contact you if clarification is needed. We do not send automatic status emails.</p>
+      ${submissionId ? `<p>Reference for follow-up: <code>${escapeHtml(submissionId)}</code>. This reference does not provide access to a submission.</p>` : ""}
       <button type="button" class="submit-primary-button submit-result-action" data-submit-another>Submit another</button>
     `;
     window.requestAnimationFrame(() => elements.resultPanel.querySelector("h2")?.focus());

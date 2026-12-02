@@ -134,6 +134,34 @@ function migrate(db) {
       user_agent TEXT NOT NULL DEFAULT ''
     );
 
+    CREATE TABLE IF NOT EXISTS submission_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      submission_id TEXT NOT NULL REFERENCES show_submissions(id) ON DELETE CASCADE,
+      event_type TEXT NOT NULL CHECK (event_type IN (
+        'submission-created', 'review-updated', 'status-changed',
+        'submission-accepted', 'submission-rejected', 'priority-changed',
+        'import-linked',
+        'submission-resolved', 'publication-restored', 'listener-review-saved',
+        'listener-review-published', 'listener-review-unpublished'
+      )),
+      actor_kind TEXT NOT NULL DEFAULT 'system' CHECK (actor_kind IN ('public', 'maintainer-session', 'system')),
+      actor_label TEXT NOT NULL DEFAULT '',
+      previous_status TEXT NOT NULL DEFAULT '' CHECK (previous_status IN ('', 'new', 'in-review', 'needs-follow-up', 'accepted', 'rejected')),
+      next_status TEXT NOT NULL DEFAULT '' CHECK (next_status IN ('', 'new', 'in-review', 'needs-follow-up', 'accepted', 'rejected')),
+      previous_priority TEXT NOT NULL DEFAULT '' CHECK (previous_priority IN ('', 'high', 'normal', 'low')),
+      next_priority TEXT NOT NULL DEFAULT '' CHECK (next_priority IN ('', 'high', 'normal', 'low')),
+      candidate_id TEXT NOT NULL DEFAULT '',
+      show_id TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS submission_idempotency (
+      idempotency_key TEXT PRIMARY KEY,
+      payload_hash TEXT NOT NULL,
+      submission_id TEXT NOT NULL UNIQUE REFERENCES show_submissions(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE TABLE IF NOT EXISTS published_listener_reviews (
       id TEXT PRIMARY KEY,
       submission_id TEXT NOT NULL UNIQUE REFERENCES show_submissions(id) ON DELETE CASCADE,
@@ -189,6 +217,8 @@ function migrate(db) {
       duplicate_of_candidate_id TEXT NOT NULL DEFAULT '',
       discovery_source_id TEXT NOT NULL DEFAULT '',
       discovery_run_id TEXT NOT NULL DEFAULT '',
+      closed_at TEXT,
+      submission_copies_redacted_at TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
@@ -247,6 +277,7 @@ function migrate(db) {
       method TEXT NOT NULL DEFAULT 'direct',
       evidence_status TEXT NOT NULL DEFAULT 'candidate',
       selected INTEGER NOT NULL DEFAULT 0,
+      source_submission_id TEXT NOT NULL DEFAULT '',
       observed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -591,6 +622,9 @@ function migrate(db) {
     CREATE INDEX IF NOT EXISTS idx_catalog_import_events_candidate
       ON catalog_import_events (candidate_id, created_at DESC);
 
+    CREATE INDEX IF NOT EXISTS idx_catalog_import_source_cache_expiry
+      ON catalog_import_source_cache (expires_at);
+
     CREATE INDEX IF NOT EXISTS idx_catalog_import_identities_candidate
       ON catalog_import_identities (candidate_id);
 
@@ -649,6 +683,7 @@ function migrate(db) {
   ensureColumn(db, "show_submissions", "import_handoff_started_at", "import_handoff_started_at TEXT");
   ensureColumn(db, "show_submissions", "import_resolved_show_id", "import_resolved_show_id TEXT NOT NULL DEFAULT ''");
   db.exec("CREATE INDEX IF NOT EXISTS idx_show_submissions_import_candidate ON show_submissions (import_candidate_id, status, submitted_at DESC)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_submission_events_timeline ON submission_events (submission_id, id DESC)");
   ensureColumn(
     db,
     "catalog_import_candidates",
@@ -729,6 +764,8 @@ function migrate(db) {
   );
   ensureColumn(db, "catalog_import_candidates", "discovery_source_id", "discovery_source_id TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "catalog_import_candidates", "discovery_run_id", "discovery_run_id TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "catalog_import_candidates", "closed_at", "closed_at TEXT");
+  ensureColumn(db, "catalog_import_candidates", "submission_copies_redacted_at", "submission_copies_redacted_at TEXT");
   ensureColumn(db, "catalog_import_candidates", "mode", "mode TEXT NOT NULL DEFAULT 'create'");
   ensureColumn(db, "catalog_import_candidates", "existing_show_id", "existing_show_id TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "catalog_import_candidates", "prepared_record_json", "prepared_record_json TEXT NOT NULL DEFAULT '{}'");
@@ -748,6 +785,7 @@ function migrate(db) {
   ensureColumn(db, "catalog_import_sources", "payload_gzip", "payload_gzip BLOB");
   ensureColumn(db, "catalog_import_sources", "raw_truncated", "raw_truncated INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "catalog_import_sources", "raw_compacted", "raw_compacted INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "catalog_import_field_evidence", "source_submission_id", "source_submission_id TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "catalog_import_runs", "updated_at", "updated_at TEXT");
   ensureColumn(db, "catalog_import_runs", "started_at", "started_at TEXT");
   ensureColumn(db, "catalog_import_runs", "completed_at", "completed_at TEXT");
@@ -756,6 +794,232 @@ function migrate(db) {
   ensureColumn(db, "rating_submissions", "verified_at", "verified_at TEXT");
   ensureColumn(db, "rating_submissions", "abuse_hash", "abuse_hash TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "rating_events", "abuse_hash", "abuse_hash TEXT NOT NULL DEFAULT ''");
+
+  applyMigrationOnce(db, "catalog-import-copy-retention-owners-2026-12-02", () => {
+    db.exec(`
+      CREATE TABLE catalog_import_retention_queue (
+        candidate_id TEXT PRIMARY KEY REFERENCES catalog_import_candidates(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE catalog_import_retention_state (
+        policy TEXT PRIMARY KEY,
+        last_candidate_id TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE catalog_import_retention_source_owners (
+        candidate_id TEXT NOT NULL REFERENCES catalog_import_candidates(id) ON DELETE CASCADE,
+        source_submission_id TEXT NOT NULL,
+        owner_kind TEXT NOT NULL CHECK (owner_kind IN ('objective', 'evidence')),
+        owner_key TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (candidate_id, source_submission_id, owner_kind, owner_key)
+      );
+
+      CREATE TABLE catalog_import_retention_cache_owners (
+        candidate_id TEXT NOT NULL REFERENCES catalog_import_candidates(id) ON DELETE CASCADE,
+        source_type TEXT NOT NULL,
+        source_key TEXT NOT NULL,
+        PRIMARY KEY (candidate_id, source_type, source_key)
+      );
+
+      CREATE TABLE catalog_import_retention_unsafe_candidates (
+        candidate_id TEXT NOT NULL REFERENCES catalog_import_candidates(id) ON DELETE CASCADE,
+        reason TEXT NOT NULL,
+        PRIMARY KEY (candidate_id, reason)
+      );
+
+      CREATE INDEX idx_catalog_import_retention_queue_candidate
+        ON catalog_import_retention_queue (candidate_id);
+      CREATE INDEX idx_catalog_import_retention_source_owner_id
+        ON catalog_import_retention_source_owners (source_submission_id, candidate_id);
+      CREATE INDEX idx_catalog_import_retention_cache_owner_key
+        ON catalog_import_retention_cache_owners (source_type, source_key, candidate_id);
+      CREATE INDEX idx_catalog_import_candidates_duplicate_ref
+        ON catalog_import_candidates (duplicate_of_candidate_id);
+      CREATE INDEX idx_catalog_import_candidates_last_run
+        ON catalog_import_candidates (last_run_id);
+      CREATE INDEX idx_catalog_import_jobs_run
+        ON catalog_import_jobs (run_id);
+      CREATE INDEX idx_catalog_import_evidence_submission_owner
+        ON catalog_import_field_evidence (source_submission_id, candidate_id)
+        WHERE source_type = 'submission' AND source_submission_id <> '';
+      CREATE INDEX idx_catalog_import_sources_key_candidate
+        ON catalog_import_sources (source_type, source_key, candidate_id);
+
+      INSERT INTO catalog_import_retention_state (policy, last_candidate_id)
+      VALUES ('closed-submission-copies-v1', '');
+
+      CREATE TRIGGER catalog_import_retention_queue_insert
+      AFTER INSERT ON catalog_import_candidates
+      WHEN NEW.status IN ('duplicate', 'rejected') AND NEW.closed_at IS NOT NULL
+        AND NEW.submission_copies_redacted_at IS NULL
+      BEGIN
+        INSERT OR IGNORE INTO catalog_import_retention_queue (candidate_id) VALUES (NEW.id);
+      END;
+
+      CREATE TRIGGER catalog_import_retention_queue_update
+      AFTER UPDATE OF status, closed_at, submission_copies_redacted_at ON catalog_import_candidates
+      BEGIN
+        DELETE FROM catalog_import_retention_queue
+        WHERE candidate_id = NEW.id
+          AND (NEW.status NOT IN ('duplicate', 'rejected') OR NEW.closed_at IS NULL
+            OR NEW.submission_copies_redacted_at IS NOT NULL);
+        INSERT OR IGNORE INTO catalog_import_retention_queue (candidate_id)
+        SELECT NEW.id
+        WHERE NEW.status IN ('duplicate', 'rejected') AND NEW.closed_at IS NOT NULL
+          AND NEW.submission_copies_redacted_at IS NULL;
+      END;
+
+      CREATE TRIGGER catalog_import_retention_objective_owner_insert
+      AFTER INSERT ON catalog_import_candidates
+      BEGIN
+        INSERT OR IGNORE INTO catalog_import_retention_source_owners
+          (candidate_id, source_submission_id, owner_kind, owner_key)
+        SELECT NEW.id, item.value, 'objective', ''
+        FROM json_each(
+          CASE WHEN json_valid(NEW.objective_json) THEN NEW.objective_json ELSE '{}' END,
+          '$.sourceSubmissionIds'
+        ) AS item
+        WHERE json_type(CASE WHEN json_valid(NEW.objective_json) THEN NEW.objective_json ELSE '{}' END,
+            '$.sourceSubmissionIds') = 'array'
+          AND item.type = 'text' AND trim(item.value) <> '';
+        INSERT OR IGNORE INTO catalog_import_retention_unsafe_candidates (candidate_id, reason)
+        SELECT NEW.id, 'malformed-objective-json'
+        WHERE NOT json_valid(NEW.objective_json)
+          OR json_type(CASE WHEN json_valid(NEW.objective_json) THEN NEW.objective_json ELSE '{}' END, '$') <> 'object';
+        INSERT OR IGNORE INTO catalog_import_retention_unsafe_candidates (candidate_id, reason)
+        SELECT NEW.id, 'malformed-source-id-list'
+        WHERE json_valid(NEW.objective_json)
+          AND json_type(NEW.objective_json, '$.sourceSubmissionIds') IS NOT NULL
+          AND (json_type(NEW.objective_json, '$.sourceSubmissionIds') <> 'array'
+            OR EXISTS (
+              SELECT 1 FROM json_each(NEW.objective_json, '$.sourceSubmissionIds') AS item
+              WHERE item.type <> 'text' OR trim(item.value) = ''
+            ));
+      END;
+
+      CREATE TRIGGER catalog_import_retention_objective_owner_update
+      AFTER UPDATE OF objective_json ON catalog_import_candidates
+      BEGIN
+        DELETE FROM catalog_import_retention_source_owners
+        WHERE candidate_id = NEW.id AND owner_kind = 'objective';
+        DELETE FROM catalog_import_retention_unsafe_candidates
+        WHERE candidate_id = NEW.id AND reason IN ('malformed-objective-json', 'malformed-source-id-list');
+        INSERT OR IGNORE INTO catalog_import_retention_source_owners
+          (candidate_id, source_submission_id, owner_kind, owner_key)
+        SELECT NEW.id, item.value, 'objective', ''
+        FROM json_each(
+          CASE WHEN json_valid(NEW.objective_json) THEN NEW.objective_json ELSE '{}' END,
+          '$.sourceSubmissionIds'
+        ) AS item
+        WHERE json_type(CASE WHEN json_valid(NEW.objective_json) THEN NEW.objective_json ELSE '{}' END,
+            '$.sourceSubmissionIds') = 'array'
+          AND item.type = 'text' AND trim(item.value) <> '';
+        INSERT OR IGNORE INTO catalog_import_retention_unsafe_candidates (candidate_id, reason)
+        SELECT NEW.id, 'malformed-objective-json'
+        WHERE NOT json_valid(NEW.objective_json)
+          OR json_type(CASE WHEN json_valid(NEW.objective_json) THEN NEW.objective_json ELSE '{}' END, '$') <> 'object';
+        INSERT OR IGNORE INTO catalog_import_retention_unsafe_candidates (candidate_id, reason)
+        SELECT NEW.id, 'malformed-source-id-list'
+        WHERE json_valid(NEW.objective_json)
+          AND json_type(NEW.objective_json, '$.sourceSubmissionIds') IS NOT NULL
+          AND (json_type(NEW.objective_json, '$.sourceSubmissionIds') <> 'array'
+            OR EXISTS (
+              SELECT 1 FROM json_each(NEW.objective_json, '$.sourceSubmissionIds') AS item
+              WHERE item.type <> 'text' OR trim(item.value) = ''
+            ));
+      END;
+
+      CREATE TRIGGER catalog_import_retention_evidence_owner_insert
+      AFTER INSERT ON catalog_import_field_evidence
+      BEGIN
+        INSERT OR IGNORE INTO catalog_import_retention_source_owners
+          (candidate_id, source_submission_id, owner_kind, owner_key)
+        SELECT NEW.candidate_id, NEW.source_submission_id, 'evidence', CAST(NEW.id AS TEXT)
+        WHERE NEW.source_type = 'submission' AND trim(NEW.source_submission_id) <> '';
+        INSERT OR IGNORE INTO catalog_import_retention_unsafe_candidates (candidate_id, reason)
+        SELECT NEW.candidate_id, 'malformed-evidence-json' WHERE NOT json_valid(NEW.value_json);
+      END;
+
+      CREATE TRIGGER catalog_import_retention_evidence_owner_update
+      AFTER UPDATE OF candidate_id, source_type, source_submission_id, value_json ON catalog_import_field_evidence
+      BEGIN
+        DELETE FROM catalog_import_retention_source_owners
+        WHERE owner_kind = 'evidence' AND owner_key = CAST(OLD.id AS TEXT);
+        INSERT OR IGNORE INTO catalog_import_retention_source_owners
+          (candidate_id, source_submission_id, owner_kind, owner_key)
+        SELECT NEW.candidate_id, NEW.source_submission_id, 'evidence', CAST(NEW.id AS TEXT)
+        WHERE NEW.source_type = 'submission' AND trim(NEW.source_submission_id) <> '';
+        DELETE FROM catalog_import_retention_unsafe_candidates
+        WHERE candidate_id IN (OLD.candidate_id, NEW.candidate_id) AND reason = 'malformed-evidence-json';
+        INSERT OR IGNORE INTO catalog_import_retention_unsafe_candidates (candidate_id, reason)
+        SELECT candidate_id, 'malformed-evidence-json'
+        FROM catalog_import_field_evidence
+        WHERE candidate_id IN (OLD.candidate_id, NEW.candidate_id) AND NOT json_valid(value_json)
+        GROUP BY candidate_id;
+      END;
+
+      CREATE TRIGGER catalog_import_retention_evidence_owner_delete
+      AFTER DELETE ON catalog_import_field_evidence
+      BEGIN
+        DELETE FROM catalog_import_retention_source_owners
+        WHERE owner_kind = 'evidence' AND owner_key = CAST(OLD.id AS TEXT);
+        DELETE FROM catalog_import_retention_unsafe_candidates
+        WHERE candidate_id = OLD.candidate_id AND reason = 'malformed-evidence-json';
+        INSERT OR IGNORE INTO catalog_import_retention_unsafe_candidates (candidate_id, reason)
+        SELECT candidate_id, 'malformed-evidence-json'
+        FROM catalog_import_field_evidence
+        WHERE candidate_id = OLD.candidate_id AND NOT json_valid(value_json)
+        GROUP BY candidate_id;
+      END;
+
+      INSERT OR IGNORE INTO catalog_import_retention_queue (candidate_id)
+      SELECT id FROM catalog_import_candidates
+      WHERE status IN ('duplicate', 'rejected') AND closed_at IS NOT NULL
+        AND submission_copies_redacted_at IS NULL;
+
+      INSERT OR IGNORE INTO catalog_import_retention_source_owners
+        (candidate_id, source_submission_id, owner_kind, owner_key)
+      SELECT candidate_id, source_submission_id, 'evidence', CAST(id AS TEXT)
+      FROM catalog_import_field_evidence
+      WHERE source_type = 'submission' AND trim(source_submission_id) <> '';
+
+      INSERT OR IGNORE INTO catalog_import_retention_source_owners
+        (candidate_id, source_submission_id, owner_kind, owner_key)
+      SELECT candidate.id, item.value, 'objective', ''
+      FROM catalog_import_candidates AS candidate,
+        json_each(
+          CASE WHEN json_valid(candidate.objective_json) THEN candidate.objective_json ELSE '{}' END,
+          '$.sourceSubmissionIds'
+        ) AS item
+      WHERE json_type(CASE WHEN json_valid(candidate.objective_json) THEN candidate.objective_json ELSE '{}' END,
+          '$.sourceSubmissionIds') = 'array'
+        AND item.type = 'text' AND trim(item.value) <> '';
+
+      INSERT OR IGNORE INTO catalog_import_retention_unsafe_candidates (candidate_id, reason)
+      SELECT id, 'malformed-objective-json'
+      FROM catalog_import_candidates
+      WHERE NOT json_valid(objective_json)
+        OR json_type(CASE WHEN json_valid(objective_json) THEN objective_json ELSE '{}' END, '$') <> 'object';
+
+      INSERT OR IGNORE INTO catalog_import_retention_unsafe_candidates (candidate_id, reason)
+      SELECT candidate.id, 'malformed-source-id-list'
+      FROM catalog_import_candidates AS candidate
+      WHERE json_valid(candidate.objective_json)
+        AND json_type(candidate.objective_json, '$.sourceSubmissionIds') IS NOT NULL
+        AND (json_type(candidate.objective_json, '$.sourceSubmissionIds') <> 'array'
+          OR EXISTS (
+            SELECT 1 FROM json_each(candidate.objective_json, '$.sourceSubmissionIds') AS item
+            WHERE item.type <> 'text' OR trim(item.value) = ''
+          ));
+
+      INSERT OR IGNORE INTO catalog_import_retention_unsafe_candidates (candidate_id, reason)
+      SELECT candidate_id, 'malformed-evidence-json'
+      FROM catalog_import_field_evidence
+      WHERE NOT json_valid(value_json)
+      GROUP BY candidate_id;
+    `);
+  });
 
   applyMigrationOnce(db, "first-party-analytics-2026-09-15", () => {
     db.prepare(

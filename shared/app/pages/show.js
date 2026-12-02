@@ -128,7 +128,6 @@ async function hydrateShowPage(showRoot, show) {
   }
   initializeMobileTextDisclosures(showRoot);
   initializeReviewCarousels(showRoot);
-  initializeMobileBackToTop();
   initializeShowDetailMotion(showRoot);
 }
 
@@ -144,6 +143,26 @@ function initializeMobileTextDisclosures(showRoot) {
     const threshold = Number.parseInt(wrapper.dataset.mobileExpandThreshold || "0", 10) || 0;
     const shouldCollapse = mobileQuery.matches && content.textContent.trim().length >= threshold;
     const collapsed = shouldCollapse;
+    const activeElement = document.activeElement;
+    const hidesFocusedButton = !shouldCollapse && activeElement === button;
+    const hidesFocusedContent = shouldCollapse &&
+      wrapper.dataset.mobileExpandMode === "disclosure" &&
+      content.contains(activeElement);
+
+    if (hidesFocusedButton) {
+      const focusTarget = getMobileDisclosureFocusTarget(wrapper, showRoot);
+      if (focusTarget) {
+        if (!focusTarget.hasAttribute("tabindex")) focusTarget.tabIndex = -1;
+        focusTarget.classList.add("detail-mobile-disclosure-focus-target");
+        focusTarget.focus({ preventScroll: true });
+      }
+    } else if (hidesFocusedContent) {
+      button.hidden = false;
+      button.setAttribute("aria-expanded", "false");
+      button.textContent = wrapper.dataset.mobileExpandLabel || "Read more";
+      button.focus({ preventScroll: true });
+    }
+
     wrapper.dataset.mobileExpandReady = "true";
     wrapper.dataset.mobileExpandState = collapsed ? "collapsed" : "expanded";
     button.hidden = !shouldCollapse;
@@ -184,48 +203,22 @@ function initializeMobileTextDisclosures(showRoot) {
   syncAllDisclosures();
 }
 
-function initializeMobileBackToTop() {
-  const backToTop = document.querySelector(".detail-page #backToTop");
-  if (!(backToTop instanceof HTMLElement) || backToTop.dataset.mobileScrollBehaviorInitialized === "true") return;
-  backToTop.dataset.mobileScrollBehaviorInitialized = "true";
-  const mobileQuery = window.matchMedia("(max-width: 640px)");
-  let previousY = window.scrollY;
-  let hideTimer = 0;
+function getMobileDisclosureFocusTarget(wrapper, showRoot) {
+  const labelledContainer = wrapper.closest("[aria-labelledby]");
+  const labelId = labelledContainer?.getAttribute("aria-labelledby")?.trim().split(/\s+/)[0];
+  const label = labelId ? document.getElementById(labelId) : null;
+  if (label instanceof HTMLElement && showRoot.contains(label)) return label;
 
-  function hideButton() {
-    backToTop.classList.add("is-mobile-reading-hidden");
-  }
+  const review = wrapper.closest(".detail-authored-review");
+  const reviewHeading = review?.querySelector("h1, h2, h3, h4, h5, h6");
+  if (reviewHeading instanceof HTMLElement) return reviewHeading;
 
-  function revealBriefly() {
-    backToTop.classList.remove("is-mobile-reading-hidden");
-    window.clearTimeout(hideTimer);
-    hideTimer = window.setTimeout(() => {
-      hideButton();
-      hideTimer = 0;
-    }, 1800);
-  }
+  const section = wrapper.closest(".detail-section");
+  const sectionHeading = section?.querySelector(".detail-section-header h1, .detail-section-header h2, .detail-section-header h3, .detail-section-header h4, .detail-section-header h5, .detail-section-header h6");
+  if (sectionHeading instanceof HTMLElement) return sectionHeading;
 
-  function syncScrollDirection() {
-    const currentY = window.scrollY;
-    if (!mobileQuery.matches || currentY <= 420) {
-      window.clearTimeout(hideTimer);
-      hideTimer = 0;
-      backToTop.classList.remove("is-mobile-reading-hidden");
-    } else if (currentY < previousY - 2) {
-      revealBriefly();
-    } else if (currentY > previousY + 2) {
-      window.clearTimeout(hideTimer);
-      hideTimer = 0;
-      hideButton();
-    } else if (!hideTimer) {
-      hideButton();
-    }
-    previousY = currentY;
-  }
-
-  mobileQuery.addEventListener("change", syncScrollDirection);
-  window.addEventListener("scroll", syncScrollDirection, { passive: true });
-  syncScrollDirection();
+  const content = wrapper.querySelector("[data-mobile-expandable-content]");
+  return content instanceof HTMLElement ? content : null;
 }
 
 function renderMissingShowPage(showRoot) {
