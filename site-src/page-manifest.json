@@ -371,5 +371,44 @@
     "includeAnalytics": true,
     "includeChatShell": true,
     "includeFloatingControls": true
+  },
+  {
+    "source": "developers.html",
+    "output": "developers.html",
+    "title": "Developers & Creator Tools | The Echo Archives",
+    "description": "Read-only API, RSS feeds, OPML exports, creator embeds, and MCP tools for the public Echo Archives catalog.",
+    "canonicalUrl": "/developers",
+    "bodyClass": "home-page info-page developers-page",
+    "activeNav": "",
+    "extraStylesheets": ["growth.css"],
+    "includeAnalytics": false,
+    "includeChatShell": false,
+    "includeFloatingControls": false
+  },
+  {
+    "source": "research.html",
+    "output": "research.html",
+    "title": "Archive Research & Data Lab | The Echo Archives",
+    "description": "Explore current public catalog counts, supported metadata distributions, and source-backed creator credits in The Echo Archives.",
+    "canonicalUrl": "/research",
+    "bodyClass": "home-page info-page research-page",
+    "activeNav": "",
+    "extraStylesheets": ["growth.css"],
+    "includeAnalytics": false,
+    "includeChatShell": false,
+    "includeFloatingControls": false
+  },
+  {
+    "source": "press.html",
+    "output": "press.html",
+    "title": "Press Kit | The Echo Archives",
+    "description": "Official description, current archive counts, logos, and a product screenshot for The Echo Archives.",
+    "canonicalUrl": "/press",
+    "bodyClass": "home-page info-page press-page",
+    "activeNav": "",
+    "extraStylesheets": ["growth.css"],
+    "includeAnalytics": false,
+    "includeChatShell": false,
+    "includeFloatingControls": false
   }
 ]

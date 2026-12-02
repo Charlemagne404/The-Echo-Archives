@@ -75,6 +75,9 @@ Public routes currently include:
 - `/terms`
 - `/cookies`
 - `/copyright`
+- `/developers` (Operation Canopy local candidate)
+- `/research` (catalog-sourced snapshot and credit graph explorer candidate)
+- `/press` (current public counts and brand assets candidate)
 
 Operational and trust-related surfaces currently include:
 
@@ -92,6 +95,11 @@ The Library uses origin-scoped IndexedDB for explicit show states and private
 ratings; its preference defaults off and does not create a server-side profile.
 
 Legacy show pages and query-string detail aliases remain as permanent compatibility redirects to the clean detail routes.
+
+Operation Canopy also defines a local candidate for `/api/v1`, RSS/OPML,
+no-script embeds, and `/mcp`, all over published public state. The candidate
+has not been merged or deployed; review its dated QA report before treating
+these interfaces as live.
 
 ## Catalog Baseline
 

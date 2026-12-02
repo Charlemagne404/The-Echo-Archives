@@ -41,6 +41,9 @@ function buildSitemapEntries({ siteUrl, catalog, collections, entities = [] }) {
   return [
     { loc: `${baseUrl}/`, lastmod: latestDate([latestShowsDate, latestCollectionsDate]) },
     { loc: `${baseUrl}/about` },
+    { loc: `${baseUrl}/developers` },
+    { loc: `${baseUrl}/research` },
+    { loc: `${baseUrl}/press` },
     { loc: `${baseUrl}/for-creators` },
     { loc: `${baseUrl}/creator-standards` },
     { loc: `${baseUrl}/supporters` },

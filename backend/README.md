@@ -15,6 +15,8 @@ Archivist is a preserved optional integration and is disabled by default.
 - Exposes a protected internal import lane for machine-found catalog candidates
 - Exposes a protected collection automation workspace for candidate review, membership overrides, and regeneration
 - Exposes a protected first-party analytics dashboard for aggregate public usage
+- Serves a read-only public discovery API at `/api/v1`, authored RSS update feeds, all-catalog and per-collection OPML exports, no-script embeds, and public MCP read tools from the published catalog state
+- Serves `/developers`, `/research`, and `/press` pages with build-time snapshots refreshed from current public state; embeds are noindex and explicitly allow framing only at their widget routes
 - When Archivist is enabled, answers from the published catalogue, authored and generated collections, reviewed public creator entities, and public site pages. Recommendations use the archive scorer and still work when Ollama is unavailable
 
 ### Archivist knowledge boundary
@@ -32,6 +34,7 @@ npm start
 ```
 
 By default the service serves the static site from the repo root as well, so you can open `http://localhost:3010`.
+Public integration details are documented in [`../docs/developers/`](../docs/developers/).
 Node.js 22.14 or newer is required. This is the first Node 22 release with Node-API 10, which the `better-sqlite3` 13 native binding requires. CI pins the current production runtime, Node.js 22.23.1. The start/dev/config wrappers load `backend/.env` when it exists without overriding variables already exported by the shell.
 
 ## Environment

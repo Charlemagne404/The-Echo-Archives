@@ -4,6 +4,8 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
 const { renderEntityPage } = require("../backend/lib/entity-page-render");
+const { buildEntityGraphData } = require("../backend/lib/entity-graph");
+const { buildArchiveResearchSnapshot, injectGrowthSnapshots } = require("../backend/lib/archive-research");
 const { loadEntities, publicEntityRecords } = require("../backend/lib/entities");
 const { buildRobotsTxt } = require("../backend/lib/robots");
 const { buildSitemapDocuments } = require("../backend/lib/sitemap");
@@ -150,6 +152,9 @@ const ENTRY_ASSETS = {
     "shared/styles/show/responsive.css",
     "shared/styles/show/entity-relations.css",
     "shared/styles/base/responsive-robustness.css",
+  ]),
+  "growth.css": () => renderCssBundle([
+    "shared/styles/growth/growth.css",
   ]),
 };
 
@@ -576,7 +581,7 @@ function prerenderArchiveStats(pageBody, entry, archiveStats) {
   );
 }
 
-function renderPageBody(entry, homeConfig, archiveStats, submitPrerender, archivistEnabled) {
+function renderPageBody(entry, homeConfig, archiveStats, submitPrerender, archivistEnabled, archiveResearchSnapshot) {
   let pageBody = renderConditionals(
     ensureMainContentTarget(readFile(path.join(PAGES_DIR, entry.source)).trim(), resolveMainContentTarget(entry)),
     { archivist: archivistEnabled },
@@ -600,7 +605,11 @@ function renderPageBody(entry, homeConfig, archiveStats, submitPrerender, archiv
     });
   }
 
-  return prerenderArchiveStats(pageBody, entry, archiveStats);
+  pageBody = prerenderArchiveStats(pageBody, entry, archiveStats);
+  if (["research.html", "press.html"].includes(entry.output) && archiveResearchSnapshot) {
+    pageBody = injectGrowthSnapshots(pageBody, archiveResearchSnapshot);
+  }
+  return pageBody;
 }
 
 function buildEntryAssets() {
@@ -780,7 +789,7 @@ function renderPage(entry, partials, versions, homeConfig, seoContext, submitPre
     mobileDrawerNav: renderMobileDrawerNav(entry),
   });
   const mainContentTarget = resolveMainContentTarget(entry);
-  const pageBody = renderPageBody(entry, homeConfig, seoContext.archiveStats, submitPrerender, archivistEnabled);
+  const pageBody = renderPageBody(entry, homeConfig, seoContext.archiveStats, submitPrerender, archivistEnabled, seoContext.archiveResearchSnapshot);
   const bodySections = [
     renderSkipLink(mainContentTarget),
     headerMarkup,
@@ -1253,8 +1262,10 @@ async function main() {
   const collections = readJsonIfExists(path.join(ROOT, "data", "collections.json"), []);
   const archiveStats = readJsonIfExists(path.join(ROOT, "data", "archive-stats.json"), {});
   const entities = publicEntityRecords(loadEntities(ROOT, catalog), catalog);
+  const entityGraph = buildEntityGraphData({ shows: catalog, entities });
+  const archiveResearchSnapshot = buildArchiveResearchSnapshot({ shows: catalog, collections, entities, entityGraph });
   await generateSocialCards(ROOT, { shows: catalog, collections, entities });
-  const seoContext = { siteUrl, catalog, collections, archiveStats };
+  const seoContext = { siteUrl, catalog, collections, archiveStats, archiveResearchSnapshot };
   const homeConfig = await loadHomeConfig();
   const submitPrerender = await loadSubmitPrerender(parseBoolean(process.env.ARCHIVIST_ENABLED, false));
   const socialLinks = JSON.parse(readFile(SOCIAL_LINKS_PATH));
