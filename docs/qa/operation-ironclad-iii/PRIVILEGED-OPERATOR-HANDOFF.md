@@ -6,11 +6,11 @@ staging-only except for read-only production inspection and one authorized
 online SQLite backup. It never promotes, restarts, migrates, or writes to
 production and never enables retention cleanup.
 
-Replace the two placeholders before running commands:
+Use the clean remediation worktree and exact merged release SHA below. Do not substitute a different ref.
 
 ```bash
 REPO=/tmp/echo-archives-operation-ironclad-iii-20261203
-CANDIDATE_SHA=<exact-40-character-merged-remediation-release-sha>
+CANDIDATE_SHA=57686e860890112cd3daa8561215456a5671684b
 BASELINE_SHA=62b57b9fc1d25c2557652d8799e87fc445897308
 ```
 

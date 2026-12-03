@@ -5,7 +5,7 @@
 ## Release identity
 
 - Verified starting release: `62b57b9fc1d25c2557652d8799e87fc445897308`.
-- Remediation candidate SHA: pending PR merge; record the exact merged SHA here before host staging.
+- Remediation candidate SHA: `57686e860890112cd3daa8561215456a5671684b` (PR #14 merge commit; hosted verification passed).
 - The separate host staging deployment must use that merged SHA. Promotion to production is prohibited in this operation.
 
 ## Verified implementation
