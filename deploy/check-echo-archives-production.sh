@@ -116,6 +116,19 @@ for command_name in curl date df grep mktemp node npm openssl rm stat systemctl 
   command -v "${command_name}" >/dev/null 2>&1 || fail "Required command is missing: ${command_name}"
 done
 
+# Report disk pressure before network, backup, or service checks can fail so
+# the advisory remains visible during an unrelated outage.
+disk_percent="$(df --output=pcent / | tail -n 1 | tr -cd '0-9')"
+available_bytes="$(df --output=avail -B1 / | tail -n 1 | tr -d ' ')"
+minimum_bytes=$((MIN_FREE_GIB * 1024 * 1024 * 1024))
+if (( disk_percent > warn_disk_percent )); then
+  log "WARN: Root filesystem usage is ${disk_percent}%, above the ${warn_disk_percent}% advisory threshold; start storage cleanup before the ${max_disk_percent}% monitor-failure threshold."
+fi
+(( disk_percent <= max_disk_percent )) ||
+  fail "Production filesystem usage is ${disk_percent}%."
+(( available_bytes >= minimum_bytes )) ||
+  fail "Production filesystem has less than ${MIN_FREE_GIB} GiB free."
+
 [[ -d "${APP_RELEASE_ROOT}" ]] || fail "Application release is missing: ${APP_RELEASE_ROOT}"
 TEMP_DIR="$(mktemp -d /tmp/echo-production-check.XXXXXX)"
 
@@ -254,17 +267,6 @@ done
 /usr/bin/node "${APP_RELEASE_ROOT}/tools/check-database-backup.js" \
   --directory "${BACKUP_DIR}" \
   --max-age-hours "${MAX_BACKUP_AGE_HOURS}"
-
-disk_percent="$(df --output=pcent "${APP_RELEASE_ROOT}" | tail -n 1 | tr -cd '0-9')"
-available_bytes="$(df --output=avail -B1 "${APP_RELEASE_ROOT}" | tail -n 1 | tr -d ' ')"
-minimum_bytes=$((MIN_FREE_GIB * 1024 * 1024 * 1024))
-if (( disk_percent > warn_disk_percent )); then
-  log "WARN: Root filesystem usage is ${disk_percent}%, above the ${warn_disk_percent}% advisory threshold; start storage cleanup before the ${max_disk_percent}% monitor-failure threshold."
-fi
-(( disk_percent <= max_disk_percent )) ||
-  fail "Production filesystem usage is ${disk_percent}%."
-(( available_bytes >= minimum_bytes )) ||
-  fail "Production filesystem has less than ${MIN_FREE_GIB} GiB free."
 
 check_offsite_backup_freshness
 
