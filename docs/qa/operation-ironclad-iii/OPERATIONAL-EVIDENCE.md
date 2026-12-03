@@ -10,11 +10,11 @@ This file contains dated, redacted host observations. It does not contain produc
 | Canonical checkout | Dirty checkout at `/home/charlie/echo-archives` was not edited, reset, cleaned, or used as a deployment source. |
 | Production service | Active; `User=echo-archives`; release `092faa604982ffd229fe0686157c4d275818e303`; local health HTTP 200; catalogue health reports 760 shows. |
 | Staging service | Active; `User=echo-archives`; `PrivateNetwork=no`; empty `IPAddressAllow`/`IPAddressDeny`; release `b65d6060deafb76cc72b6de87a55df9a3737166f`; local health HTTP 200; catalogue health reports 752 shows. |
-| Filesystem boundary | Installed staging service does not have the source unit's production path fences. Production environment file metadata is root-owned mode 0600. No protected values were read. |
+| Filesystem boundary | Installed staging has `ProtectSystem=strict` and a read-only release mount, but no `InaccessiblePaths` for production data/secrets. It also has `PrivateIPC=no`; the dedicated account and network isolation are not installed. Production environment file metadata is root-owned mode 0600. No protected values were read. |
 | Background work | Staging journal records periodic `privacy_retention_cleanup` activity. Staging must have side-effectful cleanup and other jobs disabled before acceptance. |
 | Disk | Latest `/` observation is 83% used with about 80 GiB available; the configured monitor ceiling remains 80%; local monitor unit is failed. |
 | Storage inventory | About 22 GiB in releases, 19 GiB in runtime trees, 4.4 GiB in protected September preflight snapshots, 21 GiB in `/tmp`, and 569 MiB in apt downloads. `/tmp`, user caches, preflight snapshots, and unique work are preserved; apt cleanup is conditional on package-manager idleness. |
-| Backups | Latest local backup monitor record reported integrity `ok`, zero FK violations, and age 8.83 hours, beyond its 6-hour freshness gate. Local/offsite jobs reported success, but neither an isolated local nor Restic application restore has been performed in this operation. |
+| Backups | At the latest recorded recheck, local backup integrity was `ok`, with zero FK violations and age 11.99 hours, beyond its 6-hour freshness gate. Local/offsite jobs reported success, but neither an isolated local nor Restic application restore has been performed in this operation. |
 | Privilege | `sudo -n true` failed because an interactive password is required. Root-only inventory, service installation, protected config, and restore paths remain uninspected. |
 | Cleanup preview | The deployed `./deploy/echo cleanup 8` preview listed old unreferenced release/runtime candidates. No deletion occurred. The candidate improves pruning with an eight-release floor and a byte-equivalence guard for unique mutable runtime data. `/srv/echo-archives/preflight` contains about 4.4 GiB of September recovery snapshots and remains preserved. |
 | Data protection | Owner approved preserving historical Library aggregates for this release, keeping new Library analytics disabled, and making no scoring or deletion changes. Effective flags remain to be verified. |
@@ -56,3 +56,14 @@ This file contains dated, redacted host observations. It does not contain produc
 - Runtime equivalence comparison and candidate deletion run while `beginCatalogRuntimeSnapshot` holds the same publication journal that catalogue writers must acquire. The existing suite includes publication-lock rejection during pruning.
 - The isolated restore drill records `application_ready_ms` at the first successful health request and calculates startup duration from that timestamp, before later content and integrity checks.
 - These are source-review findings, not host acceptance results. The actual installer, isolation probe, restore drills, and measurements remain pending.
+
+## 2026-12-03 read-only host recheck (after 15:18 CET monitor run)
+
+| Check | Observation |
+| --- | --- |
+| Filesystem and monitor | `/` remains at 79% used with 96 GiB available. The `echo-archives-local-monitor.timer` is active; its 15:18:50 run exited successfully and logged `PASS` at the unchanged threshold. |
+| Production | Service remains active as `echo-archives` on PID 3859 and release `092faa604982ffd229fe0686157c4d275818e303`. Detailed local health and public `/api/health` return healthy responses with 760 catalogue records. No production service or data changes occurred. |
+| Staging | Service remains active as `echo-archives` on PID 3863 and release `b65d6060deafb76cc72b6de87a55df9a3737166f`; `PrivateNetwork=no`, `PrivateIPC=no`, and `InaccessiblePaths` is empty. The unit retains baseline `ProtectSystem=strict` and a read-only release mount. The dedicated account is absent. Local health reports 752 catalogue records. |
+| Backup freshness | The monitor's sanitized local-backup summary reports integrity `ok`, zero foreign-key violations, and age 11.99 hours. This is older than the six-hour source-age gate for an isolated restore drill. |
+| Production integrations | Local detailed health reports the Discord integration enabled and running. This does not resolve the remaining redacted effective-config review for analytics, authentication, and retention. |
+| Actions | Read-only checks only. No protected environment values, database contents, or personal data were read; no services were restarted. |
