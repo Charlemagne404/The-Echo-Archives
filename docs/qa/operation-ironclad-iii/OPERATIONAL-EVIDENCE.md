@@ -14,7 +14,7 @@ This file contains dated, redacted host observations. It does not contain produc
 | Background work | Staging journal records periodic `privacy_retention_cleanup` activity. Staging must have side-effectful cleanup and other jobs disabled before acceptance. |
 | Disk | Latest `/` observation is 83% used with about 80 GiB available; the configured monitor ceiling remains 80%; local monitor unit is failed. |
 | Storage inventory | About 22 GiB in releases, 19 GiB in runtime trees, 4.4 GiB in protected September preflight snapshots, 21 GiB in `/tmp`, and 569 MiB in apt downloads. `/tmp`, user caches, preflight snapshots, and unique work are preserved; apt cleanup is conditional on package-manager idleness. |
-| Backups | At the latest recorded recheck, local backup integrity was `ok`, with zero FK violations and age 11.99 hours, beyond its 6-hour freshness gate. Local/offsite jobs reported success, but neither an isolated local nor Restic application restore has been performed in this operation. |
+| Backups | The 15:18 CET monitor record reported local backup integrity `ok`, zero FK violations, and age 11.99 hours, beyond its 6-hour freshness gate. Local/offsite jobs had succeeded, but neither an isolated local nor Restic application restore had been performed in this operation at that checkpoint. |
 | Privilege | `sudo -n true` failed because an interactive password is required. Root-only inventory, service installation, protected config, and restore paths remain uninspected. |
 | Cleanup preview | The deployed `./deploy/echo cleanup 8` preview listed old unreferenced release/runtime candidates. No deletion occurred. The candidate improves pruning with an eight-release floor and a byte-equivalence guard for unique mutable runtime data. `/srv/echo-archives/preflight` contains about 4.4 GiB of September recovery snapshots and remains preserved. |
 | Data protection | Owner approved preserving historical Library aggregates for this release, keeping new Library analytics disabled, and making no scoring or deletion changes. Effective flags remain to be verified. |
@@ -67,3 +67,14 @@ This file contains dated, redacted host observations. It does not contain produc
 | Backup freshness | The monitor's sanitized local-backup summary reports integrity `ok`, zero foreign-key violations, and age 11.99 hours. This is older than the six-hour source-age gate for an isolated restore drill. |
 | Production integrations | Local detailed health reports the Discord integration enabled and running. This does not resolve the remaining redacted effective-config review for analytics, authentication, and retention. |
 | Actions | Read-only checks only. No protected environment values, database contents, or personal data were read; no services were restarted. |
+
+## 2026-12-03 backup and host recheck (after 16:05 CET monitor run)
+
+| Check | Observation |
+| --- | --- |
+| Filesystem and monitor | `/` remains at 79% used with 96 GiB available. The unchanged local monitor passed at 16:05:50 CET; the timer remains active. The below-75% target remains unmet. |
+| Local backup | The monitor reports `community-2026-12-03T02-19-30-045Z.sqlite`, source age 12.77 hours, integrity `ok`, zero foreign-key violations, and 760 catalogue records. This exceeds the six-hour source-age gate for a restore drill. |
+| Offsite backup | `echo-archives-offsite-backup.service` last ran at 04:04:57 CET and exited successfully. Its journal records a Restic integrity check, selected-file restore verification for the database and `publication/data/archive-stats.json`, and retention disabled. The completed snapshot was about 12 hours old at this recheck. |
+| Recovery evidence limits | The offsite log verifies selected files from an actual Restic snapshot, not an isolated application restore. Full local/remote inventories and coverage, isolated application compatibility, and application RTO remain unverified. The observed local/offsite backup-point ages are 12.77h/about 12h; these are measured ages, not demonstrated maximum RPO. |
+| Host services | Production remained active as `echo-archives` PID 3859 on `092faa604982ffd229fe0686157c4d275818e303`; public and local health were healthy with 760 records. Staging remained active as `echo-archives` PID 3863 on `b65d6060deafb76cc72b6de87a55df9a3737166f`, with 752 records and `PrivateNetwork=no`, `PrivateIPC=no`. |
+| Privilege and actions | `sudo -n` still requires a password. These checks were read-only; no service, production data/configuration, backup, or retention state changed. |
