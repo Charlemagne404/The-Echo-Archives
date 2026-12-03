@@ -1,8 +1,10 @@
 # Operation Ironclad III progress
 
 **Started:** 2026-12-03
-**Verified release target:** `62b57b9fc1d25c2557652d8799e87fc445897308`
-**Worktree:** `/tmp/echo-archives-operation-ironclad-iii-20261203` on `codex/operation-ironclad-iii-20261203`, based on `origin/main` at the verified SHA.
+**Starting verified release:** `62b57b9fc1d25c2557652d8799e87fc445897308`
+**Staging release candidate:** `57686e860890112cd3daa8561215456a5671684b` (PR #14; do not promote to production).
+**Main checkpoint before this follow-up:** `dcbf1b6f0b522a68cb330941cf0dfb5332126faf` (PR #18 merged).
+**Clean remediation worktree:** `/tmp/echo-archives-operation-ironclad-iii-20261203` on `codex/ironclad-runtime-prune-recovery`, fast-forwarded to the PR #18 main checkpoint. The canonical checkout remains dirty and untouched.
 
 ## 2026-12-03 — Baseline and host evidence
 
@@ -71,3 +73,11 @@ The repository remediations are merged and hosted verification passed. The opera
 - The monitor's redacted local-backup result reports source age 12.77h, integrity `ok`, zero FK violations, and 760 catalogue records. It is older than the six-hour restore-drill source gate.
 - The offsite backup service last completed at 04:05 CET. Its journal records a Restic repository integrity check and byte-for-byte restore verification of selected database and `publication/data/archive-stats.json` files. Retention was disabled. This is real selected-file verification, not the required isolated local/offsite application restore. The observed backup-point ages are about 12.77h local and 12h offsite; application RTO remains unmeasured.
 - Production remained healthy on PID 3859 and its existing release; staging remained healthy on PID 3863 and its old shared-account release. No services or live data/configuration changed.
+
+## 2026-12-03 — Latest storage and staging recheck
+
+- PR #18 merged after hosted Verify and clean-checkout reproducibility passed; `origin/main` is `dcbf1b6f0b522a68cb330941cf0dfb5332126faf`.
+- At 16:28 CET, `/` reported 78% used with 100 GiB available. The monitor passed at 16:28:25 with the unchanged threshold. The change from 79% to 78% occurred without an Operation Ironclad cleanup action; its cause has not been established.
+- The merged cleanup dry-run at 16:28:39 identified 12 staging and 19 production orphan runtime candidates and preserved them because root-only publication-lock comparisons were unavailable. No deletion occurred. Exact candidate bytes need a fresh root inventory; the old 11.57 GiB estimate is not assumed to describe these current candidates.
+- The running staging service still executes its five-minute `privacy_retention_cleanup` job. Journal summaries contain only counts: 34 profile-metadata redactions, with zero submission deletions and zero analytics event/visitor deletions. No profile contents were read. The staging dataset's provenance remains unknown, and the dedicated account/hardened unit is not installed.
+- Production and staging health remain available. No services, databases, configuration, backups, retention state, release pointers, or public networking were changed.

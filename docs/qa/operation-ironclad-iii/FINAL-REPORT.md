@@ -6,7 +6,7 @@
 
 - Verified starting release: `62b57b9fc1d25c2557652d8799e87fc445897308`.
 - Remediation candidate SHA: `57686e860890112cd3daa8561215456a5671684b` (PR #14 merge commit; hosted verification passed).
-- Current repository main SHA: `96a13f20a4b34e6af2575562b62ef319cc506910` (PR #16 merge, including PR #15 documentation). The cleanup retry code is operational tooling; it is not the application release SHA.
+- Main at the latest merged checkpoint before this evidence update: `dcbf1b6f0b522a68cb330941cf0dfb5332126faf` (PR #18 merge). The cleanup retry code is operational tooling; it is not the application release SHA.
 - The separate host staging deployment must use that merged SHA. Promotion to production is prohibited in this operation.
 
 ## Verified implementation
@@ -19,15 +19,15 @@
 
 ## Repository verification
 
-`npm run verify` completed with exit code 0. Catalog/page generation, structure/generated-artifact checks, deterministic generation (2,501 generated files), 272/273 tool tests (one skip), 735/736 backend tests (one skip), and all required browser smoke segments passed. `git diff --check` passed. Full details are in [operational evidence](./OPERATIONAL-EVIDENCE.md).
+`npm run verify` completed with exit code 0. Catalog/page generation, structure/generated-artifact checks, deterministic generation (2,501 generated files), 272/273 tool tests (one skip), 735/736 backend tests (one skip), and all required browser smoke segments passed. Hosted full Verify and clean-checkout reproducibility passed on PRs #17 and #18; PR #17's initial push run hit a transient offline service-worker browser timeout and its rerun passed. `git diff --check` passed. Full details are in [operational evidence](./OPERATIONAL-EVIDENCE.md).
 
 These results verify source behavior in isolated local tests. They do not prove host installation, isolation, restoration, or production configuration.
 
 ## Open host gates
 
-1. Root filesystem is 79% used with 96 GiB available after removing 22 obsolete release directories (about 13.85 GiB) and regenerable npm/pip caches (about 3 GiB). The unchanged monitor timer has since run and logged `PASS`; usage still misses the below-75% objective. Root-only runtime comparison remains pending. Remaining plausible reclaim candidates include 11.57 GiB in orphan runtime snapshots pending integrity-equivalence checks, a 1.5 GiB UV package cache, and 442 MiB of apt downloads. The 4.4 GiB preflight recovery area, `/tmp`, unique work, active data, system journal, and backups remain preserved.
-2. Production and staging still share the `echo-archives` account. Staging retains baseline `ProtectSystem=strict` and a read-only release mount, but has no production `InaccessiblePaths`, `PrivateNetwork`, or `PrivateIPC` boundary. No host isolation test or exact-release staging deployment was run.
-3. No isolated local or offsite application restore drill was run. At the 16:05 CET recheck, the local backup was 12.77 hours old, integrity `ok`, with zero FK violations. The 04:05 CET Restic job checked repository integrity and verified selected database and catalogue files, with retention disabled; this is not an application restore. Observed backup-point ages were about 12.77h local and 12h offsite, while application RTO remains unmeasured. Production detailed health reports Discord integration enabled and running; analytics, authentication, and retention flags still need redacted inspection.
+1. Root filesystem is 78% used with 100 GiB available after removing 22 obsolete release directories (about 13.85 GiB) and regenerable npm/pip caches (about 3 GiB). The unchanged monitor passed at 16:28:25; usage still misses the below-75% objective. The 16:28:39 dry-run identifies 12 staging and 19 production orphan runtime candidates, all preserved because root-only publication-lock comparisons are unavailable. Remeasure exact eligible bytes as root; the prior 11.57 GiB estimate may no longer match the current set. The 1.5 GiB UV cache and 442 MiB apt downloads remain possible candidates. The 4.4 GiB preflight area, `/tmp`, unique work, active data, system journal, and backups remain preserved.
+2. Production and staging still share the `echo-archives` account. Staging retains baseline `ProtectSystem=strict` and a read-only release mount, but has no production `InaccessiblePaths`, `PrivateNetwork`, or `PrivateIPC` boundary. Its five-minute `privacy_retention_cleanup` job runs; aggregate log summaries report 34 profile-metadata redactions and zero submission or analytics event/visitor deletions. Staging data provenance remains unverified. No host isolation test or exact-release staging deployment was run.
+3. No isolated local or offsite application restore drill was run. At the 16:28 CET monitor run, the local backup was 13.15 hours old, integrity `ok`, with zero FK violations. The 04:05 CET Restic job checked repository integrity and verified selected database and catalogue files, with retention disabled; this is not an application restore. Observed backup-point ages were 13.15h local and about 12.4h offsite, while application RTO remains unmeasured. Production detailed health reports Discord integration enabled and running; analytics, authentication, and retention flags still need redacted inspection.
 4. Effective production configuration remains unread. Its credential values must stay redacted. Analytics/popularity/integration flags and retention safeguards must be recorded before staging acceptance.
 5. Startup migration, transaction recovery, catalogue overlay preservation, memory/database growth, restart, and rollback have not been rehearsed on host staging.
 
