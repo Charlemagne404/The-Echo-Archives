@@ -1,12 +1,12 @@
 # Operation Ironclad III final report
 
-**Disposition: NO-GO for production promotion and host-staging acceptance.** The source remediation is merged and hosted-verified; a follow-up cleanup retry fix is in PR #16 with hosted verification pending. Root-only storage comparison, staging isolation, backups/restores, production config inspection, and host staging remain open. Production was not deployed, restarted, migrated, or modified.
+**Disposition: NO-GO for production promotion and host-staging acceptance.** The source remediation and follow-up cleanup retry fix are merged and hosted-verified. Root-only storage comparison, staging isolation, backups/restores, production config inspection, and host staging remain open. Production was not deployed, restarted, migrated, or modified.
 
 ## Release identity
 
 - Verified starting release: `62b57b9fc1d25c2557652d8799e87fc445897308`.
 - Remediation candidate SHA: `57686e860890112cd3daa8561215456a5671684b` (PR #14 merge commit; hosted verification passed).
-- Current repository main SHA: `1ba8633b83849f93c54be164420171ae0313f772` (PR #15 documentation merge). PR #16 head `04a4408c790780b23e9f2e14ae8df2e6d820aafa` contains a cleanup retry fix; it is not the application release SHA.
+- Current repository main SHA: `96a13f20a4b34e6af2575562b62ef319cc506910` (PR #16 merge, including PR #15 documentation). The cleanup retry code is operational tooling; it is not the application release SHA.
 - The separate host staging deployment must use that merged SHA. Promotion to production is prohibited in this operation.
 
 ## Verified implementation

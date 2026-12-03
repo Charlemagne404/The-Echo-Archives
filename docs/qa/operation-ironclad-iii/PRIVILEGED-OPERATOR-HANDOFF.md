@@ -6,7 +6,7 @@ staging-only except for read-only production inspection and one authorized
 online SQLite backup. It never promotes, restarts, migrates, or writes to
 production and never enables retention cleanup.
 
-Use the clean remediation worktree and exact merged application release SHA below. The cleanup retry fix in PR #16 must first merge and pass hosted checks; update the worktree from `origin/main` before running the root-only comparison. Do not substitute a different application release ref.
+Use the clean remediation worktree and exact merged application release SHA below. PR #16's cleanup retry fix is merged and passed hosted checks; update the worktree from `origin/main` before running the root-only comparison. Do not substitute a different application release ref.
 
 ```bash
 REPO=/tmp/echo-archives-operation-ironclad-iii-20261203
@@ -45,8 +45,7 @@ eight newest releases, all preflight snapshots, backups, and every runtime
 overlay whose unique mutable content cannot be proved duplicated. The updated
 cleanup tool compares overlays before removing release code and independently
 revisits orphan snapshots; it preserves candidates when the publication-lock
-comparison cannot run. After PR #16 merges and passes hosted checks, inspect
-the orphan-runtime preview before applying:
+comparison cannot run. Inspect the orphan-runtime preview before applying:
 
 ```bash
 ./deploy/echo cleanup 8 --apply

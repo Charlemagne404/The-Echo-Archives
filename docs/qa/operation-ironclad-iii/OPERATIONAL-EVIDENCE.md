@@ -48,7 +48,7 @@ This file contains dated, redacted host observations. It does not contain produc
 | Post-cleanup filesystem | `/` reports 79% used and 96 GiB available. The enabled local monitor timer ran at 14:57 CET; the one-shot service exited 0 and logged `PASS`. The configured threshold was not changed. Usage still misses the requested below-75% target. |
 | Recovery preservation | `/srv/echo-archives/preflight` (4.4 GiB) contains production database snapshots and manifests, so it remains intact. `/tmp` (about 22 GiB) contains non-identical verification trees and Atlas work; it remains intact. The UV package cache (about 1.5 GiB) remains because no `uv` executable is installed and the direct removal was blocked by the command safety layer. Apt downloads (about 442 MiB) remain for interactive root cleanup. The 2 GiB system journal and runtime, backup, Codex, browser, and other project data were preserved. |
 | Production check | Production PID 3859, release pointer, and staging PID 3863 were unchanged after cleanup. Public production health continued to return HTTP 200. No production config, database, catalogue, or service action occurred. |
-| Pruning fix | PR #16 adds fail-closed orphan runtime discovery and retry behavior. `npm run test:staging-isolation` passed 40/40; `bash -n deploy/echo` and `git diff --check` passed. Hosted `Verify` is pending. |
+| Pruning fix | PR #16 merged as `96a13f20a4b34e6af2575562b62ef319cc506910` after hosted full `Verify` and clean-checkout reproducibility passed. The post-merge preview discovers 21 staging and 19 production orphan snapshots and preserves them because `sudo -n` still requires a password. |
 
 ## 2026-12-03 source hardening cross-check
 
