@@ -115,6 +115,59 @@ function createRuntimePreservationFixture() {
   return { fixtureRoot, runtimeRoot, environmentRoot, sourceRoot, targetRoot, files };
 }
 
+test("production monitor warns above 75 percent and fails only above 80 before other checks", () => {
+  const runAtPercent = (diskPercent) => {
+    const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "echo-monitor-disk-threshold-"));
+    const fakeBin = path.join(fixture, "bin");
+    fs.mkdirSync(fakeBin);
+    const fakeDf = path.join(fakeBin, "df");
+    fs.writeFileSync(fakeDf, `#!/usr/bin/env bash
+case "$1" in
+  --output=pcent) printf 'Use%%\\n%s%%\\n' "$DISK_PERCENT" ;;
+  --output=avail) printf 'Avail\\n20000000000\\n' ;;
+  *) exit 2 ;;
+esac
+`);
+    fs.chmodSync(fakeDf, 0o755);
+    try {
+      return spawnSync("bash", [path.join(ROOT, "deploy/check-echo-archives-production.sh")], {
+        cwd: ROOT,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${fakeBin}:/usr/bin:/bin`,
+          APP_RELEASE_ROOT: path.join(fixture, "missing-release"),
+          WARN_DISK_PERCENT: "75",
+          MAX_DISK_PERCENT: "80",
+          MIN_FREE_GIB: "10",
+          DISK_PERCENT: String(diskPercent),
+        },
+      });
+    } finally {
+      fs.rmSync(fixture, { recursive: true, force: true });
+    }
+  };
+
+  const atWarningBoundary = runAtPercent(75);
+  assert.notEqual(atWarningBoundary.status, 0);
+  assert.doesNotMatch(atWarningBoundary.stdout, /WARN: Root filesystem usage/);
+  assert.match(atWarningBoundary.stdout, /FAIL: Application release is missing/);
+
+  for (const diskPercent of [76, 80]) {
+    const result = runAtPercent(diskPercent);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, new RegExp(`WARN: Root filesystem usage is ${diskPercent}%`));
+    assert.doesNotMatch(result.stdout, /FAIL: Production filesystem usage/);
+    assert.match(result.stdout, /FAIL: Application release is missing/);
+  }
+
+  const overLimit = runAtPercent(81);
+  assert.notEqual(overLimit.status, 0);
+  assert.match(overLimit.stdout, /WARN: Root filesystem usage is 81%/);
+  assert.match(overLimit.stdout, /FAIL: Production filesystem usage is 81%/);
+  assert.doesNotMatch(overLimit.stdout, /FAIL: Application release is missing/);
+});
+
 test("database backup creates a private, integrity-checked copy and refuses overwrite", () => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "echo-archives-backup-test-"));
   const sourcePath = path.join(tempRoot, "source.sqlite");
