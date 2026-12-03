@@ -6,7 +6,7 @@ staging-only except for read-only production inspection and one authorized
 online SQLite backup. It never promotes, restarts, migrates, or writes to
 production and never enables retention cleanup.
 
-Use the clean remediation worktree and exact merged release SHA below. Do not substitute a different ref.
+Use the clean remediation worktree and exact merged application release SHA below. PR #16's cleanup retry fix is merged and passed hosted checks; update the worktree from `origin/main` before running the root-only comparison. Do not substitute a different application release ref.
 
 ```bash
 REPO=/tmp/echo-archives-operation-ironclad-iii-20261203
@@ -23,7 +23,9 @@ contents, database rows, or credentials.
 
 ```bash
 cd "$REPO"
-git fetch origin
+git fetch origin main
+git merge --ff-only origin/main
+test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
 test "$(git rev-parse "$CANDIDATE_SHA^{commit}")" = "$CANDIDATE_SHA"
 git merge-base --is-ancestor "$BASELINE_SHA" "$CANDIDATE_SHA"
 sudo -v
@@ -40,16 +42,18 @@ curl --fail --silent --show-error https://echoarchives.net/api/health
 Review every proposed release and runtime removal. Keep the current production
 and staging releases, the previous known-good production rollback release, the
 eight newest releases, all preflight snapshots, backups, and every runtime
-overlay whose unique mutable content cannot be proved duplicated. The cleanup
-tool fails closed when it cannot compare a protected production overlay.
-Apply only this reviewed pruning pass:
+overlay whose unique mutable content cannot be proved duplicated. The updated
+cleanup tool compares overlays before removing release code and independently
+revisits orphan snapshots; it preserves candidates when the publication-lock
+comparison cannot run. Inspect the orphan-runtime preview before applying:
 
 ```bash
 ./deploy/echo cleanup 8 --apply
 ```
 
-If package management is idle, clear only the package download cache; do not
-remove user caches, `/tmp` trees, preflight directories, or backups:
+If package management is idle, clear only the apt download cache; do not
+remove `/tmp` trees, preflight directories, backups, or remaining project,
+browser, or Codex caches:
 
 ```bash
 if ! pgrep -x apt >/dev/null && ! pgrep -x apt-get >/dev/null && ! pgrep -x dpkg >/dev/null; then
