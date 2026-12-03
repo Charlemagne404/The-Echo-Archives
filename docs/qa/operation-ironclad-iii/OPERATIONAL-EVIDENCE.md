@@ -138,3 +138,14 @@ This file contains dated, redacted host observations. It does not contain produc
 At 20:01 UTC, a fresh read-only df reported 370,865,643,520 bytes used, 105,429,991,424 available, and 78% use. The current unprivileged du -x -d1 -B1 / total was 346,224,214,016 bytes, leaving a 24,641,429,504-byte (22.95 GiB) gap. Approximately 13,643,917,312 bytes (12.71 GiB) must be reclaimed to fall below 75%. An unprivileged lsof +L1 view at 19:57 found 20 distinct unlinked regular files on the root filesystem (device 259:2), totaling 29,493,483 apparent bytes (28.1 MiB); 140 other distinct files totaling 452,827,771 apparent bytes were on non-root device 0:1. A repeat at 20:01 found zero unlinked regular files on the root device. These unprivileged results do not explain the gap or establish root-wide totals. Apparent size may exceed allocated blocks for sparse files. No descriptor was closed and no process was restarted.
 
 The privileged handoff now includes a root-only aggregate lsof query filtered to the root filesystem device. It prints only distinct-file count and apparent bytes, with no paths or PIDs. The output is still required before assessing deleted-open storage or proposing cleanup.
+
+## 2026-12-04 disk policy decision and host recheck
+
+| Check | Observation |
+| --- | --- |
+| Owner decision | Owner approved a warning above 75% and one-shot monitor failure above 80%, and directed remediation to continue at current usage. The 80% ceiling and 10 GiB free-space check remain active; no weakening of other checks is authorized. |
+| Root filesystem | Read-only `df -B1` reports total 501,864,161,280 bytes, used 371,181,666,304 bytes, available 105,113,968,640 bytes, and 78% use. |
+| Safe storage action | Owner-applied Docker builder-cache cleanup reclaimed 565,825,536 bytes. No image, container, volume, backup, runtime overlay, or unverified cache was removed. |
+| Services | `echo-archives.service` and `echo-archives-staging.service` are active as `echo-archives`, PIDs 3859 and 3863. Production public health returns `{"ok":true,"status":"ok"}`. The local monitor timer is active; the one-shot service is currently inactive. |
+| Monitor implementation | PR #25 adds a warning above 75% and keeps failure above 80%; it explicitly does not stop or restart production. One hosted Verify run passed; the second was still running when recorded. Host script installation and protected env update remain pending. |
+| Privilege and action boundary | `sudo -n true` requires an interactive password. The checks above were read-only except the user-applied Docker cache cleanup. No production config/data or service state was changed. |
