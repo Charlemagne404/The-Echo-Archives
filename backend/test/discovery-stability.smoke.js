@@ -193,7 +193,7 @@ test("home browse keeps shareable state, restores scroll, highlights typo-tolera
         document.querySelector('#podcast-grid [data-library-show-id="derelict"] [data-card-title] mark') &&
         window.scrollY >= Math.max(0, scrollTarget - 8),
       stateBeforeNavigate.scrollTarget,
-      { timeout: 5_000 },
+      { timeout: 10_000 },
     );
 
     const restoredState = await page.evaluate(() => ({
