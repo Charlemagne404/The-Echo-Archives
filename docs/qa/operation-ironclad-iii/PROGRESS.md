@@ -116,3 +116,9 @@ The repository remediations are merged and hosted verification passed. The opera
 - PR #22 head `0e5a19de1568a22144a01aa9373ea08e76f57e93` passed both hosted Verify runs (15m11s and 18m48s) and merged to main as `c130f3b7c0d45846a05fb0224957a46109ceb3f3`.
 - The follow-up fixes add sanitized Restic required-file inventory, monotonic restore-drill duration reporting, a smoke-gated staging rollback eligibility record, and a 10-second completion window for the existing browser-history smoke after one hosted run exposed an intermittent 5-second timeout. The application candidate SHA is unchanged.
 - Storage remains at 78%; the read-only root size inventory is still outstanding. No additional storage cleanup, staging operation, or production operation was performed.
+
+## 2026-12-03 — Deleted-open storage reconciliation
+
+- At 20:01 UTC, read-only df reported 370,865,643,520 bytes used and 105,429,991,424 available (78%). Unprivileged root du reported 346,224,214,016 bytes, leaving 24,641,429,504 bytes (22.95 GiB) unexplained. Crossing below 75% needs about 13,643,917,312 bytes (12.71 GiB).
+- An unprivileged lsof +L1 aggregate at 19:57 found 20 distinct unlinked regular files on root device 259:2 with 29,493,483 apparent bytes (28.1 MiB), and 140 distinct unlinked regular files totaling 452,827,771 apparent bytes on non-root device 0:1. A repeat at 20:01 found zero unlinked regular files on root device; no descriptor was closed and no process was restarted. This is only the current user's view and does not explain the gap; apparent size can exceed allocated blocks for sparse files.
+- The handoff adds a privileged aggregate for deleted-open regular files on /, deduplicated by device/inode and emitting only a count and apparent bytes. No file descriptors were closed and no process was restarted. sudo -n true still requires owner participation. No cleanup, staging, or production operation was performed.
