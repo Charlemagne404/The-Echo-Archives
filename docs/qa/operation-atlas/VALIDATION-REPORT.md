@@ -30,7 +30,7 @@ The final required browser runs covered accessibility, creator flow, responsive 
 
 The first full browser pass found four integration mismatches. They were resolved by making developer code samples keyboard-focusable, removing a duplicated creator FAQ block, asserting creator-specific trust text and page metrics, and matching the mobile hero assertion to the existing compact full-page layout. The final full verification passed after those changes.
 
-GitHub's first clean-check run then found that the growth browser test rewrote the tracked press screenshot, even though its browser assertions passed. The test now saves its verification capture under its disposable test directory and separately checks that the packaged press image exists. The focused growth-browser test and a second full local `npm run verify` passed after this correction. The updated PR head is being checked by GitHub CI.
+GitHub's first clean-check run found that the growth browser test rewrote the tracked press screenshot, even though its assertions passed. The test now saves the verification capture under its disposable test directory and separately checks that the packaged press image exists. A subsequent PR-triggered run also exposed a timing race in the back-to-top smoke test: it waited for `scrollY` to change before checking computed opacity, but the scroll handler had not updated the desktop control yet. The test now waits for the control's visible opacity on desktop, as it already does for the mobile state. Both focused browser tests passed (1/1 each), and a second full local `npm run verify` passed after both test-harness fixes. The updated PR head is awaiting GitHub CI.
 
 ## Mixed public-route load: baseline and candidate
 

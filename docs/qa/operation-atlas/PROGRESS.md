@@ -20,16 +20,16 @@
 - Final `npm run verify` passed: 267 tool tests (266 passed, 1 skipped), 731 backend tests (730 passed, 1 skipped), 125 browser tests across 17 suites, deterministic output for 2,501 generated files, and passing data, release-artifact, and link checks. Four mismatches from the first browser pass were resolved; the focused browser rerun passed 37/37.
 - Fresh mixed-load comparisons used two 32-concurrent/500-request trials on built baseline and candidate trees. Average throughput was 78.2 versus 118.5 requests/s, p95 was 1,024.9 versus 663.4 ms, and final server RSS averaged 505.6 versus 349.6 MiB. Candidate startup was slower in both runs; cold concurrent show-page renders retain a multi-second tail.
 - A deterministic synthetic 25k-show benchmark and Chromium mobile run completed on both trees; peak RSS was 1,997 versus 1,974 MiB, search averages/p95 were close, and 390×844 mobile output had no horizontal overflow. Candidate-only 25k route and memory/GC profiles also passed. Full measurements and limits are in [VALIDATION-REPORT.md](./VALIDATION-REPORT.md).
-- GitHub CI confirmed the test suites pass but its clean-check step found the growth browser smoke overwriting the tracked press image. The test now captures to its disposable directory, the focused test and second full local verification pass, and the updated PR head is being checked.
+- GitHub CI found two browser-test harness issues: the growth smoke overwrote the tracked press image, and the back-to-top test read opacity before the desktop scroll handler updated it. Both are fixed; the focused growth/back-to-top tests passed 1/1 each and full local verification passed again. The updated PR head is being checked.
 - No production resources or databases were accessed or changed. External staging isolation was not established; browser and backend validation run locally with disposable data.
 
 ### Current milestone
 
-Candidate integration and local validation are complete. The hermetic test fix is ready to commit and push to PR #11; then wait for the updated protected checks, merge to `main`, and record post-merge state.
+Candidate integration and local validation are complete. The back-to-top wait fix and evidence update are ready to commit and push to PR #11; then wait for updated protected checks, merge to `main`, and record post-merge state.
 
 ### Next actions
 
-1. Commit and push the hermetic screenshot test fix and its validation note to PR #11.
+1. Commit and push the back-to-top wait fix and final CI evidence update to PR #11.
 2. Wait for the updated clean-check and full verification CI runs to pass, then merge through the repository's protected workflow.
 3. Record the exact PR and commit IDs and finish the final handoff report.
 4. Record the final handoff and inspect canonical/preserved worktree state without disturbing dirty or unique work.

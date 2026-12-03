@@ -1405,6 +1405,15 @@ test("back-to-top stays out of browse and show reading paths across desktop and 
             undefined,
             { timeout: 3_000 },
           );
+        } else {
+          await page.waitForFunction(
+            () => {
+              const button = document.getElementById("backToTop");
+              return button && Number.parseFloat(getComputedStyle(button).opacity) > 0;
+            },
+            undefined,
+            { timeout: 3_000 },
+          );
         }
 
         const state = await page.locator("#backToTop").evaluate((button) => ({
