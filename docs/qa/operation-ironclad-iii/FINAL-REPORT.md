@@ -6,7 +6,7 @@
 
 - Verified starting release: `62b57b9fc1d25c2557652d8799e87fc445897308`.
 - Remediation candidate SHA: `57686e860890112cd3daa8561215456a5671684b` (PR #14 merge commit; hosted verification passed).
-- Starting main checkpoint for this follow-up: 33a19b36ad741446658529935f9ecde395c16373 (PR #21 docs-only host-pause checkpoint). The latest prior implementation merge is e295c69b4f6c4ba1f8e00eb4c82946008b27d815 (PR #20). These operational tools are not the application release SHA.
+- Starting main checkpoint for this follow-up: 33a19b36ad741446658529935f9ecde395c16373 (PR #21 docs-only host-pause checkpoint). PR #20 (`e295c69b`) added the fresh-staging installer. Follow-up operational tooling PR #22 passed both hosted Verify runs and merged as `c130f3b7` (head `0e5a19de`); it improved restore inventory/timing and staging rollback eligibility without changing the application release candidate. These operational tools are not the application release SHA.
 - The separate host staging deployment must use that merged SHA. Promotion to production is prohibited in this operation.
 
 ## Verified implementation
