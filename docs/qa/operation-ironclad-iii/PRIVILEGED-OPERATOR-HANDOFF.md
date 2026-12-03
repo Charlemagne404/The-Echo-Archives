@@ -108,19 +108,39 @@ cleanup.
 
 ## 3. Install staging isolation and deploy the exact candidate SHA
 
-The latest host evidence does not establish the staging database's provenance.
-Use the fresh-database option below. The installer stops staging, creates a
-private integrity-checked SQLite backup, byte-compares copies of the original
-database and any WAL/SHM/journal sidecars in its root-only backup directory,
-then removes those files from the active staging state path. The exact release
-initializes a fresh community database on first startup. The old staging data
-remains protected for recovery and is not loaded by the candidate service.
-The installer creates a dedicated staging identity with fresh random local
-secrets, fences production paths, enables a private network namespace, and
-checks that production's PID and active state did not change.
+The latest host evidence does not establish the provenance of the staging
+database or mutable runtime overlay. Use the fresh-state option below. The
+installer takes an integrity-checked SQLite backup, then moves the entire
+staging state directory (including the original database and any WAL/SHM/
+journal sidecars) and the entire staging runtime directory (including every
+snapshot and mutable overlay) into its protected installer backup. It creates
+fresh state and runtime roots owned by their respective service/deployment
+accounts. The selected release builds fresh runtime content from its own
+source catalogue (752 shows); old staging state is not carried into the
+candidate runtime or readable by the staging service. The archived state
+remains available for recovery.
+
+This operation takes the shared deployment lock and stops only staging after
+preflight checks. Both source directories and the backup directory must share
+the same mount; the installer also requires no-copy directory renames so a
+bind-mount boundary cannot fall back to copy/delete. The installer creates a
+dedicated staging identity with fresh random local secrets, fences production
+paths, enables a private network namespace, and checks that production's PID
+and active state did not change. The empty-database startup is a clean-install
+baseline; OL-07 remains open until the real local and Restic restore drills
+exercise the exact release against verified backup data.
+
+The installed staging environment remains mode `0600` and owned by the release
+deployment account so the unprivileged release builder can read it; the
+installer verifies that access using the deployment identity. If installation
+fails after stopping staging, it preserves any incomplete fresh roots in the
+protected backup, restores the prior state/runtime/environment/unit, reloads
+systemd, and attempts to start staging only if it was active before. Continue
+only after the installer reports success; if automatic rollback is incomplete,
+stop and inspect the protected backup before any retry.
 
 ```bash
-sudo "$REPO/deploy/install-staging-isolation.sh" --fresh-community-database
+sudo "$REPO/deploy/install-staging-isolation.sh" --fresh-staging-state
 "$REPO/deploy/echo" staging "$CANDIDATE_SHA"
 "$REPO/deploy/echo" verify-staging-isolation
 "$REPO/deploy/echo" smoke --crawl
