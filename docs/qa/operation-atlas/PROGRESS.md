@@ -23,14 +23,15 @@
 - GitHub CI found two browser-test harness issues: the growth smoke overwrote the tracked press image, and the back-to-top test read opacity before the desktop scroll handler updated it. Both are fixed; the focused growth/back-to-top tests passed 1/1 each and full local verification passed again. The updated PR head is being checked.
 - No production resources or databases were accessed or changed. External staging isolation was not established; browser and backend validation run locally with disposable data.
 
+## 2026-12-03 — protected merge and closeout
+
+- Committed and pushed the hermetic growth screenshot test and the desktop back-to-top state wait to the isolated candidate. The latest candidate head is `d171b20141225b641754b131f731ec005e0e07e3`.
+- Both hosted GitHub verification runs passed on that exact head: push run `47012153377` and PR run `47012160643`. Each passed full verification and clean-checkout reproduction. The PR run carried one nonblocking Node 20 action-metadata deprecation warning; the runner used Node 24.
+- Merged [PR #11](https://github.com/Charlemagne404/The-Echo-Archives/pull/11) with the protected GitHub merge operation. The merge commit is `2de048f5d382a2f566fe927e645f578f6d678b29`; `git ls-remote origin refs/heads/main` confirmed the remote `main` head.
+- Compared the canonical checkout's current porcelain-v2 paths against the pre-integration recovery manifest. All 155 tracked modifications and 55 untracked paths match; canonical `main`'s files and index were not altered.
+- Removed only `/tmp/operation-atlas-baseline-4656`, after confirming its detached baseline SHA and its sole untracked dependency symlink target. Original user worktrees, stashes, branches, recovery archives, and sensitive historical reports remain preserved.
+- Added the final merge IDs and release state to the handoff documents. No production service, database, environment, networking, analytics/community data, or historical retention cleanup was touched. External staging isolation remains unverified; deployment stays outside Atlas.
+
 ### Current milestone
 
-Candidate integration and local validation are complete. The back-to-top wait fix and evidence update are ready to commit and push to PR #11; then wait for updated protected checks, merge to `main`, and record post-merge state.
-
-### Next actions
-
-1. Commit and push the back-to-top wait fix and final CI evidence update to PR #11.
-2. Wait for the updated clean-check and full verification CI runs to pass, then merge through the repository's protected workflow.
-3. Record the exact PR and commit IDs and finish the final handoff report.
-4. Record the final handoff and inspect canonical/preserved worktree state without disturbing dirty or unique work.
-5. Remove only the temporary baseline benchmark worktree and dependency symlink created for this validation; preserve all original dirty or unique work.
+The integrated release candidate is merged and hosted verification passed. This closeout worktree carries the final handoff report and post-merge status updates; it will be published through the repository's protected workflow. Before any future production deployment, complete the unchecked owner and operational items in [RELEASE-CHECKLIST.md](./RELEASE-CHECKLIST.md).
