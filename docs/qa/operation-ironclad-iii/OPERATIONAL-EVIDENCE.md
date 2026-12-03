@@ -35,4 +35,24 @@ This file contains dated, redacted host observations. It does not contain produc
 
 - Production was queried only through health endpoints/systemd metadata and the read-only public count in health output. There was no production restart, migration, write, environment edit, or catalogue mutation.
 - The report does not claim that a real local/offsite restore, actual isolated staging deployment, migration rehearsal, or rollback has passed.
-- The release cleanup preview is not a cleanup result. The host monitor remains red until space is reclaimed and the unchanged monitor passes.
+- The baseline cleanup preview was superseded by the host cleanup recorded below. The unchanged monitor timer has since run successfully; the below-75% disk objective remains open.
+
+## 2026-12-03 host storage follow-up
+
+| Check | Observation |
+| --- | --- |
+| Pre-cleanup recheck | `/` was 83% used. Production PID 3859 and staging PID 3863 were active on their recorded release pointers; public production health returned HTTP 200. |
+| Release pruning | `./deploy/echo cleanup 8 --apply`, run as `charlie`, removed 22 inactive release directories (about 13.85 GiB). The eight-release floor, current production/staging pointers, and recorded rollback candidate were preserved. No stale temporary release directories matched. |
+| Runtime overlays | Root-only comparison returned `sudo: a password is required`; the cleanup preserved those overlays. The 19 GiB runtime trees remain for an interactive root comparison. The updated candidate preview discovers 21 staging and 19 production orphan snapshots and fails closed until that comparison can run. |
+| User caches | `npm cache clean --force` cleared about 2.5 GiB. `python3 -m pip cache purge` removed 1,003 files and reduced the pip cache from 467 MiB to 6.7 MiB. No npm, pip, apt, or dpkg process was active at the time. |
+| Post-cleanup filesystem | `/` reports 79% used and 96 GiB available. The enabled local monitor timer ran at 14:57 CET; the one-shot service exited 0 and logged `PASS`. The configured threshold was not changed. Usage still misses the requested below-75% target. |
+| Recovery preservation | `/srv/echo-archives/preflight` (4.4 GiB) contains production database snapshots and manifests, so it remains intact. `/tmp` (about 22 GiB) contains non-identical verification trees and Atlas work; it remains intact. Runtime, backup, Codex, browser, and other project data were not removed. |
+| Production check | Production PID 3859, release pointer, and staging PID 3863 were unchanged after cleanup. Public production health continued to return HTTP 200. No production config, database, catalogue, or service action occurred. |
+| Pruning fix | PR #16 adds fail-closed orphan runtime discovery and retry behavior. `npm run test:staging-isolation` passed 40/40; `bash -n deploy/echo` and `git diff --check` passed. Hosted `Verify` is pending. |
+
+## 2026-12-03 source hardening cross-check
+
+- The merged staging installer validates that the staging identity is a locked system user with `/usr/sbin/nologin`, `/nonexistent` home, and only its dedicated group. It leaves the SQLite database and sidecars in place while creating an integrity-checked staging copy; it does not discard WAL contents.
+- Runtime equivalence comparison and candidate deletion run while `beginCatalogRuntimeSnapshot` holds the same publication journal that catalogue writers must acquire. The existing suite includes publication-lock rejection during pruning.
+- The isolated restore drill records `application_ready_ms` at the first successful health request and calculates startup duration from that timestamp, before later content and integrity checks.
+- These are source-review findings, not host acceptance results. The actual installer, isolation probe, restore drills, and measurements remain pending.

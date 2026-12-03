@@ -1,11 +1,12 @@
 # Operation Ironclad III final report
 
-**Disposition: NO-GO for production promotion.** The remediation source candidate is locally verified and will be merged through the normal PR workflow. Critical host acceptance gates remain open because interactive root access is required. Production was not deployed, restarted, migrated, or modified.
+**Disposition: NO-GO for production promotion and host-staging acceptance.** The source remediation is merged and hosted-verified; a follow-up cleanup retry fix is in PR #16 with hosted verification pending. Root-only storage comparison, staging isolation, backups/restores, production config inspection, and host staging remain open. Production was not deployed, restarted, migrated, or modified.
 
 ## Release identity
 
 - Verified starting release: `62b57b9fc1d25c2557652d8799e87fc445897308`.
 - Remediation candidate SHA: `57686e860890112cd3daa8561215456a5671684b` (PR #14 merge commit; hosted verification passed).
+- Current repository main SHA: `1ba8633b83849f93c54be164420171ae0313f772` (PR #15 documentation merge). PR #16 head `04a4408c790780b23e9f2e14ae8df2e6d820aafa` contains a cleanup retry fix; it is not the application release SHA.
 - The separate host staging deployment must use that merged SHA. Promotion to production is prohibited in this operation.
 
 ## Verified implementation
@@ -24,9 +25,9 @@ These results verify source behavior in isolated local tests. They do not prove 
 
 ## Open host gates
 
-1. Root filesystem is 83% used; the local monitor is failed at its unchanged 80% threshold. No cleanup was applied.
+1. Root filesystem is 79% used with 96 GiB available after removing 22 obsolete release directories (about 13.85 GiB) and regenerable npm/pip caches (about 3 GiB). The unchanged monitor timer has since run and logged `PASS`; usage still misses the below-75% objective. Root-only runtime comparison remains pending. The 4.4 GiB preflight recovery area, `/tmp`, unique work, active data, and backups remain preserved.
 2. Production and staging still share the `echo-archives` account. The installed staging unit lacks the candidate filesystem and network fences. No host isolation test or staging deployment was run.
-3. No real local or offsite application restore drill was run. The latest local backup evidence was 8.83 hours old, beyond the six-hour freshness gate.
+3. No real local or offsite application restore drill was run. The latest monitor evidence reports a verified local backup 11.63 hours old, beyond the six-hour freshness gate.
 4. Effective production configuration remains unread. Its credential values must stay redacted. Analytics/popularity/integration flags and retention safeguards must be recorded before staging acceptance.
 5. Startup migration, transaction recovery, catalogue overlay preservation, memory/database growth, restart, and rollback have not been rehearsed on host staging.
 
@@ -41,4 +42,4 @@ See the [OL-01–OL-14 remediation register](./REMEDIATION-REGISTER.md) for per-
 
 ## Deployment instruction
 
-After the merged remediation SHA and hosted checks are recorded, use that exact SHA in [the operator handoff](./PRIVILEGED-OPERATOR-HANDOFF.md). Run its reviewed storage preview and apply only its protected cleanup candidates; require disk use below 75% and the unchanged monitor green before staging deployment. Then install the staging isolation, deploy that exact SHA only to staging, perform the real local/offsite restore drills, and complete the staged rehearsal and rollback. Never run production promotion commands.
+Use the reviewed storage cleanup in [the operator handoff](./PRIVILEGED-OPERATOR-HANDOFF.md) to compare and prune only duplicate inactive runtime snapshots; require disk use below 75% and the unchanged monitor green before staging deployment. Then install staging isolation, deploy the exact application release SHA `57686e860890112cd3daa8561215456a5671684b` only to staging, perform the real local/offsite restore drills, and complete the staged rehearsal and rollback. Never run production promotion commands.
