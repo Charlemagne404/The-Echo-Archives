@@ -749,7 +749,7 @@ function renderFactsLinksCard(show, { inline = false } = {}) {
   if (rows.length === 0 && !missingMarkup) return "";
   return `
     <section class="${inline ? "detail-section detail-facts-links-card detail-facts-links-card--inline" : "detail-side-card detail-facts-links-card"}" id="facts-links" tabindex="-1">
-      <div class="detail-side-card-header detail-side-card-header--checked"><h2>Facts &amp; links</h2><p class="detail-last-checked"><span>Last checked</span>${factsCheckedMarkup}</p><a class="detail-correction-quick-link" href="${escapeHtml(createSubmissionHref("correction", show.id))}">Suggest a correction</a></div>
+      <div class="detail-side-card-header detail-side-card-header--checked"><h2>Facts &amp; links</h2><a class="detail-correction-quick-link" href="${escapeHtml(createSubmissionHref("correction", show.id))}">Suggest a correction</a></div>
       ${rows.length ? `<dl class="detail-fact-list">${rows.join("")}</dl>` : ""}
       ${missingMarkup}
     </section>

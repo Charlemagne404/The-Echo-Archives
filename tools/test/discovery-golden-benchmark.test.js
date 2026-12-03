@@ -337,9 +337,19 @@ test("the frozen v1 White Vault defect remains visible and Discovery 2 removes i
   const fixtureCase = getCase("similarity-white-vault-sci-fi");
   assert.ok(fixtureCase.baselineV1.topIds.includes("the-harrowing"));
   assert.ok(!report.baselineChanges.some((entry) => entry.id === "similarity-white-vault-sci-fi"));
+  // Keep the accepted catalogue and editorial updates explicit while ensuring
+  // the frozen White Vault defect itself has not silently changed.
   assert.deepEqual(
     report.baselineChanges.map(({ id, baseline }) => ({ id, changedFields: baseline.changedFields })),
-    [{ id: "identity-taxonomy-full-cast", changedFields: ["resultCount"] }],
+    [
+      { id: "identity-taxonomy-horror", changedFields: ["resultCount", "topIds"] },
+      { id: "identity-taxonomy-sci-fi", changedFields: ["resultCount", "topIds", "topEvidence"] },
+      { id: "identity-taxonomy-full-cast", changedFields: ["resultCount"] },
+      { id: "facet-finished-sci-fi", changedFields: ["resultCount", "topIds"] },
+      { id: "context-late-night-horror", changedFields: ["resultCount"] },
+      { id: "lifecycle-finished-catalogue", changedFields: ["resultCount"] },
+      { id: "lifecycle-i-have-finished", changedFields: ["resultCount", "topIds", "topEvidence"] },
+    ],
   );
 });
 

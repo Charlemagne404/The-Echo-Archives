@@ -121,6 +121,11 @@ const FORBIDDEN_PROPERTY_NAMES = new Set([
   "fingerprint",
 ]);
 
+function isPrivateMyShowsView() {
+  const body = globalThis.document?.body;
+  return Boolean(body?.classList.contains("home-page") && body.dataset.homeViewMode === "my-shows");
+}
+
 const ENUMS = Object.freeze({
   page_kind: new Set(["home", "collections", "collection", "show", "entity_directory", "entity", "submit", "info", "not_found", "other"]),
   discovery_surface: new Set([
@@ -440,6 +445,7 @@ function normalizeDiscoveryProps(eventName, props) {
 }
 
 export function trackDiscoveryEvent(eventName, props) {
+  if (isPrivateMyShowsView()) return false;
   if (!isDiscoveryAnalyticsEnabled()) {
     return false;
   }
@@ -459,6 +465,7 @@ export function trackDiscoveryEvent(eventName, props) {
 }
 
 export function trackDiscoveryEvents(events) {
+  if (isPrivateMyShowsView()) return false;
   if (!isDiscoveryAnalyticsEnabled() || !Array.isArray(events) || events.length === 0) return false;
   const normalized = events
     .filter((event) => event && typeof event === "object")

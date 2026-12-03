@@ -1,4 +1,5 @@
 import { createSubmissionHref } from "../urls.js";
+import { archiveRecord } from "../constants.js";
 import {
   escapeHtml,
   formatDate,

@@ -757,8 +757,26 @@ test("My Shows filters the local Library without putting private state in URLs o
       assert.ok(ids.includes(newerSaved.id), `My Shows search retains the matching saved show: ${JSON.stringify(ids)}`);
       assert.ok(ids.every((id) => [newerSaved.id, olderSaved.id, listening.id].includes(id)), "public search results are intersected with visible local entries");
     });
-    assert.match(page.url(), /[?&](?:q|query|search)=/i, "the public search query remains URL-backed");
+    const myShowsSearchUrl = new URL(page.url());
+    assert.equal(myShowsSearchUrl.searchParams.has("q"), false, "My Shows search text stays in page memory");
     assert.doesNotMatch(page.url(), /my-shows|library-status|recently-saved/i, "private mode and status choices do not enter the URL");
+    assert.ok((await search.inputValue()).includes(newerSaved.title), "the local search remains visible while filtering saved entries");
+    await page.waitForTimeout(500);
+    const prohibitedEvents = new Set([
+      "Search Used",
+      "Filter Changed",
+      "Filters Cleared",
+      "Show Card Impression",
+      "Show Opened",
+      "Collection Opened",
+    ]);
+    assert.deepEqual(analyticsEvents.filter((event) => prohibitedEvents.has(event.eventName)), [], "My Shows search, filters, impressions, and opens remain private");
+
+    await page.locator('#homeLibraryControls [data-home-view-mode="all-shows"]').click();
+    await assertEventually(async () => assert.equal(await page.locator("body").getAttribute("data-home-view-mode"), "all-shows"));
+    await assertEventually(async () => {
+      assert.equal(new URL(page.url()).searchParams.get("q"), newerSaved.title, "the same query becomes shareable after returning to All Shows");
+    });
 
     for (const width of [320, 375, 390, 1440]) {
       await page.setViewportSize({ width, height: 844 });
@@ -775,6 +793,7 @@ test("My Shows filters the local Library without putting private state in URLs o
     await sharedUrlPage.setViewportSize({ width: 390, height: 844 });
     await sharedUrlPage.goto(page.url(), { waitUntil: "networkidle" });
     await assertEventually(async () => assert.equal(await sharedUrlPage.locator("body").getAttribute("data-home-view-mode"), "all-shows"));
+    assert.equal(await sharedUrlPage.locator("#search").inputValue(), newerSaved.title);
     assert.equal(await sharedUrlPage.locator("#libraryStatusFilters").isVisible(), false, "a shared search URL opens in All Shows");
 
     const intentRoutes = await sharedUrlPage.locator(".home-hero-actions .home-hero-route").evaluateAll((links) => links.map((link) => link.getAttribute("href")));
@@ -804,15 +823,6 @@ test("My Shows filters the local Library without putting private state in URLs o
     await sharedUrlPage.keyboard.press("Escape");
     await assertEventually(async () => assert.equal(await sharedUrlPage.locator("#siteNavShell").getAttribute("data-state"), "closed"));
 
-    const prohibitedEvents = new Set([
-      "Search Used",
-      "Filter Changed",
-      "Filters Cleared",
-      "Show Card Impression",
-      "Show Opened",
-      "Collection Opened",
-    ]);
-    assert.deepEqual(analyticsEvents.filter((event) => prohibitedEvents.has(event.eventName)), [], "My Shows search, filters, impressions, and opens remain private");
   } finally {
     await context.close();
   }

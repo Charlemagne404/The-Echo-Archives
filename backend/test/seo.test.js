@@ -171,6 +171,9 @@ test("the sitemap is exactly the canonical indexable route set", async () => {
   const staticPaths = [
     "/",
     "/about",
+    "/developers",
+    "/research",
+    "/press",
     "/for-creators",
     "/creator-standards",
     "/supporters",

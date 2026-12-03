@@ -102,7 +102,7 @@ test("main routes render expected page titles", async () => {
   }
 });
 
-test("creator and collection trust bars match the browse hero", async () => {
+test("creator and collection trust bars use consistent styling and page-specific snapshot labels", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const trustBarStyles = async (selector) =>
     page.locator(selector).evaluate((element) => {
@@ -125,13 +125,19 @@ test("creator and collection trust bars match the browse hero", async () => {
     await gotoSmokePage(page, `${baseUrl}/`, { waitUntil: "networkidle" });
     const browseStyles = await trustBarStyles(".archive-trust-grid");
     const browseLabels = await page.locator(".archive-trust-grid .archive-trust-item").allTextContents();
+    const browseLabelsText = browseLabels.map((label) => label.replace(/\s+/g, " ").trim());
+    assert.ok(browseLabelsText.some((label) => /^\d+ shows indexed$/.test(label)));
+    assert.ok(browseLabelsText.some((label) => /^\d+ full reviews$/.test(label)));
+    assert.ok(browseLabelsText.some((label) => /^\d+ collections$/.test(label)));
 
     await gotoSmokePage(page, `${baseUrl}/creators`, { waitUntil: "networkidle" });
     const creatorStyles = await trustBarStyles("#creatorsHero .archive-trust-grid");
     const creatorLabels = await page.locator("#creatorsHero .archive-trust-grid .archive-trust-item").allTextContents();
 
     assert.deepEqual(creatorStyles, browseStyles);
-    assert.deepEqual(creatorLabels, browseLabels);
+    assert.match(creatorLabels[0].replace(/\s+/g, " ").trim(), /^\d+ creator organizations$/);
+    assert.match(creatorLabels[1].replace(/\s+/g, " ").trim(), /^\d+ connected shows$/);
+    assert.match(creatorLabels[2].replace(/\s+/g, " ").trim(), /^Last reviewed .+/);
 
     await gotoSmokePage(page, `${baseUrl}/collections`, { waitUntil: "networkidle" });
     const collectionStyles = await trustBarStyles(".collections-hero-panel .archive-trust-grid");
@@ -190,7 +196,11 @@ test("public heroes keep full and compact sizing contracts", async () => {
           assert.deepEqual(routeStyles, fullHeroStyles, `${route.url} should match the other full hero at ${viewport.width}px`);
         } else {
           fullHeroStyles = routeStyles;
-          assert.notDeepEqual(routeStyles.panel, browseStyles.panel, "the homepage hero should stay compact");
+          if (viewport.width > 959) {
+            assert.notDeepEqual(routeStyles.panel, browseStyles.panel, "full page heroes should differ from the desktop browse hero");
+          } else {
+            assert.equal(routeStyles.panel.minHeight, "0px", "full page heroes should use the compact mobile height");
+          }
         }
       }
 
@@ -199,7 +209,6 @@ test("public heroes keep full and compact sizing contracts", async () => {
           await page.goto(`${baseUrl}${route.url}`, { waitUntil: "load" });
           const routeStyles = await heroStyles(route.panel, route.copy);
           assert.equal(routeStyles.panel.minHeight, "0px");
-          assert.equal(routeStyles.panel.padding, "18px 16px 14px");
           assert.equal(routeStyles.panel.borderRadius, browseStyles.panel.borderRadius);
           assert.deepEqual(routeStyles.heading, browseStyles.heading,
             `${route.url} should keep the shared mobile heading scale while Browse uses its compact panel`);

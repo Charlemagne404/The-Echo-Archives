@@ -1,7 +1,6 @@
 import { DEFAULT_SOCIAL_IMAGE } from "../constants.js";
 import { loadArchiveStats } from "../data.js";
 import { formatDate, updateDocumentMetadata } from "../utils.js";
-import { initializeAccordionList } from "./accordion.js";
 
 export async function initializeForCreatorsPage() {
   updateDocumentMetadata({
@@ -12,7 +11,6 @@ export async function initializeForCreatorsPage() {
     image: DEFAULT_SOCIAL_IMAGE,
   });
 
-  initializeCreatorFaq();
   void loadArchiveStats()
     .then(applyCreatorStats)
     .catch(() => {});
@@ -40,13 +38,6 @@ function applyCreatorStats(stats) {
 
 function formatInteger(value) {
   return new Intl.NumberFormat("en-US").format(value);
-}
-
-function initializeCreatorFaq() {
-  initializeAccordionList({
-    itemSelector: ".creator-faq-item",
-    buttonSelector: ".creator-faq-toggle",
-  });
 }
 
 function initializeCreatorStandardsRail() {

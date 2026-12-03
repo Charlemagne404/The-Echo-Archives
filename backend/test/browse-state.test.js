@@ -200,6 +200,35 @@ test("browse URL state ignores unknown filters and writes a stable canonical que
   });
 });
 
+test("My Shows keeps local search text and discovery intent out of the URL", async () => {
+  await withAppGlobals(async () => {
+    const { syncBrowseUrlState } = await importSharedModule("shared/app/pages/home/url-state.js");
+    const state = createBrowseState();
+    state.homeViewMode = "my-shows";
+    state.query = "private listening note";
+    state.discoveryIntent = { query: state.query, kind: "similarity" };
+    let replacedUrl = "";
+
+    await withWindow(
+      {
+        location: { pathname: "/", search: "?q=private+listening+note&sort=popular", hash: "#archive" },
+        history: {
+          state: null,
+          replaceState(_historyState, _unused, url) { replacedUrl = url; },
+        },
+      },
+      async () => {
+        syncBrowseUrlState(state);
+        const url = new URL(`https://example.test${replacedUrl}`);
+        assert.equal(url.searchParams.has("q"), false);
+        assert.equal(url.searchParams.has("query"), false);
+        assert.equal(url.hash, "#archive");
+        assert.equal(state.query, "private listening note", "the local search still filters My Shows in memory");
+      },
+    );
+  });
+});
+
 test("browse URL hydration clears stale in-memory state before restoring a new URL", async () => {
   await withAppGlobals(async () => {
     const { seedHomeStateFromParams } = await importSharedModule("shared/app/pages/home/url-state.js");
