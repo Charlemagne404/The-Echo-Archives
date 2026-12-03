@@ -763,13 +763,14 @@ restart_service() {
 }
 
 assert_staging_isolation() {
-  local properties user group private_network protect_proc inaccessible required_path
+  local properties user group private_network protect_proc address_families inaccessible required_path
   properties="$(systemctl show "${STAGING_SERVICE}" \
-    -p User -p Group -p PrivateNetwork -p ProtectProc -p InaccessiblePaths)" || return 1
+    -p User -p Group -p PrivateNetwork -p ProtectProc -p RestrictAddressFamilies -p InaccessiblePaths)" || return 1
   user="$(sed -n 's/^User=//p' <<<"${properties}")"
   group="$(sed -n 's/^Group=//p' <<<"${properties}")"
   private_network="$(sed -n 's/^PrivateNetwork=//p' <<<"${properties}")"
   protect_proc="$(sed -n 's/^ProtectProc=//p' <<<"${properties}")"
+  address_families="$(sed -n 's/^RestrictAddressFamilies=//p' <<<"${properties}")"
   inaccessible="$(sed -n 's/^InaccessiblePaths=//p' <<<"${properties}")"
 
   [[ "${user}" == "${STAGING_RUNTIME_USER}" && "${group}" == "${STAGING_RUNTIME_USER}" ]] || {
@@ -778,6 +779,10 @@ assert_staging_isolation() {
   }
   [[ "${private_network}" == "yes" && "${protect_proc}" == "invisible" ]] || {
     log "ERROR: staging must use a private network namespace and invisible process view" >&2
+    return 1
+  }
+  [[ "${address_families}" == "AF_INET AF_INET6" ]] || {
+    log "ERROR: staging must allow only IPv4/IPv6 socket(2) address families" >&2
     return 1
   }
   getent passwd "${STAGING_RUNTIME_USER}" >/dev/null || {
@@ -830,7 +835,7 @@ run_staging_probe() {
     --property=NoNewPrivileges=yes \
     --property=CapabilityBoundingSet= \
     --property=RestrictNamespaces=yes \
-    --property=RestrictAddressFamilies=AF_UNIX\ AF_INET\ AF_INET6 \
+    --property=RestrictAddressFamilies=AF_INET\ AF_INET6 \
     --property='InaccessiblePaths=-/srv/echo-archives/current -/srv/echo-archives/runtime/production -/srv/echo-archives/shared/env/production.env -/srv/echo-archives/shared/state -/var/lib/echo-archives -/var/backups/echo-archives' \
     --property=ReadOnlyPaths=/srv/echo-archives/releases \
     -- "$@"

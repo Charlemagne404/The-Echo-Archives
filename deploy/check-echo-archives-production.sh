@@ -18,6 +18,7 @@ OFFSITE_SUCCESS_MARKER="${OFFSITE_SUCCESS_MARKER:-/var/lib/echo-archives-monitor
 OFFSITE_BACKUP_TIMER="${OFFSITE_BACKUP_TIMER:-echo-archives-offsite-backup.timer}"
 MAX_BACKUP_AGE_HOURS="${MAX_BACKUP_AGE_HOURS:-30}"
 MIN_FREE_GIB="${MIN_FREE_GIB:-10}"
+WARN_DISK_PERCENT="${WARN_DISK_PERCENT:-75}"
 MAX_DISK_PERCENT="${MAX_DISK_PERCENT:-80}"
 TLS_MINIMUM_SECONDS="${TLS_MINIMUM_SECONDS:-1814400}"
 EXPECTED_COMMUNITY_RATING_WRITES="${EXPECTED_COMMUNITY_RATING_WRITES:-true}"
@@ -54,6 +55,18 @@ fail() {
   log "FAIL: $*"
   exit 1
 }
+
+if ! [[ "${WARN_DISK_PERCENT}" =~ ^[0-9]{1,3}$ ]]; then
+  fail "WARN_DISK_PERCENT must be an integer from 0 to 100."
+fi
+if ! [[ "${MAX_DISK_PERCENT}" =~ ^[0-9]{1,3}$ ]]; then
+  fail "MAX_DISK_PERCENT must be an integer from 0 to 100."
+fi
+warn_disk_percent=$((10#${WARN_DISK_PERCENT}))
+max_disk_percent=$((10#${MAX_DISK_PERCENT}))
+(( warn_disk_percent <= 100 && max_disk_percent <= 100 &&
+  warn_disk_percent < max_disk_percent )) ||
+  fail "WARN_DISK_PERCENT must be lower than MAX_DISK_PERCENT, and both must be at most 100."
 
 check_required_systemd_failures() {
   local unit
@@ -102,6 +115,19 @@ trap cleanup EXIT
 for command_name in curl date df grep mktemp node npm openssl rm stat systemctl tail tr; do
   command -v "${command_name}" >/dev/null 2>&1 || fail "Required command is missing: ${command_name}"
 done
+
+# Report disk pressure before network, backup, or service checks can fail so
+# the advisory remains visible during an unrelated outage.
+disk_percent="$(df --output=pcent / | tail -n 1 | tr -cd '0-9')"
+available_bytes="$(df --output=avail -B1 / | tail -n 1 | tr -d ' ')"
+minimum_bytes=$((MIN_FREE_GIB * 1024 * 1024 * 1024))
+if (( disk_percent > warn_disk_percent )); then
+  log "WARN: Root filesystem usage is ${disk_percent}%, above the ${warn_disk_percent}% advisory threshold; start storage cleanup before the ${max_disk_percent}% monitor-failure threshold."
+fi
+(( disk_percent <= max_disk_percent )) ||
+  fail "Production filesystem usage is ${disk_percent}%."
+(( available_bytes >= minimum_bytes )) ||
+  fail "Production filesystem has less than ${MIN_FREE_GIB} GiB free."
 
 [[ -d "${APP_RELEASE_ROOT}" ]] || fail "Application release is missing: ${APP_RELEASE_ROOT}"
 TEMP_DIR="$(mktemp -d /tmp/echo-production-check.XXXXXX)"
@@ -241,14 +267,6 @@ done
 /usr/bin/node "${APP_RELEASE_ROOT}/tools/check-database-backup.js" \
   --directory "${BACKUP_DIR}" \
   --max-age-hours "${MAX_BACKUP_AGE_HOURS}"
-
-disk_percent="$(df --output=pcent "${APP_RELEASE_ROOT}" | tail -n 1 | tr -cd '0-9')"
-available_bytes="$(df --output=avail -B1 "${APP_RELEASE_ROOT}" | tail -n 1 | tr -d ' ')"
-minimum_bytes=$((MIN_FREE_GIB * 1024 * 1024 * 1024))
-(( disk_percent <= MAX_DISK_PERCENT )) ||
-  fail "Production filesystem usage is ${disk_percent}%."
-(( available_bytes >= minimum_bytes )) ||
-  fail "Production filesystem has less than ${MIN_FREE_GIB} GiB free."
 
 check_offsite_backup_freshness
 

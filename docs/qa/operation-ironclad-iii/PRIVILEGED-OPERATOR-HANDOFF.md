@@ -62,16 +62,75 @@ fi
 df -h /
 ```
 
-Keep the configured 80% monitor threshold unchanged. The objective is below
-75%, preferably 70%; if reviewed cleanup does not create that headroom, stop
-before release staging and record the precise remaining storage candidates.
-Recheck and start the existing monitor:
+The owner approved an advisory warning above 75% and a monitor failure above
+80%. Install the reviewed one-shot monitor script and set only those two
+values in the protected environment file. The updater below preserves every
+other setting, refuses symlinks/non-regular files, and prints only the two
+disk thresholds:
 
 ```bash
+MONITOR_BACKUP_DIR="/var/backups/echo-archives/host-tools/monitor-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+sudo install -d -o root -g root -m 0700 "$MONITOR_BACKUP_DIR"
+sudo test -f /usr/local/lib/echo-archives/check-echo-archives-production.sh
+sudo test ! -L /usr/local/lib/echo-archives/check-echo-archives-production.sh
+sudo install -o root -g root -m 0600 \
+  /usr/local/lib/echo-archives/check-echo-archives-production.sh \
+  "$MONITOR_BACKUP_DIR/check-echo-archives-production.sh.before"
+sudo install -o root -g echo-archives -m 0750 \
+  "$REPO/deploy/check-echo-archives-production.sh" \
+  /usr/local/lib/echo-archives/check-echo-archives-production.sh
+sudo python3 - <<'PY'
+import os, re, stat, tempfile
+from pathlib import Path
+
+path = Path('/etc/echo-archives/monitoring.env')
+st = path.lstat()
+if not stat.S_ISREG(st.st_mode) or st.st_uid != 0:
+    raise SystemExit('refusing unsafe monitoring.env type or owner')
+raw = path.read_text()
+lines = raw.splitlines()
+values = {'WARN_DISK_PERCENT': '75', 'MAX_DISK_PERCENT': '80'}
+for key, value in values.items():
+    assignment = re.compile(r'^\s*' + re.escape(key) + r'\s*=')
+    lines = [line for line in lines if not assignment.match(line)]
+    lines.append(f'{key}={value}')
+content = ('\n'.join(lines) + '\n').encode()
+fd, temp_name = tempfile.mkstemp(prefix='.monitoring.env.', dir=path.parent)
+try:
+    os.fchown(fd, 0, 0)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, 'wb') as stream:
+        stream.write(content)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temp_name, path)
+    dir_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+finally:
+    if os.path.exists(temp_name):
+        os.unlink(temp_name)
+print('WARN_DISK_PERCENT=75')
+print('MAX_DISK_PERCENT=80')
+PY
 sudo systemctl start echo-archives-local-monitor.service
 sudo systemctl show echo-archives-local-monitor.service -p Result -p ExecMainStatus
+sudo stat -c '%U:%G %a' /etc/echo-archives/monitoring.env
+sudo journalctl -u echo-archives-local-monitor.service --since '-5 minutes' \
+  -o cat | grep -Ei 'WARN: root filesystem|PASS:|FAIL:' || true
 df -h /
+systemctl is-active echo-archives.service
+curl --fail --silent --show-error https://echoarchives.net/api/health
 ```
+
+At the observed 78% usage, expect one advisory warning and a successful
+one-shot result; this monitor never stops or restarts production. Continue
+with the online backup and isolated staging work while usage stays below 80%
+and at least 10 GiB remains free. If usage exceeds 80% or free space falls
+below 10 GiB, pause storage-increasing work and investigate. Do not remove
+protected or unverified data to chase 70%.
 
 If the root filesystem is still above 75%, run this additional read-only
 inventory before considering any cleanup. The unprivileged `du` total is about
@@ -161,8 +220,8 @@ signals are excluded by the current analytics event contract. Preserve
 existing historical Library aggregates; make no score, migration, or deletion
 change.
 
-After the filesystem is below 75% and the production health check is still
-green, create and verify one fresh online backup. This reads the live database
+After the monitor policy is installed and production health remains green,
+create and verify one fresh online backup. This reads the live database
 and writes only the new backup file:
 
 ```bash
@@ -232,10 +291,12 @@ systemctl show echo-archives-staging.service \
 The isolation probe runs under the staging service identity in its joined
 network namespace. It checks effective environment values without printing
 secrets; denies production database, runtime, env, and backup paths; confirms
-the production process is invisible; requires loopback-only network state; and
-probes host production listeners, public production, and external connectivity.
-Keep the normal host network, SSH, Tailnet, and production service settings
-untouched.
+the production process is invisible; restricts `socket(2)` address families
+to IPv4/IPv6 (disabling ordinary AF_UNIX socket creation); requires a
+loopback-only network namespace; and probes host production listeners, public
+production, and external connectivity. The service defines no socket
+activation. Keep the normal host network, SSH, Tailnet, and production service
+settings untouched.
 
 Record `startup_migrations_complete`'s redacted `migrationLockDurationMs`, the
 deployment's `startup-to-health duration_ms`, staging `MemoryCurrent` and
@@ -306,8 +367,10 @@ open; do not infer offsite success from the latest backup job alone.
 
 ## Stop conditions
 
-- If disk remains at or above 75%, do not deploy staging until reviewed headroom
-  is available. Do not weaken the monitor threshold.
+- If disk exceeds 80% or free space falls below 10 GiB, do not start a
+  disk-growing backup or staging operation until reviewed headroom is available.
+  The 75% warning is advisory; it does not block this mission's controlled
+  verification work.
 - If the cleanup preview includes protected or unique data, do not apply it.
 - If production health or PID changes during any staging operation, stop and
   investigate without restarting production.
