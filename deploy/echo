@@ -20,6 +20,7 @@ Usage:
   ./deploy/echo adopt-current <legacy-release-sha> # one-time recovery only
   ./deploy/echo promote
   ./deploy/echo rollback [release-sha]
+  ./deploy/echo verify-staging-isolation
   ./deploy/echo status
   ./deploy/echo cleanup [keep-count] [--apply]
 
@@ -36,10 +37,10 @@ EOF
 }
 
 require_common_commands() {
-  for command_name in awk cp curl date env find flock getent git journalctl ln mkdir mktemp mv npm node readlink rm runuser sed setfacl sleep sort stat sudo systemctl tac tail tar; do
+  for command_name in awk cp curl date env find flock getent git journalctl ln mkdir mktemp mv npm node readlink rm runuser sed setfacl sleep sort stat sudo systemctl systemd-run tac tail tar; do
     require_command "${command_name}"
   done
-  [[ -f "${SCRIPT_ROOT}/preserve-runtime-mutable-state.sh" && -f "${SCRIPT_ROOT}/runtime-mutable-paths.sh" && -f "${SCRIPT_ROOT}/runtime-snapshot-lock.js" ]] ||
+  [[ -f "${SCRIPT_ROOT}/preserve-runtime-mutable-state.sh" && -f "${SCRIPT_ROOT}/runtime-mutable-paths.sh" && -f "${SCRIPT_ROOT}/runtime-snapshot-lock.js" && -f "${SCRIPT_ROOT}/runtime-mutable-equivalent.js" && -f "${SCRIPT_ROOT}/runtime-mutable-prune.js" ]] ||
     die "runtime state preservation helpers are missing from the release"
   [[ -x /usr/bin/node ]] || die "the system Node runtime is missing at /usr/bin/node"
   /usr/bin/node -e '
@@ -74,6 +75,25 @@ fs.writeFileSync(filePath, `${JSON.stringify({
   ...(packageLockSha256 ? { packageLockSha256 } : {}),
 }, null, 2)}\n`, { mode: 0o640 });
 NODE
+}
+
+run_staging_smoke() {
+  local base_url="${STAGING_URL}"
+  if [[ "$#" -gt 0 && "$1" != --* ]]; then
+    base_url="$1"
+    shift
+  fi
+  if [[ "${base_url%/}" == "${STAGING_URL%/}" ]]; then
+    assert_staging_isolation || die "host staging is not installed with the reviewed user and network boundary"
+    local staging_release smoke_script
+    staging_release="$(link_release_id "${STAGING_LINK}")" || die "no staging release is selected for smoke"
+    smoke_script="$(release_path "${staging_release}")/deploy/staging-smoke.js"
+    [[ -f "${smoke_script}" && ! -L "${smoke_script}" ]] || die "staging smoke script is missing from the selected release"
+    run_staging_probe /usr/bin/node "${smoke_script}" \
+      "${base_url}" "$@"
+  else
+    STAGING_SMOKE_BASE_URL="${base_url}" "${SCRIPT_ROOT}/staging-smoke.sh" "${base_url}" "$@"
+  fi
 }
 
 validate_release_build() {
@@ -117,10 +137,14 @@ finalize_release() {
 
 start_and_check_staging() {
   local commit="$1"
+  local started_at_ns elapsed_ms
+  started_at_ns="$(date +%s%N)"
   restart_service "${STAGING_SERVICE}" || return 1
   health_check "staging" "${STAGING_HEALTH_URL}" "staging" "${commit}" || return 1
+  elapsed_ms="$((($(date +%s%N) - started_at_ns) / 1000000))"
+  log "Staging startup-to-health duration_ms=${elapsed_ms} release=${commit}."
   if [[ "${RUN_STAGING_SMOKE:-true}" == "true" ]]; then
-    STAGING_SMOKE_BASE_URL="${STAGING_URL}" "${SCRIPT_ROOT}/staging-smoke.sh" "${STAGING_URL}" || return 1
+    run_staging_smoke "${STAGING_URL}" || return 1
   else
     log "RUN_STAGING_SMOKE=false; the release is health-checked but not promotion-eligible."
   fi
@@ -237,6 +261,7 @@ deploy_staging() {
   require_common_commands
   ensure_layout
   acquire_deployment_lock
+  assert_staging_isolation || die "host staging is not installed with the reviewed user and network boundary"
   cleanup_stale_temporary_artifacts true
   validate_environment_file "staging" "${STAGING_ENV_FILE}"
   assert_release_service "${STAGING_SERVICE}" "${STAGING_LINK}" "${STAGING_ENV_FILE}" "${STAGING_PORT}" \
@@ -298,6 +323,7 @@ promote_staging() {
     "${STAGING_SITE_LINK}" "${STAGING_SITE_LINK}/import-staging"
   assert_release_service "${PRODUCTION_SERVICE}" "${CURRENT_LINK}" "${PRODUCTION_ENV_FILE}" "${PRODUCTION_PORT}" \
     "${PRODUCTION_SITE_LINK}" "${PRODUCTION_SITE_LINK}/import-staging"
+  assert_staging_isolation || die "host staging isolation is not verified; promotion is refused"
   health_check "staging before promotion" "${STAGING_HEALTH_URL}" "staging" "${staging_commit}"
 
   [[ -L "${CURRENT_LINK}" ]] ||
@@ -427,6 +453,21 @@ rollback_production() {
   log "Rollback complete. The production database and other persistent data were not changed."
 }
 
+verify_staging_isolation() {
+  require_common_commands
+  assert_staging_isolation || die "reviewed host staging isolation is not installed"
+  local staging_release production_pid staging_pid
+  staging_release="$(link_release_id "${STAGING_LINK}")" || die "no staging release is selected"
+  production_pid="$(systemctl show "${PRODUCTION_SERVICE}" -p MainPID --value)"
+  [[ "${production_pid}" =~ ^[1-9][0-9]*$ ]] || die "production service has no live PID to probe"
+  staging_pid="$(systemctl show "${STAGING_SERVICE}" -p MainPID --value)"
+  [[ "${staging_pid}" =~ ^[1-9][0-9]*$ ]] || die "staging service has no live PID to inspect"
+  local probe
+  probe="$(release_path "${staging_release}")/deploy/verify-staging-isolation.js"
+  [[ -f "${probe}" && ! -L "${probe}" ]] || die "staging isolation probe is missing from ${staging_release}"
+  run_staging_probe /usr/bin/node "${probe}" "${production_pid}" "${staging_pid}"
+}
+
 cleanup_releases() {
   require_deployment_user
   require_common_commands
@@ -437,6 +478,7 @@ cleanup_releases() {
   cleanup_stale_temporary_artifacts "${apply}"
   local keep="${1:-${KEEP_RELEASES}}"
   [[ "${keep}" =~ ^[1-9][0-9]*$ ]] || die "cleanup keep-count must be a positive integer"
+  (( keep >= MIN_KEEP_RELEASES )) || die "cleanup must retain at least ${MIN_KEEP_RELEASES} releases"
   local current_release="$(link_release_id "${CURRENT_LINK}" 2>/dev/null || true)"
   local staging_release="$(link_release_id "${STAGING_LINK}" 2>/dev/null || true)"
   local production_runtime_release=""
@@ -475,9 +517,17 @@ cleanup_releases() {
       local runtime_candidate
       runtime_candidate="$(runtime_path "${environment}" "${release_id}")"
       if [[ -d "${runtime_candidate}" && ! -L "${runtime_candidate}" ]]; then
+        local prune_result
+        if ! prune_result="$(runtime_mutable_prune_candidate "${environment}" "${runtime_candidate}" "${apply}")"; then
+          log "Preserving inactive ${environment} runtime content ${release_id} because it could not be compared under the catalogue publication lock."
+          continue
+        fi
+        if [[ "${prune_result}" != "redundant" ]]; then
+          log "Preserving inactive ${environment} runtime content ${release_id} because mutable data is not duplicated by the active overlay."
+          continue
+        fi
         if [[ "${apply}" == "true" ]]; then
           log "Removing unreferenced ${environment} runtime content ${release_id}."
-          rm -rf -- "${runtime_candidate}"
         else
           log "Would remove unreferenced ${environment} runtime content ${release_id}."
         fi
@@ -541,8 +591,13 @@ status() {
   print_service_status staging "${STAGING_SERVICE}" "${STAGING_DATABASE_PATH}"
   print_service_status production "${PRODUCTION_SERVICE}" "${PRODUCTION_DATABASE_PATH}"
   if [[ "${staging_release}" != none ]]; then
-    curl --fail --silent --show-error --max-time 5 "${STAGING_HEALTH_URL}" || echo "staging health unavailable"
-    echo
+    if assert_staging_isolation >/dev/null 2>&1 && systemctl is-active --quiet "${STAGING_SERVICE}"; then
+      run_staging_probe /usr/bin/curl --fail --silent --show-error --max-time 5 "${STAGING_HEALTH_URL}" ||
+        echo "staging health unavailable"
+      echo
+    else
+      echo "staging health unavailable (isolated staging boundary is not active)"
+    fi
   fi
   if [[ "${current_release}" != none ]]; then
     curl --fail --silent --show-error --max-time 5 "${PRODUCTION_HEALTH_URL}" || echo "production health unavailable"
@@ -562,12 +617,13 @@ main() {
   case "${command}" in
     deploy) deploy_release "$@" ;;
     staging) deploy_staging "$@" ;;
-    smoke) exec "${SCRIPT_ROOT}/staging-smoke.sh" "$@" ;;
+    smoke) run_staging_smoke "$@" ;;
     validate) exec "${SCRIPT_ROOT}/deep-validate.sh" "$@" ;;
     preflight) exec "${SCRIPT_ROOT}/preflight.sh" "$@" ;;
     adopt-current) adopt_current "$@" ;;
     promote) [[ "$#" -eq 0 ]] || die "promote takes no arguments"; promote_staging ;;
     rollback) [[ "$#" -le 1 ]] || die "rollback accepts at most one release SHA"; rollback_production "$@" ;;
+    verify-staging-isolation) [[ "$#" -eq 0 ]] || die "verify-staging-isolation takes no arguments"; verify_staging_isolation ;;
     status) [[ "$#" -eq 0 ]] || die "status takes no arguments"; status ;;
     cleanup)
       local_keep="${KEEP_RELEASES}"

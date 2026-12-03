@@ -15,6 +15,8 @@ DEPLOY_USER="${DEPLOY_USER:-$(stat -c '%U' "${REPO_ROOT}")}"
 DEPLOY_GROUP="${DEPLOY_GROUP:-$(id -gn "${DEPLOY_USER}")}"
 RUNTIME_USER="${RUNTIME_USER:-echo-archives}"
 RUNTIME_GROUP="${RUNTIME_GROUP:-echo-archives}"
+STAGING_RUNTIME_USER="${STAGING_RUNTIME_USER:-echo-archives-staging}"
+STAGING_RUNTIME_GROUP="${STAGING_RUNTIME_GROUP:-echo-archives-staging}"
 
 die() {
   printf 'Echo Archives host bootstrap failed: %s\n' "$*" >&2
@@ -25,7 +27,7 @@ require_command() {
   command -v "$1" >/dev/null 2>&1 || die "required command is missing: $1"
 }
 
-for command_name in cp date getent grep id install node rmdir setfacl stat systemd-analyze systemctl useradd; do
+for command_name in cp date find getent grep id install node rmdir setfacl stat systemd-analyze systemctl useradd; do
   require_command "${command_name}"
 done
 
@@ -47,6 +49,11 @@ if ! id "${RUNTIME_USER}" >/dev/null 2>&1; then
 fi
 id "${RUNTIME_USER}" >/dev/null 2>&1 || die "runtime user could not be created: ${RUNTIME_USER}"
 getent group "${RUNTIME_GROUP}" >/dev/null 2>&1 || die "runtime group does not exist: ${RUNTIME_GROUP}"
+if ! id "${STAGING_RUNTIME_USER}" >/dev/null 2>&1; then
+  useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin "${STAGING_RUNTIME_USER}"
+fi
+id "${STAGING_RUNTIME_USER}" >/dev/null 2>&1 || die "staging runtime user could not be created: ${STAGING_RUNTIME_USER}"
+getent group "${STAGING_RUNTIME_GROUP}" >/dev/null 2>&1 || die "staging runtime group does not exist: ${STAGING_RUNTIME_GROUP}"
 
 RELEASES_DIR="${DEPLOY_ROOT}/releases"
 RUNTIME_DIR="${DEPLOY_ROOT}/runtime"
@@ -66,8 +73,9 @@ install -d -o "${DEPLOY_USER}" -g "${DEPLOY_GROUP}" -m 0750 \
   "${STATE_DIR}"
 install -d -o "${RUNTIME_USER}" -g "${RUNTIME_GROUP}" -m 0750 \
   /var/lib/echo-archives \
-  /var/lib/echo-archives-staging \
   /var/backups/echo-archives
+install -d -o "${STAGING_RUNTIME_USER}" -g "${STAGING_RUNTIME_GROUP}" -m 0750 \
+  /var/lib/echo-archives-staging
 
 # Releases are deployment-user-owned and immutable by convention. The runtime
 # account receives only traversal/read ACLs here; the release helper grants
@@ -75,6 +83,11 @@ install -d -o "${RUNTIME_USER}" -g "${RUNTIME_GROUP}" -m 0750 \
 setfacl -m "u:${RUNTIME_USER}:r-x" "${DEPLOY_ROOT}" "${RELEASES_DIR}" "${SHARED_DIR}"
 setfacl -m "u:${RUNTIME_USER}:r-x" "${RUNTIME_DIR}" "${RUNTIME_DIR}/staging" "${RUNTIME_DIR}/production"
 setfacl -m "u:${RUNTIME_USER}:--x" "${ENV_DIR}"
+setfacl -m "u:${STAGING_RUNTIME_USER}:r-x" "${DEPLOY_ROOT}" "${RELEASES_DIR}" "${RUNTIME_DIR}" "${RUNTIME_DIR}/staging"
+find "${RELEASES_DIR}" -xdev -type d -exec setfacl -m "u:${STAGING_RUNTIME_USER}:r-x" {} +
+find "${RELEASES_DIR}" -xdev -type f -exec setfacl -m "u:${STAGING_RUNTIME_USER}:r--" {} +
+find "${RUNTIME_DIR}/staging" -xdev -type d -exec setfacl -m "u:${STAGING_RUNTIME_USER}:r-x" {} +
+find "${RUNTIME_DIR}/staging" -xdev -type f -exec setfacl -m "u:${STAGING_RUNTIME_USER}:r--" {} +
 
 if [[ ! -e "${ENV_DIR}/staging.env" ]]; then
   install -o "${DEPLOY_USER}" -g "${DEPLOY_GROUP}" -m 0600 \

@@ -97,6 +97,41 @@ test("staging configuration permits isolated rating writes without production Tu
   assert.deepEqual(JSON.parse(result.stdout), { environment: "staging", staging: true, writes: true });
 });
 
+test("staging retention cleanup defaults off and rejects an enabled override", () => {
+  const disabled = runConfig({
+    DEPLOYMENT_ENV: "staging",
+    SITE_URL: "http://127.0.0.1:3011",
+    DB_PATH: path.join(backendRoot, "data", "staging-test.sqlite"),
+    COMMUNITY_RATING_WRITES_ENABLED: "true",
+    COMMUNITY_TURNSTILE_ENABLED: "false",
+    COMMUNITY_VOTER_HASH_SECRET: "a-stable-staging-voter-secret-123456789",
+    DATA_RETENTION_CLEANUP_ENABLED: undefined,
+  }, "const c=require('./lib/config'); c.validateConfig(c); process.stdout.write(String(c.DATA_RETENTION_CLEANUP_ENABLED));");
+  assert.equal(disabled.status, 0, disabled.stderr);
+  assert.equal(disabled.stdout, "false");
+
+  const enabled = runConfig({
+    DEPLOYMENT_ENV: "staging",
+    SITE_URL: "http://127.0.0.1:3011",
+    DB_PATH: path.join(backendRoot, "data", "staging-test.sqlite"),
+    COMMUNITY_RATING_WRITES_ENABLED: "true",
+    COMMUNITY_TURNSTILE_ENABLED: "false",
+    COMMUNITY_VOTER_HASH_SECRET: "a-stable-staging-voter-secret-123456789",
+    DATA_RETENTION_CLEANUP_ENABLED: "true",
+  });
+  assert.equal(enabled.status, 1);
+  assert.match(enabled.stderr, /Staging must not run scheduled data-retention cleanup/i);
+});
+
+test("production data-retention cleanup retains its existing default", () => {
+  const result = runConfig(
+    { DATA_RETENTION_CLEANUP_ENABLED: undefined },
+    "const c=require('./lib/config'); c.validateConfig(c); process.stdout.write(String(c.DATA_RETENTION_CLEANUP_ENABLED));",
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, "true");
+});
+
 test("staging may use a loopback HTTP origin but not a public HTTP origin", () => {
   const privateOrigin = runConfig({
     DEPLOYMENT_ENV: "staging",

@@ -82,7 +82,13 @@ snapshot_worker_pid=""
 snapshot_worker_ready=false
 snapshot_owner_args=()
 if [[ "${EUID}" -eq 0 ]]; then
-  service_account="$(getent passwd echo-archives)" || fail "the Echo service account is required for journal snapshot recovery"
+  if [[ "${environment}" == "staging" ]]; then
+    service_account="$(getent passwd echo-archives-staging)" ||
+      fail "the staging service account is required for journal snapshot recovery"
+  else
+    service_account="$(getent passwd echo-archives)" ||
+      fail "the production service account is required for journal snapshot recovery"
+  fi
   IFS=: read -r _ _ snapshot_owner_uid snapshot_owner_gid _ <<< "${service_account}"
   [[ "${snapshot_owner_uid}" =~ ^[0-9]+$ && "${snapshot_owner_gid}" =~ ^[0-9]+$ ]] ||
     fail "the Echo service account has invalid uid/gid metadata"

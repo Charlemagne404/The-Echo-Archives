@@ -1,0 +1,228 @@
+# Operation Ironclad III privileged operator handoff
+
+This command batch is for the host owner after the remediation PR is merged and
+the exact merged SHA has passed required hosted checks. It is intentionally
+staging-only except for read-only production inspection and one authorized
+online SQLite backup. It never promotes, restarts, migrates, or writes to
+production and never enables retention cleanup.
+
+Replace the two placeholders before running commands:
+
+```bash
+REPO=/tmp/echo-archives-operation-ironclad-iii-20261203
+CANDIDATE_SHA=<exact-40-character-merged-remediation-release-sha>
+BASELINE_SHA=62b57b9fc1d25c2557652d8799e87fc445897308
+```
+
+Run the release workflow as the deployment account (`charlie`), not through
+`sudo`. Use `sudo` only for the explicit root-owned operations below. Keep all
+output in the protected operation checkpoint; do not capture environment
+contents, database rows, or credentials.
+
+## 1. Confirm the release and inspect the cleanup preview
+
+```bash
+cd "$REPO"
+git fetch origin
+test "$(git rev-parse "$CANDIDATE_SHA^{commit}")" = "$CANDIDATE_SHA"
+git merge-base --is-ancestor "$BASELINE_SHA" "$CANDIDATE_SHA"
+sudo -v
+df -h /
+sudo du -xsh /srv/echo-archives/releases /srv/echo-archives/runtime/production \
+  /srv/echo-archives/runtime/staging /srv/echo-archives/preflight /tmp \
+  /var/cache/apt/archives
+systemctl is-active echo-archives.service
+curl --fail --silent --show-error https://echoarchives.net/api/health
+./deploy/echo status
+./deploy/echo cleanup 8
+```
+
+Review every proposed release and runtime removal. Keep the current production
+and staging releases, the previous known-good production rollback release, the
+eight newest releases, all preflight snapshots, backups, and every runtime
+overlay whose unique mutable content cannot be proved duplicated. The cleanup
+tool fails closed when it cannot compare a protected production overlay.
+Apply only this reviewed pruning pass:
+
+```bash
+./deploy/echo cleanup 8 --apply
+```
+
+If package management is idle, clear only the package download cache; do not
+remove user caches, `/tmp` trees, preflight directories, or backups:
+
+```bash
+if ! pgrep -x apt >/dev/null && ! pgrep -x apt-get >/dev/null && ! pgrep -x dpkg >/dev/null; then
+  sudo apt-get clean
+fi
+df -h /
+```
+
+Keep the configured 80% monitor threshold unchanged. The objective is below
+75%, preferably 70%; if reviewed cleanup does not create that headroom, stop
+before release staging and record the precise remaining storage candidates.
+Recheck and start the existing monitor:
+
+```bash
+sudo systemctl start echo-archives-local-monitor.service
+sudo systemctl show echo-archives-local-monitor.service -p Result -p ExecMainStatus
+df -h /
+```
+
+## 2. Inspect effective production configuration and create a fresh backup
+
+The report reads only the live service process environment, loads the config
+module from that process's active immutable release, validates it, and prints
+policy states and secret-presence booleans. It does not print secret values:
+
+```bash
+sudo /usr/bin/node "$REPO/deploy/effective-config-report.js" production
+```
+
+Review the report against the owner decisions and record only the redacted
+output. Confirm 90-day importer-copy and 180-day listener-intake rules remain
+distinct. Preserve the existing raw analytics retention policy; do not
+activate historical Library aggregate cleanup. New Library save/status
+signals are excluded by the current analytics event contract. Preserve
+existing historical Library aggregates; make no score, migration, or deletion
+change.
+
+After the filesystem is below 75% and the production health check is still
+green, create and verify one fresh online backup. This reads the live database
+and writes only the new backup file:
+
+```bash
+BACKUP="/var/backups/echo-archives/echo-predeploy-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
+sudo -u echo-archives /usr/bin/node /srv/echo-archives/current/tools/backup-database.js \
+  --source /var/lib/echo-archives/community.sqlite --destination "$BACKUP"
+sudo /usr/bin/node /srv/echo-archives/current/tools/check-database-backup.js \
+  --file "$BACKUP" --max-age-hours 2
+```
+
+Keep all prior local and Restic backups. Do not install or activate retention
+cleanup.
+
+## 3. Install staging isolation and deploy the exact candidate SHA
+
+The installer backs up the prior staging environment and unit, creates a
+dedicated staging identity with fresh random local secrets, fences production
+paths, enables a private network namespace, and stops/replaces staging only.
+It checks that production's PID and active state did not change:
+
+It preserves the current staging database and stores a private integrity-
+checked copy with its host-unit backup. Confirm that database is synthetic or
+appropriately sanitized before deployment. If its provenance is unknown, stop
+and seed only staging with synthetic records; never copy production database
+contents into staging.
+
+```bash
+sudo /usr/bin/node "$REPO/tools/check-database-backup.js" \
+  --file /var/lib/echo-archives-staging/community.sqlite --max-age-hours 876000
+sudo "$REPO/deploy/install-staging-isolation.sh"
+"$REPO/deploy/echo" staging "$CANDIDATE_SHA"
+"$REPO/deploy/echo" verify-staging-isolation
+"$REPO/deploy/echo" smoke --crawl
+```
+
+The staging deployment command builds, starts, and smoke-tests only staging.
+Do not run `deploy`, `promote`, or a production rollback command. Confirm
+production remains active on its previous release and public health still
+returns HTTP 200:
+
+```bash
+systemctl is-active echo-archives.service
+curl --fail --silent --show-error https://echoarchives.net/api/health
+systemctl show echo-archives-staging.service \
+  -p User -p Group -p MainPID -p PrivateNetwork -p NRestarts \
+  -p MemoryCurrent -p MemoryPeak
+```
+
+The isolation probe runs under the staging service identity in its joined
+network namespace. It checks effective environment values without printing
+secrets; denies production database, runtime, env, and backup paths; confirms
+the production process is invisible; requires loopback-only network state; and
+probes host production listeners, public production, and external connectivity.
+Keep the normal host network, SSH, Tailnet, and production service settings
+untouched.
+
+Record `startup_migrations_complete`'s redacted `migrationLockDurationMs`, the
+deployment's `startup-to-health duration_ms`, staging `MemoryCurrent` and
+`MemoryPeak`, database file size before and after deployment, `NRestarts`, and
+the post-start `PRAGMA integrity_check` / foreign-key result. Restart staging
+once and repeat health, isolation, smoke, and database checks. Then rehearse
+staging-only rollback to its prior release and redeploy the candidate.
+
+Catalogue boundary: production has 760 shows and source has 752. Do not copy
+production database or catalogue data into staging. The isolated fixture check
+in the candidate verifies that the eight production-only shows, relationships,
+and artwork survive the runtime overlay migration. On host staging, verify its
+sanitized catalog count and overlay state; fail if deployment would replace a
+production runtime overlay or silently discard production-only content. Never
+point staging at production paths.
+
+## 4. Run both real restore drills
+
+Select a local backup no older than six hours and a full Restic snapshot ID
+from the tagged Echo inventory. The inventory command emits only IDs and
+timestamps, not paths, hostnames, or secrets:
+
+```bash
+sudo bash -c '
+  set -a
+  source /etc/echo-archives/pi-restic.env
+  set +a
+  export HOME=/root RESTIC_CACHE_DIR=/var/cache/echo-archives-pi-restic
+  /usr/bin/restic snapshots --json --tag echo-archives
+' | /usr/bin/node -e '
+  let raw = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", chunk => raw += chunk);
+  process.stdin.on("end", () => {
+    const snapshots = JSON.parse(raw);
+    for (const snapshot of snapshots) {
+      if (/^[0-9a-f]{64}$/.test(snapshot.id || "")) {
+        process.stdout.write(`${snapshot.id}\t${snapshot.time}\n`);
+      }
+    }
+  });
+'
+```
+
+Select the newest full 64-character ID whose tagged files include a verified
+`.sqlite` backup and the expected publication archive-stats file. Record its
+snapshot timestamp and calculate RPO from it. Then run both isolated
+drills with the same exact release SHA:
+
+```bash
+sudo "$REPO/deploy/verify-echo-archives-local-restore.sh" \
+  "$BACKUP" "$CANDIDATE_SHA"
+sudo "$REPO/deploy/verify-echo-archives-offsite-restore.sh" \
+  "$SNAPSHOT_ID" "$CANDIDATE_SHA"
+```
+
+Each drill restores only to a private temporary directory, validates SQLite
+integrity, foreign keys, schema, and record counts, starts the selected release
+against the restored copy with analytics, retention, integrations, and
+background work disabled, checks health and representative rendered catalog
+content, records startup/migration/DB growth measurements, and removes only
+its own temporary tree. The local tool checks the original backup's freshness
+before copying and preserves the source timestamp. Neither drill touches
+production data or activates cleanup.
+
+Record observed backup age as RPO evidence and elapsed restore plus startup
+time as measured RTO evidence. Report freshness gaps or any failed check as
+open; do not infer offsite success from the latest backup job alone.
+
+## Stop conditions
+
+- If disk remains at or above 75%, do not deploy staging until reviewed headroom
+  is available. Do not weaken the monitor threshold.
+- If the cleanup preview includes protected or unique data, do not apply it.
+- If production health or PID changes during any staging operation, stop and
+  investigate without restarting production.
+- If isolation probes reach any production service, database, secret, public
+  endpoint, or external integration, stop staging acceptance.
+- Do not activate historical Library aggregate cleanup; preserve existing
+  analytics, importer-copy, and listener-intake retention settings.
+- Never promote the candidate. Production deployment requires separate
+  explicit authorization after all gates close.

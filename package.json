@@ -51,6 +51,7 @@
     "test:offsite-retention-gate": "node --test --test-name-pattern='retention authorization requires|retention authorization CLI|checked retention mode|checked-mode mismatch|privileged setup' tools/test/offsite-backup-workflow.test.js",
     "test:fast": "node --test tools/test/catalog-scale.test.js tools/test/show-route-benchmark.test.js backend/test/markdown-negotiation.test.js backend/test/public-reference.test.js",
     "test:normal": "npm run test:tools && npm --prefix backend run test:serial",
+    "test:staging-isolation": "node --test backend/test/config.test.js backend/test/data-retention-scheduler.test.js tools/test/operations.test.js",
     "test:integration": "npm --prefix backend run test:entity-routes",
     "test:crawl": "node tools/benchmark-public-load.js links 16 0",
     "test:load": "node tools/benchmark-public-load.js mixed 32 500",

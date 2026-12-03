@@ -4,7 +4,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 
 const SNAPSHOT_ID_PATTERN = /^[0-9a-f]{64}$/;
 const MAX_RESTIC_OUTPUT_BYTES = 8 * 1024 * 1024;
@@ -285,6 +285,7 @@ async function verifyResticRecovery({
   expectedDatabaseName = "",
   databaseCheckPath,
   runResticCommand = runRestic,
+  runApplicationCheck = null,
   runDatabaseCheck = async (databasePath) => {
     const output = await runProcess(process.execPath, [
       databaseCheckPath,
@@ -381,6 +382,17 @@ async function verifyResticRecovery({
       throw safeError("Restored archive-stats.json has an unexpected JSON shape.");
     }
     const databaseResult = await runDatabaseCheck(databaseFiles[0]);
+    let application = null;
+    if (typeof runApplicationCheck === "function") {
+      application = await runApplicationCheck(
+        databaseFiles[0],
+        databaseResult.counts.podcasts,
+        tempRoot,
+      );
+      if (!application || application.ok !== true) {
+        throw safeError("Restored database application compatibility check failed.");
+      }
+    }
     return {
       snapshotId,
       database: `database/${path.basename(databaseFiles[0])}`,
@@ -388,6 +400,7 @@ async function verifyResticRecovery({
       foreignKeyViolations: databaseResult.foreignKeyViolations,
       publicationFile: "publication/data/archive-stats.json",
       publicationJson: "valid",
+      ...(application ? { application } : {}),
     };
   } catch (error) {
     if (error && /^Restic /.test(error.message)) throw error;
@@ -409,6 +422,60 @@ async function verifyResticRecovery({
       fs.rmSync(tempRoot, { recursive: true, force: false });
     }
   }
+}
+
+function assertRestoreApplicationRelease(releaseRoot) {
+  if (!path.isAbsolute(releaseRoot) || !/^\/srv\/echo-archives\/releases\/[0-9a-f]{40}$/.test(releaseRoot)) {
+    throw safeError("Restore application must use an exact release directory under /srv/echo-archives/releases.");
+  }
+  let releaseStat;
+  try { releaseStat = fs.lstatSync(releaseRoot); } catch {
+    throw safeError("Selected restore application release is unavailable.");
+  }
+  if (!releaseStat.isDirectory() || releaseStat.isSymbolicLink() || fs.realpathSync(releaseRoot) !== releaseRoot) {
+    throw safeError("Selected restore application release directory is unsafe.");
+  }
+  const expectedCommit = path.basename(releaseRoot);
+  let metadata;
+  try { metadata = JSON.parse(fs.readFileSync(path.join(releaseRoot, "release.json"), "utf8")); } catch {
+    throw safeError("Selected restore application release metadata is unavailable.");
+  }
+  if (metadata.commit !== expectedCommit) {
+    throw safeError("Selected restore application release metadata does not match the requested SHA.");
+  }
+  const appCheckPath = path.join(releaseRoot, "deploy", "run-isolated-restored-application.sh");
+  const appCheckStat = fs.lstatSync(appCheckPath);
+  if (!appCheckStat.isFile() || appCheckStat.isSymbolicLink()) {
+    throw safeError("Selected release does not contain the isolated application restore runner.");
+  }
+  return appCheckPath;
+}
+
+function runRestoredApplicationCheck({ releaseRoot, appCheckPath, databasePath, expectedPodcasts, restoreRoot }) {
+  const result = spawnSync("/bin/bash", [
+    appCheckPath,
+    databasePath,
+    String(expectedPodcasts),
+    restoreRoot,
+  ], {
+    encoding: "utf8",
+    env: { PATH: "/usr/bin:/bin" },
+    maxBuffer: 256 * 1024,
+  });
+  if (result.error || result.status !== 0) {
+    throw safeError("Isolated restored application failed its health, catalogue, or show-page check.");
+  }
+  const output = String(result.stdout || "");
+  const measurements = output.match(/startup_ms=(\d+); migration_lock_ms=(\d+); database_bytes_before=(\d+); database_bytes_after=(\d+)/);
+  if (!measurements) throw safeError("Restored application did not provide its redacted startup measurements.");
+  return {
+    ok: true,
+    releaseCommit: path.basename(releaseRoot),
+    startupMs: Number(measurements[1]),
+    migrationLockMs: Number(measurements[2]),
+    databaseBytesBefore: Number(measurements[3]),
+    databaseBytesAfter: Number(measurements[4]),
+  };
 }
 
 function writeSuccessMarker(markerPath, snapshotId) {
@@ -604,21 +671,32 @@ async function runCli(argv) {
   if (argv[0] === "verify-restore") {
     const snapshotId = argv[1] ?? "";
     const stateDir = argv[2] ?? "/var/lib/echo-archives-monitoring";
+    const appReleaseRoot = process.env.ECHO_RESTORE_APP_ROOT || "";
     const databaseCheckPath = argv[3] ?? path.join(
-      process.env.APP_RELEASE_ROOT || "/srv/echo-archives/current",
+      appReleaseRoot,
       "tools", "check-database-backup.js",
     );
     if (argv.length !== 4 || process.getuid?.() !== 0 || process.env.ECHO_OFFSITE_LOCK_HELD !== "1") {
-      throw safeError("Usage: echo-archives-offsite-restore SNAPSHOT_ID (run as root under the off-site lock).");
+      throw safeError(
+        "Use verify-echo-archives-offsite-restore.sh SNAPSHOT_ID RELEASE_SHA (run as root under the off-site lock).",
+      );
     }
+    const appCheckPath = assertRestoreApplicationRelease(appReleaseRoot);
     const restored = await verifyResticRecovery({
       snapshotId,
       stateDir,
       databaseCheckPath,
       expectedHost: os.hostname(),
+      runApplicationCheck: (databasePath, expectedPodcasts, restoreRoot) => runRestoredApplicationCheck({
+        releaseRoot: appReleaseRoot,
+        appCheckPath,
+        databasePath,
+        expectedPodcasts,
+        restoreRoot,
+      }),
     });
     process.stdout.write(
-      `Restore verified from ${restored.snapshotId}: ${restored.database} (integrity=${restored.databaseIntegrity}, foreign-key-violations=${restored.foreignKeyViolations}); ${restored.publicationFile} (${restored.publicationJson}).\n`,
+      `Restore verified from ${restored.snapshotId}: ${restored.database} (integrity=${restored.databaseIntegrity}, foreign-key-violations=${restored.foreignKeyViolations}); ${restored.publicationFile} (${restored.publicationJson}); application_release=${restored.application.releaseCommit}; application_startup_ms=${restored.application.startupMs}; migration_lock_ms=${restored.application.migrationLockMs}; database_bytes=${restored.application.databaseBytesBefore}->${restored.application.databaseBytesAfter}.\n`,
     );
     return;
   }

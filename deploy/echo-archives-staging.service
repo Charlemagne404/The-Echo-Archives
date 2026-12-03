@@ -1,14 +1,12 @@
 [Unit]
 Description=The Echo Archives staging release
-After=network-online.target
-Wants=network-online.target
 StartLimitIntervalSec=60
 StartLimitBurst=5
 
 [Service]
 Type=simple
-User=echo-archives
-Group=echo-archives
+User=echo-archives-staging
+Group=echo-archives-staging
 WorkingDirectory=/srv/echo-archives/staging/backend
 EnvironmentFile=/srv/echo-archives/shared/env/staging.env
 Environment=NODE_ENV=production
@@ -25,6 +23,7 @@ Environment=ARCHIVIST_ENABLED=false
 Environment=IMPORT_AUTO_WORKER=false
 Environment=IMPORT_AUTO_DISCOVERY=false
 Environment=PUBLIC_ANALYTICS_ENABLED=false
+Environment=DATA_RETENTION_CLEANUP_ENABLED=false
 ExecStartPre=/usr/bin/node /srv/echo-archives/staging/deploy/validate-env.js staging
 ExecStartPre=/usr/bin/node /srv/echo-archives/staging/backend/scripts/check-config.js
 ExecStart=/usr/bin/node /srv/echo-archives/staging/backend/server.js
@@ -45,9 +44,11 @@ ProtectHostname=true
 ProtectKernelLogs=true
 ProtectKernelModules=true
 ProtectKernelTunables=true
+MemoryAccounting=true
+TasksAccounting=true
 CapabilityBoundingSet=
 LockPersonality=true
-ProtectProc=ptraceable
+ProtectProc=invisible
 ProcSubset=pid
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RestrictNamespaces=true
@@ -56,8 +57,10 @@ RestrictSUIDSGID=true
 SystemCallArchitectures=native
 StateDirectory=echo-archives-staging
 StateDirectoryMode=0750
+PrivateIPC=true
+PrivateNetwork=true
 ReadOnlyPaths=/srv/echo-archives/releases
-InaccessiblePaths=-/var/lib/echo-archives -/var/backups/echo-archives -/srv/echo-archives/runtime/production -/srv/echo-archives/shared/env/production.env
+InaccessiblePaths=-/srv/echo-archives/current -/srv/echo-archives/runtime/production -/srv/echo-archives/shared/env/production.env -/srv/echo-archives/shared/state -/var/lib/echo-archives -/var/backups/echo-archives
 ReadWritePaths=/var/lib/echo-archives-staging
 ReadWritePaths=/srv/echo-archives/runtime/staging/current/import-staging
 ReadWritePaths=/srv/echo-archives/runtime/staging/current/catalog-src/shows

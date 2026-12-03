@@ -31,6 +31,7 @@ const { createDiscordNotificationDispatcher } = require("./lib/services/discord-
 const { createPopularityService } = require("./lib/popularity");
 const { createCommunityService } = require("./lib/services/community-service");
 const { createDataRetentionService } = require("./lib/services/data-retention-service");
+const { startDataRetentionScheduler } = require("./lib/services/data-retention-scheduler");
 const { createImportService } = require("./lib/services/import-service");
 const { resolveRuntimeRoots } = require("./lib/runtime-roots");
 const { createEchoPublisher } = require("./lib/services/echo-publisher");
@@ -498,7 +499,15 @@ async function startServer() {
   } catch (error) {
     console.error(JSON.stringify({ level: "error", event: "public_openapi_unavailable", message: error.message || String(error) }));
   }
-  const database = openDatabase(config.DB_PATH);
+  const database = openDatabase(config.DB_PATH, {
+    onMigrationsComplete: (config.IS_STAGING || process.env.ECHO_RESTORE_DRILL === "true")
+      ? (durationMs) => console.log(JSON.stringify({
+        level: "info",
+        event: "startup_migrations_complete",
+        migrationLockDurationMs: Math.round(durationMs),
+      }))
+      : undefined,
+  });
   const analyticsStore = createAnalyticsStore({
     db: database,
     secret: config.ANALYTICS_HMAC_SECRET,
@@ -685,9 +694,11 @@ async function startServer() {
     onPublished: refreshCollectionsForCatalogChange,
   });
   publisherLockProvider = importService.withPublisherLock;
-  runDataRetention();
-  const dataRetentionTimer = setInterval(runDataRetention, config.DATA_RETENTION_CLEANUP_INTERVAL_MS);
-  dataRetentionTimer.unref();
+  startDataRetentionScheduler({
+    enabled: config.DATA_RETENTION_CLEANUP_ENABLED,
+    run: runDataRetention,
+    intervalMs: config.DATA_RETENTION_CLEANUP_INTERVAL_MS,
+  });
   const echoPublisher = createEchoPublisher({
     service: importService,
     store: importStore,

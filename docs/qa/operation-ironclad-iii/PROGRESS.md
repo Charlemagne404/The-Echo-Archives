@@ -1,0 +1,39 @@
+# Operation Ironclad III progress
+
+**Started:** 2026-12-03
+**Verified release target:** `62b57b9fc1d25c2557652d8799e87fc445897308`
+**Worktree:** `/tmp/echo-archives-operation-ironclad-iii-20261203` on `codex/operation-ironclad-iii-20261203`, based on `origin/main` at the verified SHA.
+
+## 2026-12-03 — Baseline and host evidence
+
+- Confirmed `origin/main` is exactly the user-supplied verified release. The canonical checkout remains dirty and untouched.
+- Read the Operation Atlas and Operation Launch reports, including OL-01 through OL-14. See the [remediation register](./REMEDIATION-REGISTER.md).
+- Production and staging health endpoints returned HTTP 200. Production runs `092faa604982ffd229fe0686157c4d275818e303` with 760 shows; staging runs `b65d6060deafb76cc72b6de87a55df9a3737166f` with 752 shows.
+- Root filesystem is currently reported at 83% used, about 80 GiB available. The existing monitor service failed at its unchanged 80% ceiling.
+- Production and staging both run as `echo-archives` (UID 994). The installed staging unit has `PrivateNetwork=no` and no IP filters. Staging logs show its periodic data-retention cleanup is running.
+- Latest local and offsite backup jobs succeeded, but no real local or Restic restore drill has been demonstrated. Protected production configuration and Restic inventory were not readable without interactive sudo.
+- Ran the deployed `./deploy/echo cleanup 8` in preview mode. It identifies old release/runtime trees while retaining current, staging, rollback, and the newest eight releases. No cleanup was applied. All September preflight snapshots remain protected recovery material.
+- `sudo -n` requires a password. Privileged work is consolidated in [the operator handoff](./PRIVILEGED-OPERATOR-HANDOFF.md); independent source and local validation work continues in this worktree.
+- Owner approved preserving existing historical Library aggregates for this release, leaving new Library analytics disabled, and making no scoring or deletion change. Effective production flags still require protected, redacted inspection.
+
+## Current phase
+
+Repository hardening is implemented and focused local tests are green. Host staging installation, service-account/network isolation, actual backup restore drills, protected configuration review, exact-release host staging, migration measurement, disk relief, and rollback rehearsal remain host-owner steps because `sudo -n` requires an interactive password.
+
+## 2026-12-03 — Remediation implementation and local verification
+
+- Added a staging-only retention guard, a dedicated staging account/unit installer, filesystem and private-network fences, and an effective-identity isolation probe. The host unit and account have not been installed.
+- Improved release pruning to preserve inactive runtime overlays whenever mutable content is unique or cannot be proven redundant; cleanup keeps a minimum of eight releases and stale-artifact pruning is age-bounded.
+- Added redacted active-release configuration reporting and local/offsite isolated database-plus-application restore drills. The local drill verifies source backup age before copying and preserves its timestamp. No actual host restore was run.
+- Added migration-transaction and startup-to-health measurements, staging MCP and invalid-Origin smoke coverage, rollback/restart acceptance checks, and an explicit fixture for 760 production shows versus 752 source shows.
+- Focused local results: staging/isolation and operations **38/38 passed**; migration recovery **7/7 passed**; offsite backup workflow **21/21 passed**; the responsive browser test passed independently **1/1** after timing out once in the full run.
+- Final `npm run verify` completed successfully (exit 0) after the restore integrity and catalogue relationship assertions. It built the catalog and pages, passed structure/generated/release-artifact checks and deterministic generation (2,501 generated files; SHA-256 `712eb4068654bac1a0fca31226894cd3f27a2ea4b7b0c0544582c4da48cbf8a2`), passed tools **272/273** (one skip), backend **735/736** (one skip), and all required browser smoke segments. The previously load-sensitive responsive browser test passed in this run (**1/1**, 34.7 seconds).
+- `git diff --check` passes. These are repository verification results only; they do not represent host acceptance.
+- After that full run, final handoff review found that the existing offsite restore bootstrap invokes its runner directly while the file lacked an executable bit. Set it executable and added a regression assertion; the affected staging/operations suite passed **38/38** and offsite workflow suite passed **21/21** afterward. No application runtime code changed after the full run; hosted PR checks will validate the exact commit.
+- First hosted PR verification caught one environment-dependent test setup: the release cleanup floor test called the full Linux deployment prerequisite check, but GitHub Actions provides Node through its tool cache and not `/usr/bin/node`. Production correctly keeps the fixed `/usr/bin/node` host contract. The unit test now overrides only that unrelated prerequisite so it tests the cleanup floor; `npm run test:staging-isolation` passed **38/38** and `npm run test:tools` passed **272/273** (one skip) after the correction. The updated commit is awaiting hosted recheck.
+- The latest host monitor evidence remains red at 83%; the local backup last reported integrity `ok`, zero FK violations, and age 8.83 hours. No host files, services, production data/configuration, backups, or retention state were changed.
+- See the consolidated [privileged operator handoff](./PRIVILEGED-OPERATOR-HANDOFF.md) for the authorized host work that still requires interactive root access.
+
+## Current disposition
+
+The repository candidate is ready for normal PR review. The operation remains **NO-GO** until the root-only host work in the [remediation register](./REMEDIATION-REGISTER.md) is executed and verified. Production remains on its pre-existing release; no deployment, restart, migration, write, configuration change, or retention cleanup occurred.

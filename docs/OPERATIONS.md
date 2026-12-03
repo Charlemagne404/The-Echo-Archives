@@ -427,8 +427,11 @@ optionally apply retention and finally update the success marker. Restore
 verification selects exactly one SQLite backup plus
 `publication/data/archive-stats.json`, restores them beneath a mode-0700
 isolated state directory, checks SQLite integrity and foreign keys, parses the
-JSON file, and removes only that temporary directory. A failed step preserves
-the prior success marker and prevents all retention operations.
+JSON file, starts the exact selected application release against the restored
+database with analytics, retention, integrations, and background jobs off,
+records startup/migration/database-size measurements, and removes only that
+temporary directory. A failed step preserves the prior success marker and
+prevents all retention operations.
 
 The backup script defaults to `ECHO_APPLY_RETENTION=0`. Without an explicit
 systemd drop-in, it preserves every remote snapshot and every local backup. The
@@ -460,28 +463,25 @@ sudo systemctl show echo-archives-offsite-backup.service -p Result -p ExecMainSt
 sudo sed -n '1,2p' /var/lib/echo-archives-monitoring/offsite-backup-success
 ```
 
-Use the full `snapshot_id` from the marker or journal for the separate selected
-restore drill:
+Use the full `snapshot_id` from the marker or journal and the exact installed
+release SHA for the isolated application restore drill. Run the helper shipped
+in that release:
 
 ```bash
-sudo /usr/local/sbin/echo-archives-offsite-restore FULL_64_CHARACTER_SNAPSHOT_ID
+sudo /srv/echo-archives/releases/FULL_40_CHARACTER_RELEASE_SHA/deploy/verify-echo-archives-offsite-restore.sh \
+  FULL_64_CHARACTER_SNAPSHOT_ID FULL_40_CHARACTER_RELEASE_SHA
 ```
 
-Keep retention disabled until that command passes and the owner approves the
-policy. Install the retention drop-in, run one reviewed service execution, and
-enable the daily timer as separate operations:
+The local backup drill uses the same release and verifies freshness against the
+original backup timestamp before making a private restore copy:
 
 ```bash
-sudo install -d -o root -g root -m 0755 /etc/systemd/system/echo-archives-offsite-backup.service.d
-sudo install -o root -g root -m 0644 "${ECHO_SOURCE_ROOT:-/srv/echo-archives/source}/deploy/echo-archives-offsite-backup-retention.conf" /etc/systemd/system/echo-archives-offsite-backup.service.d/retention.conf
-sudo systemctl daemon-reload
-sudo systemctl start echo-archives-offsite-backup.service
-sudo systemctl enable --now echo-archives-offsite-backup.timer
+sudo /srv/echo-archives/releases/FULL_40_CHARACTER_RELEASE_SHA/deploy/verify-echo-archives-local-restore.sh \
+  /var/backups/echo-archives/SELECTED_BACKUP.sqlite FULL_40_CHARACTER_RELEASE_SHA
 ```
 
-If backup, repository check, snapshot, or restore verification fails, leave the
-timer disabled and do not install the retention drop-in. The prior success
-marker and all recovery points remain untouched on those failures.
+These commands verify restored database and application compatibility; they do
+not restore production or enable retention cleanup. Keep retention disabled.
 
 Routine checks:
 
