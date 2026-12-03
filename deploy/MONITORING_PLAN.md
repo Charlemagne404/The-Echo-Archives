@@ -36,7 +36,8 @@ Add local alerts for:
 - backup or discovery timer not enabled/active;
 - newest verified local backup older than 30 hours;
 - newest encrypted off-host snapshot older than 30 hours;
-- root filesystem above 80%, inode use above 80%, or less than 10 GiB free;
+- root filesystem above 75% (advisory warning), above 80% (monitor check
+  failure), inode use above 80%, or less than 10 GiB free;
 - memory pressure, sustained swap growth, or load above the six-core host's normal range;
 - certificate renewal errors;
 - any failed required Echo/Caddy systemd unit (the monitor's own oneshot and the intentionally disabled off-site service are excluded);
@@ -66,6 +67,11 @@ Better Stack-specific repository preparation is checked in as:
 - `deploy/echo-archives-offsite-backup-heartbeat.conf`.
 
 The check validates an explicit set of required systemd units, local and public health semantics, apex identity, the `www` redirect, public TLS lifetime, local backup freshness/integrity, and disk thresholds. Its required-unit set excludes the monitor's own previous failure and a deliberately disabled off-site service, while failed backup or discovery units remain visible. If `echo-archives-offsite-backup.timer` is enabled, the off-site service and its success-marker freshness become required; when the timer is disabled, off-site freshness is intentionally skipped. A successful inactive oneshot is not a failed unit. It warns about a pending reboot.
+
+The root-filesystem disk warning is advisory above 75%; the one-shot monitor
+continues normally until usage exceeds 80% or free space falls below 10 GiB.
+The monitor reports failure at those limits but does not stop or restart the
+production service.
 
 `deploy/final-production-launch-maintenance.sh` currently pins several input hashes that do not match this checkout, so its preflight fails closed until those pins receive a separate review. Its unit-installation path enables and verifies the local-monitor timer; it installs the off-site units without enabling that timer and preserves its existing state only when the Pi Restic configuration is present. It does not run or verify an off-site backup. Local journald checks are useful evidence but do not replace an external observer or alert delivery.
 
