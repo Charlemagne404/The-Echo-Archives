@@ -3,7 +3,9 @@
 **Date:** 2026-12-03
 **Baseline:** `4656c17f8af5c018b36124af4d4d497db5215eac`
 **Candidate:** `codex/echo-production-readiness-20261202` in `/tmp/echo-archives-operation-atlas-20261202`
-**Validated source-fix commit:** `86470566` (`fix: close Atlas validation gaps`), followed by the hermetic browser-capture fix in the final PR head.
+**Validated candidate head:** `d171b20141225b641754b131f731ec005e0e07e3`
+**Integration merge:** `2de048f5d382a2f566fe927e645f578f6d678b29` (PR #11)
+**Earlier source-fix commit:** `86470566` (`fix: close Atlas validation gaps`), followed by the hermetic browser-capture and back-to-top wait fixes in the final PR head.
 **Production status:** Not deployed.
 
 ## Validation environment and scope
@@ -30,7 +32,7 @@ The final required browser runs covered accessibility, creator flow, responsive 
 
 The first full browser pass found four integration mismatches. They were resolved by making developer code samples keyboard-focusable, removing a duplicated creator FAQ block, asserting creator-specific trust text and page metrics, and matching the mobile hero assertion to the existing compact full-page layout. The final full verification passed after those changes.
 
-GitHub's first clean-check run found that the growth browser test rewrote the tracked press screenshot, even though its assertions passed. The test now saves the verification capture under its disposable test directory and separately checks that the packaged press image exists. A subsequent PR-triggered run also exposed a timing race in the back-to-top smoke test: it waited for `scrollY` to change before checking computed opacity, but the scroll handler had not updated the desktop control yet. The test now waits for the control's visible opacity on desktop, as it already does for the mobile state. Both focused browser tests passed (1/1 each), and a second full local `npm run verify` passed after both test-harness fixes. The updated PR head is awaiting GitHub CI.
+GitHub's first clean-check run found that the growth browser test rewrote the tracked press screenshot, even though its assertions passed. The test now saves the verification capture under its disposable test directory and separately checks that the packaged press image exists. A subsequent PR-triggered run also exposed a timing race in the back-to-top smoke test: it waited for `scrollY` to change before checking computed opacity, but the scroll handler had not updated the desktop control yet. The test now waits for the control's visible opacity on desktop, as it already does for the mobile state. Both focused browser tests passed (1/1 each), and a second full local `npm run verify` passed after both test-harness fixes. The final candidate head passed both GitHub verification runs: push run `47012153377` and PR run `47012160643`. Each completed the full verification step and clean-checkout reproduction successfully. The PR run reported one nonblocking warning: `actions/checkout@v4` and `actions/setup-node@v4` declare Node 20 metadata while the GitHub runner forced Node 24. No test or check failed.
 
 ## Mixed public-route load: baseline and candidate
 

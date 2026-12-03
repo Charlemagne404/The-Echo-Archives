@@ -3,6 +3,9 @@
 **Date:** 2026-12-03
 **Base:** `4656c17f8af5c018b36124af4d4d497db5215eac` (`origin/main` at inventory)
 **Candidate branch:** `codex/echo-production-readiness-20261202`
+**Validated candidate head:** `d171b20141225b641754b131f731ec005e0e07e3`
+**Integration PR:** [#11](https://github.com/Charlemagne404/The-Echo-Archives/pull/11)
+**Merge commit on `main`:** `2de048f5d382a2f566fe927e645f578f6d678b29`
 **Candidate worktree:** `/tmp/echo-archives-operation-atlas-20261202`
 
 ## Integrated work
@@ -34,4 +37,4 @@
 
 ## Release status
 
-The isolated candidate source passed full verification, focused browser regressions, deterministic build checks, and baseline/candidate performance profiles. Follow-up test-harness fixes make the growth screenshot capture hermetic and wait for the back-to-top scroll state to settle. Both focused browser tests and full local verification passed after these fixes; GitHub is checking the updated PR head. See [VALIDATION-REPORT.md](./VALIDATION-REPORT.md) for commands, results, measurements, and limits. The release candidate and evidence are on PR #11. Deployment to production is outside the scope of this operation.
+The isolated candidate passed full local verification, focused browser regressions, deterministic build checks, and baseline/candidate performance profiles. The final candidate head `d171b201` passed both GitHub `verify` runs (push run `47012153377`, PR run `47012160643`), including the clean-checkout reproduction step. PR #11 merged through GitHub as `2de048f5`; `git ls-remote origin refs/heads/main` confirmed that exact merge commit on `main`. One nonblocking workflow warning notes that `actions/checkout@v4` and `actions/setup-node@v4` declare Node 20 metadata while the runner forces Node 24. See [VALIDATION-REPORT.md](./VALIDATION-REPORT.md) for commands, results, measurements, and limits. No production deployment or external staging deployment was performed.

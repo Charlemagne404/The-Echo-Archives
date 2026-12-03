@@ -10,6 +10,8 @@
 
 **Integration worktree:** `/tmp/echo-archives-operation-atlas-20261202` on `codex/echo-production-readiness-20261202`
 
+**Final release:** PR #11 merged to `main` as `2de048f5d382a2f566fe927e645f578f6d678b29`; validated candidate head `d171b20141225b641754b131f731ec005e0e07e3`.
+
 This inventory records the Git and filesystem state found before integration, followed by the final workstream dispositions. The tables of original branches, stashes, and worktrees are historical discovery snapshots; their preservation remains intact unless a final release-status note below says otherwise. Dirty worktree content was not assumed to belong to the workstream named by a directory or report.
 
 ## Canonical repository and recovery checkpoint
@@ -127,4 +129,4 @@ All preservation refs are retained. The two Echo Publisher branches preserve ove
 
 ## Preservation and cleanup status
 
-The original dirty feature worktrees, stashes, unrelated clones, unreachable commit refs, and recovery bundle remain preserved. No dirty tree was reset, cleaned, stashed, or overwritten. The only temporary cleanup planned is removal of the detached baseline benchmark worktree and its dependency symlink, both created by this operation; unique or dirty source work remains in place. Historical analytics and all databases remain untouched.
+The original dirty feature worktrees, stashes, unrelated clones, unreachable commit refs, and recovery bundle remain preserved. No dirty tree was reset, cleaned, stashed, or overwritten. The canonical checkout's current porcelain-v2 working paths match the pre-integration checkpoint manifest exactly (155 modified tracked files and 55 untracked paths). The detached baseline benchmark worktree created by Atlas was removed only after confirming its exact baseline SHA and unlinking the operation-created dependency symlink. The integration candidate remains available for evidence; other unique or dirty source work remains in place. Historical analytics and all databases remain untouched.
