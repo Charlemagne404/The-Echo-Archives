@@ -25,7 +25,7 @@ These results verify source behavior in isolated local tests. They do not prove 
 
 ## Open host gates
 
-1. Root filesystem is 79% used with 96 GiB available after removing 22 obsolete release directories (about 13.85 GiB) and regenerable npm/pip caches (about 3 GiB). The unchanged monitor timer has since run and logged `PASS`; usage still misses the below-75% objective. Root-only runtime comparison remains pending. The 4.4 GiB preflight recovery area, `/tmp`, unique work, active data, and backups remain preserved.
+1. Root filesystem is 79% used with 96 GiB available after removing 22 obsolete release directories (about 13.85 GiB) and regenerable npm/pip caches (about 3 GiB). The unchanged monitor timer has since run and logged `PASS`; usage still misses the below-75% objective. Root-only runtime comparison remains pending. Remaining plausible reclaim candidates include 11.57 GiB in orphan runtime snapshots pending integrity-equivalence checks, a 1.5 GiB UV package cache, and 442 MiB of apt downloads. The 4.4 GiB preflight recovery area, `/tmp`, unique work, active data, system journal, and backups remain preserved.
 2. Production and staging still share the `echo-archives` account. The installed staging unit lacks the candidate filesystem and network fences. No host isolation test or staging deployment was run.
 3. No real local or offsite application restore drill was run. The latest monitor evidence reports a verified local backup 11.63 hours old, beyond the six-hour freshness gate.
 4. Effective production configuration remains unread. Its credential values must stay redacted. Analytics/popularity/integration flags and retention safeguards must be recorded before staging acceptance.
