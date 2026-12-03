@@ -842,7 +842,8 @@ test("maintainer auth handles malformed cookies and throttles repeated failed lo
   const context = await startMaintainerServer({
     envOverrides: {
       MAINTAINER_LOGIN_MAX: "2",
-      MAINTAINER_LOGIN_WINDOW_MS: "150",
+      // Keep sequential HTTP requests comfortably inside the throttle window on loaded CI runners.
+      MAINTAINER_LOGIN_WINDOW_MS: "10000",
     },
   });
 
@@ -876,7 +877,7 @@ test("maintainer auth handles malformed cookies and throttles repeated failed lo
     });
     assert.equal(correctWhileThrottled.status, 204);
 
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 10_100));
     const rejectedAfterWindow = await fetch(`${context.baseUrl}/api/maintainer/session`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

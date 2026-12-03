@@ -1588,6 +1588,9 @@ test("checked-in service and proxy retain production hardening", () => {
   assert.match(stagingService, /^ReadWritePaths=\/srv\/echo-archives\/runtime\/staging\/current\/catalog-src\/shows$/m);
   assert.match(stagingService, /^ReadWritePaths=\/srv\/echo-archives\/runtime\/staging\/current\/catalog-src\/collections$/m);
   assert.match(stagingService, /^ReadWritePaths=\/srv\/echo-archives\/runtime\/staging\/current\/catalog-src\/reviews$/m);
+  assert.match(stagingService, /^ProtectProc=ptraceable$/m);
+  assert.match(stagingService, /^InaccessiblePaths=-\/var\/lib\/echo-archives -\/var\/backups\/echo-archives -\/srv\/echo-archives\/runtime\/production -\/srv\/echo-archives\/shared\/env\/production\.env$/m);
+  assert.doesNotMatch(stagingService, /^ReadWritePaths=.*(?:\/var\/lib\/echo-archives(?:\/|$)|\/var\/backups\/echo-archives|\/runtime\/production|\/env\/production\.env)/m);
   const releaseCommon = read("deploy/release-common.sh");
   const runtimeMutablePaths = read("deploy/runtime-mutable-paths.sh");
   for (const path of ["catalog-src/shows", "catalog-src/collections", "catalog-src/reviews"]) {
