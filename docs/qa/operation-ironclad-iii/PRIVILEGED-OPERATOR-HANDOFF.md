@@ -108,21 +108,19 @@ cleanup.
 
 ## 3. Install staging isolation and deploy the exact candidate SHA
 
-The installer backs up the prior staging environment and unit, creates a
-dedicated staging identity with fresh random local secrets, fences production
-paths, enables a private network namespace, and stops/replaces staging only.
-It checks that production's PID and active state did not change:
-
-It preserves the current staging database and stores a private integrity-
-checked copy with its host-unit backup. Confirm that database is synthetic or
-appropriately sanitized before deployment. If its provenance is unknown, stop
-and seed only staging with synthetic records; never copy production database
-contents into staging.
+The latest host evidence does not establish the staging database's provenance.
+Use the fresh-database option below. The installer stops staging, creates a
+private integrity-checked SQLite backup, byte-compares copies of the original
+database and any WAL/SHM/journal sidecars in its root-only backup directory,
+then removes those files from the active staging state path. The exact release
+initializes a fresh community database on first startup. The old staging data
+remains protected for recovery and is not loaded by the candidate service.
+The installer creates a dedicated staging identity with fresh random local
+secrets, fences production paths, enables a private network namespace, and
+checks that production's PID and active state did not change.
 
 ```bash
-sudo /usr/bin/node "$REPO/tools/check-database-backup.js" \
-  --file /var/lib/echo-archives-staging/community.sqlite --max-age-hours 876000
-sudo "$REPO/deploy/install-staging-isolation.sh"
+sudo "$REPO/deploy/install-staging-isolation.sh" --fresh-community-database
 "$REPO/deploy/echo" staging "$CANDIDATE_SHA"
 "$REPO/deploy/echo" verify-staging-isolation
 "$REPO/deploy/echo" smoke --crawl

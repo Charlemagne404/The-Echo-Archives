@@ -26,7 +26,18 @@ fail() {
   exit 1
 }
 
-for command_name in chown chmod cp date find getent grep id install mv node passwd realpath setfacl stat systemctl systemd-analyze useradd; do
+STAGING_DATABASE_MODE=preserve
+if [[ "$#" -gt 1 ]]; then
+  fail "usage: install-staging-isolation.sh [--fresh-community-database]"
+fi
+if [[ "$#" -eq 1 ]]; then
+  case "$1" in
+    --fresh-community-database) STAGING_DATABASE_MODE=fresh ;;
+    *) fail "usage: install-staging-isolation.sh [--fresh-community-database]" ;;
+  esac
+fi
+
+for command_name in chown chmod cmp date find getent grep id install node passwd realpath rm setfacl stat systemctl systemd-analyze useradd; do
   command -v "${command_name}" >/dev/null 2>&1 || fail "required command is missing: ${command_name}"
 done
 
@@ -101,15 +112,62 @@ env -i PATH=/usr/bin:/bin NODE_ENV=production ECHO_ENV_FILE="${STAGING_ENV_CANDI
 
 systemd-analyze verify "${SCRIPT_ROOT}/echo-archives-staging.service" || fail "staging unit verification failed"
 
-# Stop and replace only staging. Its SQLite file and overlays are preserved.
+# Stop and replace only staging. Its SQLite file and overlays are preserved by default.
 systemctl stop "${STAGING_SERVICE}"
-if [[ -e "${STAGING_DATABASE}" || -L "${STAGING_DATABASE}" ]]; then
-  [[ -f "${STAGING_DATABASE}" && ! -L "${STAGING_DATABASE}" ]] || fail "staging database is not a regular file"
+STAGING_DATABASE_PRESENT=false
+STAGING_DATABASE_SIDECARS_PRESENT=false
+for database_file in \
+  "${STAGING_DATABASE}" \
+  "${STAGING_DATABASE}-wal" \
+  "${STAGING_DATABASE}-shm" \
+  "${STAGING_DATABASE}-journal"; do
+  if [[ -e "${database_file}" || -L "${database_file}" ]]; then
+    [[ -f "${database_file}" && ! -L "${database_file}" ]] ||
+      fail "staging database or SQLite sidecar is not a regular file"
+    if [[ "${database_file}" == "${STAGING_DATABASE}" ]]; then
+      STAGING_DATABASE_PRESENT=true
+    else
+      STAGING_DATABASE_SIDECARS_PRESENT=true
+    fi
+  fi
+done
+if [[ "${STAGING_DATABASE_SIDECARS_PRESENT}" == true && "${STAGING_DATABASE_PRESENT}" != true ]]; then
+  fail "staging SQLite sidecars exist without the database; preserve and inspect them before continuing"
+fi
+if [[ "${STAGING_DATABASE_PRESENT}" == true ]]; then
   STAGING_DB_BACKUP="${BACKUP_DIR}/staging-community-before-isolation.sqlite"
   env -i PATH=/usr/bin:/bin NODE_ENV=production \
     /usr/bin/node "${REPO_ROOT}/tools/backup-database.js" \
     --source "${STAGING_DATABASE}" --destination "${STAGING_DB_BACKUP}" ||
     fail "could not create and integrity-check a private staging database copy"
+  if [[ "${STAGING_DATABASE_MODE}" == fresh ]]; then
+    STAGING_DATABASE_ARCHIVE="${BACKUP_DIR}/staging-community-original"
+    install -d -o root -g root -m 0700 "${STAGING_DATABASE_ARCHIVE}"
+    for database_file in \
+      "${STAGING_DATABASE}" \
+      "${STAGING_DATABASE}-wal" \
+      "${STAGING_DATABASE}-shm" \
+      "${STAGING_DATABASE}-journal"; do
+      if [[ -e "${database_file}" ]]; then
+        archived_file="${STAGING_DATABASE_ARCHIVE}/$(basename "${database_file}")"
+        install -o root -g root -m 0600 -- "${database_file}" "${archived_file}" ||
+          fail "could not preserve the original staging database and SQLite sidecars"
+        cmp -s -- "${database_file}" "${archived_file}" ||
+          fail "preserved staging database or SQLite sidecar failed byte comparison"
+      fi
+    done
+    for database_file in \
+      "${STAGING_DATABASE}" \
+      "${STAGING_DATABASE}-wal" \
+      "${STAGING_DATABASE}-shm" \
+      "${STAGING_DATABASE}-journal"; do
+      if [[ -e "${database_file}" ]]; then
+        rm -- "${database_file}" || fail "could not prepare an empty staging community database"
+      fi
+    done
+    [[ ! -e "${STAGING_DATABASE}" && ! -L "${STAGING_DATABASE}" ]] ||
+      fail "original staging database remains at the active path"
+  fi
 fi
 if find "${STAGING_STATE}" -xdev -type l -print -quit | grep -q .; then
   fail "staging state contains a symlink; refusing recursive ownership change"
@@ -158,3 +216,9 @@ printf '%s\n' \
   "Staging remains stopped until the exact release is deployed with ./deploy/echo staging <verified-sha>." \
   "Protected staging-unit/environment copies are in ${BACKUP_DIR}." \
   "Production remained active with PID ${PRODUCTION_PID_AFTER}."
+if [[ "${STAGING_DATABASE_MODE}" == fresh ]]; then
+  printf '%s\n' \
+    "Staging will initialize a fresh community database on first startup; the prior database and SQLite sidecars are preserved in the root-only installer backup."
+else
+  printf '%s\n' "The existing staging community database and SQLite sidecars were preserved."
+fi

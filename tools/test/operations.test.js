@@ -2002,9 +2002,16 @@ test("checked-in service and proxy retain production hardening", () => {
   assertOrdered(stageInstaller, [
     'systemctl stop "${STAGING_SERVICE}"',
     "tools/backup-database.js",
+    'install -o root -g root -m 0600 -- "${database_file}" "${archived_file}"',
+    'cmp -s -- "${database_file}" "${archived_file}"',
+    'rm -- "${database_file}"',
     'chown -R "${STAGING_USER}:${STAGING_GROUP}" "${STAGING_STATE}"',
     'install -o root -g root -m 0600 "${STAGING_ENV_CANDIDATE}" "${STAGING_ENV_FILE}"',
   ]);
+  assert.match(stageInstaller, /--fresh-community-database/);
+  assert.match(stageInstaller, /SQLite sidecars exist without the database/);
+  assert.match(stageInstaller, /install -d -o root -g root -m 0700 "\$\{STAGING_DATABASE_ARCHIVE\}"/);
+  assert.match(stageInstaller, /Staging will initialize a fresh community database on first startup/);
   assert.match(stageInstaller, /id -Gn "\$\{STAGING_USER\}"\)" == "\$\{STAGING_GROUP\}"/);
   assert.match(stageInstaller, /passwd -S "\$\{STAGING_USER\}"/);
   assert.doesNotMatch(stageInstaller, /mv -- "\$\{source_file\}"/);
