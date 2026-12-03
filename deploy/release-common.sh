@@ -782,7 +782,7 @@ assert_staging_isolation() {
     return 1
   }
   [[ "${address_families}" == "AF_INET AF_INET6" ]] || {
-    log "ERROR: staging must not be able to open host Unix-domain sockets" >&2
+    log "ERROR: staging must allow only IPv4/IPv6 socket(2) address families" >&2
     return 1
   }
   getent passwd "${STAGING_RUNTIME_USER}" >/dev/null || {
