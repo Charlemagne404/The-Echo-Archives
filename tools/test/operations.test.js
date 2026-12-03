@@ -135,7 +135,7 @@ esac
         encoding: "utf8",
         env: {
           ...process.env,
-          PATH: `${fakeBin}:/usr/bin:/bin`,
+          PATH: `${fakeBin}:${process.env.PATH}`,
           APP_RELEASE_ROOT: path.join(fixture, "missing-release"),
           WARN_DISK_PERCENT: "75",
           MAX_DISK_PERCENT: "80",
