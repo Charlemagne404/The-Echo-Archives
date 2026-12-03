@@ -12,13 +12,24 @@
 - Created the isolated integration worktree `/tmp/echo-archives-operation-atlas-20261202` on `codex/echo-production-readiness-20261202`, based on verified `origin/main`.
 - No production resource, database, service, network configuration, or analytics data was accessed or changed. The ignored local SQLite database was left untouched. No integration code or tests have run yet.
 
+## 2026-12-03 — integration and validation
+
+- Reconciled the Canopy public API/feeds/embeds/MCP work, Booki's local Library privacy behavior, UI and creator/detail refinements, the reviewed editorial catalogue update, and selected Cathedral submission/retention work in the isolated candidate. The separate Phase 3 branch and sensitive generated reports remain excluded and preserved.
+- Integrated candidate is `codex/echo-production-readiness-20261202` in `/tmp/echo-archives-operation-atlas-20261202`. The source-fix commit `86470566` closes the final validation gaps; operation reports are being committed next.
+- Candidate fixes found during validation include My Shows analytics/URL privacy, server/client show-render errors, sitemap and feed-check expectations, keyboard access for developer code samples, and compact creator-page content. Browser tests were updated to reflect page-specific trust metrics and the actual mobile hero contract.
+- Final `npm run verify` passed: 267 tool tests (266 passed, 1 skipped), 731 backend tests (730 passed, 1 skipped), 125 browser tests across 17 suites, deterministic output for 2,501 generated files, and passing data, release-artifact, and link checks. Four mismatches from the first browser pass were resolved; the focused browser rerun passed 37/37.
+- Fresh mixed-load comparisons used two 32-concurrent/500-request trials on built baseline and candidate trees. Average throughput was 78.2 versus 118.5 requests/s, p95 was 1,024.9 versus 663.4 ms, and final server RSS averaged 505.6 versus 349.6 MiB. Candidate startup was slower in both runs; cold concurrent show-page renders retain a multi-second tail.
+- A deterministic synthetic 25k-show benchmark and Chromium mobile run completed on both trees; peak RSS was 1,997 versus 1,974 MiB, search averages/p95 were close, and 390×844 mobile output had no horizontal overflow. Candidate-only 25k route and memory/GC profiles also passed. Full measurements and limits are in [VALIDATION-REPORT.md](./VALIDATION-REPORT.md).
+- No production resources or databases were accessed or changed. External staging isolation was not established; browser and backend validation run locally with disposable data.
+
 ### Current milestone
 
-Phase I inventory is drafted and the turn-diff snapshots are classified as earlier full-tree checkpoints. The precise implementation set needs an evidence-backed selection before code integration. Preserve all original dirty worktrees and stashes.
+Candidate integration and local validation are complete. The source-fix commit is in place; report commit, push, protected merge to `main`, and post-merge state recording remain.
 
 ### Next actions
 
-1. Compare candidate diffs in a dependency order: submission/retention foundations, publisher and public routes, Canopy API/discovery, Library/privacy, UI, then editorial/catalogue and operations documentation.
-3. Keep historical analytics untouched; resolve its behavior from source/docs and record any data-owner decision still required.
-4. Build the consolidated candidate only in this integration worktree, preserving original branches and worktrees.
-5. Run isolated validation after reviewing package scripts and their write effects.
+1. Review the final candidate diff and all operation reports; update the release checklist with completed evidence.
+2. Commit the validated source/generated changes and the release reports; repeat focused consistency checks after documentation edits.
+3. Push the candidate and merge through the repository's protected workflow; record the exact PR and commit IDs.
+4. Record the final handoff and inspect canonical/preserved worktree state without disturbing dirty or unique work.
+5. Remove only the temporary baseline benchmark worktree and dependency symlink created for this validation; preserve all original dirty or unique work.

@@ -2,13 +2,15 @@
 
 **Recorded:** 2026-12-02
 
+**Updated:** 2026-12-03
+
 **Canonical repository:** `/home/charlie/echo-archives`
 
 **Verified release baseline:** `4656c17f8af5c018b36124af4d4d497db5215eac` (`origin/main`)
 
 **Integration worktree:** `/tmp/echo-archives-operation-atlas-20261202` on `codex/echo-production-readiness-20261202`
 
-This inventory records the Git and filesystem state found before integration. Classifications are preliminary until the candidate diffs are reconciled and validated. Dirty worktree content was not assumed to belong to the workstream named by a directory or report.
+This inventory records the Git and filesystem state found before integration, followed by the final workstream dispositions. The tables of original branches, stashes, and worktrees are historical discovery snapshots; their preservation remains intact unless a final release-status note below says otherwise. Dirty worktree content was not assumed to belong to the workstream named by a directory or report.
 
 ## Canonical repository and recovery checkpoint
 
@@ -29,7 +31,7 @@ Before writing project files, a recovery snapshot was created at `/tmp/operation
 | `/tmp/echo-archives-ui-overhaul-20261201` | `codex/echo-ui-overhaul-20261201` / `4656c17f` | 43 tracked changes, 7 untracked; no unique commits | Browse/show/entity/creator/maintainer polish, trust bar, runtime render cache and tests. Production-intended candidate; overlaps Booki, Canopy, and canonical WIP. |
 | `/tmp/echo-archives-booki-improvements-20261202` | `codex/booki-inspired-echo-improvements-20261202` / `4656c17f` | 39 tracked changes, 5 untracked; no unique commits | Private My Shows and Library backup/restore/discovery behavior. Production-intended candidate; reconcile Merge semantics and historical analytics handling with UI and current code. |
 | `/tmp/echo-archives-growth-platform-20261201` | `codex/echo-growth-platform-20261201` / `e71d357b` | Clean; one commit ahead | Operation Canopy: public API/OpenAPI, RSS/OPML, embeds, MCP, research explorer, developer/press pages. Production-intended candidate, subject to route/cache/security reconciliation. |
-| `/home/charlie/echo-archives-phase3-final` | `codex/echo-submission-phase3-final-20261125` / `222f9f86` | Clean; six commits ahead and matches remote branch | Submission queue modernization plus privacy/release-readiness follow-ups. Production-intended candidate; reconcile its older retention defaults with Cathedral policies. |
+| `/home/charlie/echo-archives-phase3-final` | `codex/echo-submission-phase3-final-20261125` / `222f9f86` | Clean; six commits ahead and matches remote branch | Submission queue modernization plus privacy/release-readiness follow-ups. Production-intended code candidate; reconcile retention defaults with Cathedral policies. Its committed production-reconciliation and redaction dry-run JSON reports contain record identifiers and one IP-like value; preserve the branch, but do not copy those generated reports into the release tree without sanitization. |
 | `/home/charlie/echo-archives-submission-modernization` | `codex/submission-queue-modernization-20261125` / `c2afbc9d` | Clean; three commits ahead, reachable through Phase 3 branch | Earlier submission modernization history. Preserve for attribution; Phase 3 is the fuller candidate. |
 | `/tmp/echo-archives-operation-atlas-20261202` | `codex/echo-production-readiness-20261202` / `4656c17f` | New clean integration worktree | Isolated integration and reports, based on the verified latest `origin/main`. |
 
@@ -106,23 +108,23 @@ All preservation refs are retained. The two Echo Publisher branches preserve ove
 - The supplied Maintainer Overhaul commit `783664849077bb18726362348c8e67548eae540f`, its named branch, and its old worktree were absent from the canonical repository and every Echo-specific clone checked. The object was not present in those object stores. No implementation can be recovered from that pointer alone.
 - The canonical Git repository also has 18 internal `refs/codex/turn-diffs/*` references pointing to nine distinct tree snapshots (2026-11-26 through 2026-12-02): `9da3ed09` (1 ref), `679baf69` (2), `7f901f48` (2), `3a1f7116` (6), `d2b52faf` (1), `d718d2a2` (1), `978fdf6e` (3), `c68c0b6f` (1), and `7ba1e8f9` (1). Each differs from `origin/main` on 54–210 safe paths, but every path exists in today’s working tree and no changed snapshot file matches today’s later WIP bytes. These are earlier full-tree checkpoints, not additional paths to integrate. They remain in the verified 65-ref recovery bundle as provenance and must not be merged wholesale.
 
-## Workstream classification and integration requirements
+## Final workstream disposition
 
-| Workstream | Preliminary classification | Required handling |
+| Workstream | Disposition | Evidence / remaining handling |
 | --- | --- | --- |
-| Operation Canopy | Production-intended, largely complete | Retain API, feeds, embeds, MCP, and discovery pages after merging routes/manifests/sitemap/build behavior with current server and generated content. Re-run security/API tests on the integrated candidate. Scoped branch test reported 6/6 growth-platform tests and `git diff --check`; browser suite was not rerun because its test writes a tracked screenshot. |
-| UI Overhaul | Production-intended, incomplete pending integration | Preserve compact archive identity; reconcile show/entity rendering, cache boundaries, creator profiles, trust bar, maintainer navigation, footer configuration, and responsive behavior with Booki and current WIP. Its report claims a prior `npm run verify` and profiling; not independently rerun. |
-| Booki improvements | Production-intended, incomplete pending integration | Keep My Shows and Library local/private, preserve backup data, and settle the explicit Merge rule (`existing-local-entry-wins`) against the old base test and UI branch. Stop new Library analytics emissions; leave all historical data untouched pending review. |
-| Editorial review updates | Production-intended data candidate, pending content-integrity review | Verify every new review, show field, rating/collection relationship and generated artifact. Explain and validate removal of the two prior review companions before integrating; preserve existing published content unless a correction is supported. |
-| Operation Cathedral | Production-intended WIP with incomplete independent verification | Review the newest canonical WIP against intermediate snapshots. Importer-copy cleanup is fixed at 90 days after valid terminal closure; listener-intake personal data remains a separate 180-day policy. Cleanup is disabled. The report says isolated verify stages passed (265 tools, one skip; 720 backend; 124 required browser checks), but the parent process exit code was not captured; rerun in Atlas. No production data/service or host backup was touched. |
-| Submission Phase 3 | Production-intended candidate, pending reconciliation | Review all six commits and tests against Cathedral’s idempotency, events, retention, route-origin and store changes. Older 180-day generic defaults must not override separate 90-day importer-copy and 180-day intake rules. |
-| Discovery relevance packets | Experimental/research only | Preserve packets and schemas as evaluator tooling. No human relevance judgments exist; do not change production ranking or claim relevance improvement. |
-| Operation Ironclad/off-site backup changes | Production-intended operational candidate, pending owner/host evidence | Review scripts, root-owned authorization, no-prune defaults and restore verification. Do not enable timers, install privileged services, access production Restic, or modify host configuration. |
-| Discord activity notifications | Privacy-sensitive and blocked | Keep remote preservation branch; do not activate or integrate outbound analytics notifications without a separate product/privacy decision. |
-| Old Publisher repair and Amazon Music prototypes | Historical/possibly superseded | Compare behavior with current publisher. Treat repair scripts as one-time data operations; do not run against production or import wholesale. |
-| Legacy 20-show import stash | Unreviewed draft content | Preserve for provenance; do not publish or overwrite canonical records without show-by-show source verification. |
-| Maintainer Overhaul | Missing/unrecoverable from supplied pointer | Document as unavailable; investigate only if a new valid worktree/commit pointer is supplied. |
+| Operation Canopy | Integrated and fully verified in the release candidate | Public API, RSS/OPML, embeds, MCP, developer/research/press routes, route manifests, sitemap and generated content reconciled; full verification and route/security tests passed. |
+| UI Overhaul | Integrated and fully verified in the release candidate | Browse/show/creator/maintainer work and responsive/cache updates reconciled with Library and public route behavior. Show rendering issues found by browser tests were fixed; the final full verification passed. |
+| Booki improvements | Integrated and fully verified in the release candidate | My Shows, local Library/backup behavior, merge semantics, URL privacy, and suppression of new Library analytics passed targeted browser and full verification. Historical analytics remains unchanged. |
+| Editorial review updates | Integrated and fully verified in the release candidate | Catalogue relationships and companions were reviewed; generated output contains 752 shows, 54 collections, and 9 review companions. Edict Zero FIS factual metadata stays separate from its editorial review/rating. |
+| Operation Cathedral / canonical dirty WIP | Selected source and operational code integrated and verified | Submission idempotency/events, route-origin safeguards, and separate importer-copy/listener-intake retention controls were reconciled. Cleanup stays disabled. Candidate migrations ran only on disposable test databases; no production DB or host backup was touched. |
+| Submission Phase 3 | Preserved; excluded from release | Its generic 180-day content redaction conflicts with the distinct 90-day importer-copy and 180-day intake rules. Sensitive generated JSON reports containing identifiers and an IP-like value stay out of the candidate. |
+| Discovery relevance packets | Experimental/research only | Packets and schemas remain preserved as evaluator tooling. There are no human relevance judgments; production ranking was not changed based on these packets. |
+| Operation Ironclad/off-site backup changes | Preserved; not activated or deployed | Source-level operational work remains separate pending owner/host evidence. No timers/services were enabled and production Restic or host configuration was not accessed. |
+| Discord activity notifications | Preserved; excluded | No outbound analytics notifications were activated or integrated without a separate product/privacy decision. |
+| Old Publisher repair and Amazon Music prototypes | Preserved as historical work | No one-time repair or data operation was run; current publisher behavior was retained. |
+| Legacy 20-show import stash | Preserved as unreviewed draft content | Draft records were not published or used to overwrite catalogue metadata. |
+| Maintainer Overhaul | Missing/unrecoverable from supplied pointer | The named commit/branch/object was absent from all examined checkouts; no implementation was guessed or recreated. |
 
-## Initial disposition
+## Preservation and cleanup status
 
-No feature branch or worktree has been deleted. No dirty tree has been reset, cleaned, stashed, or overwritten. Integration work will proceed only in the Atlas worktree. Remaining Phase I follow-up is to compare the latest Cathedral variant and privacy-sensitive analytics semantics against source/tests, then keep this inventory synchronized with any newly discovered evidence.
+The original dirty feature worktrees, stashes, unrelated clones, unreachable commit refs, and recovery bundle remain preserved. No dirty tree was reset, cleaned, stashed, or overwritten. The only temporary cleanup planned is removal of the detached baseline benchmark worktree and its dependency symlink, both created by this operation; unique or dirty source work remains in place. Historical analytics and all databases remain untouched.
