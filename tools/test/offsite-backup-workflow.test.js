@@ -7,6 +7,7 @@ const test = require("node:test");
 
 const {
   RETENTION,
+  inspectResticSnapshotInventory,
   isRetentionAuthorized,
   runAuthorizedOffsiteBackupWorkflow,
   runOffsiteBackupWorkflow,
@@ -450,9 +451,75 @@ test("restore verification selects only the SQLite and archive-stats files and r
     assert.equal(result.database, "database/echo-test.sqlite");
     assert.equal(result.publicationJson, "valid");
     assert.equal(result.application.startupMs, 120);
+    assert.ok(Number.isSafeInteger(result.restoreDrillDurationMs) && result.restoreDrillDurationMs >= 0);
     assert.equal(applicationChecks, 1);
     assert.equal(fs.existsSync(restoredRoot), false);
   });
+});
+
+test("offsite snapshot inventory validates required files and emits only sanitized summaries", async () => {
+  const newestId = "d".repeat(64);
+  const olderId = "e".repeat(64);
+  const recoveryRoot = "/var/lib/echo-archives-monitoring/recovery";
+  const calls = [];
+  const inventory = await inspectResticSnapshotInventory({
+    expectedHost: HOST,
+    runResticCommand: async (args) => {
+      calls.push(args);
+      if (args[0] === "snapshots") {
+        return JSON.stringify([
+          { id: olderId, time: "2026-12-01T04:05:00Z", hostname: "old-host", tags: ["echo-archives"], paths: [recoveryRoot] },
+          { id: newestId, time: "2026-12-03T04:05:00Z", hostname: HOST, tags: ["echo-archives"], paths: [recoveryRoot] },
+        ]);
+      }
+      assert.deepEqual(args, ["ls", "--json", newestId]);
+      return [
+        { struct_type: "snapshot", id: newestId, paths: [recoveryRoot] },
+        { struct_type: "node", type: "file", path: `${recoveryRoot}/database/community-2026-12-03.sqlite` },
+        { struct_type: "node", type: "file", path: `${recoveryRoot}/publication/data/archive-stats.json` },
+      ].map((entry) => JSON.stringify(entry)).join("\n");
+    },
+  });
+  assert.deepEqual(inventory, [
+    {
+      snapshotId: newestId,
+      time: "2026-12-03T04:05:00Z",
+      hostMatches: true,
+      databasePresent: true,
+      archiveStatsPresent: true,
+    },
+    {
+      snapshotId: olderId,
+      time: "2026-12-01T04:05:00Z",
+      hostMatches: false,
+      databasePresent: false,
+      archiveStatsPresent: false,
+    },
+  ]);
+  assert.equal(calls.filter((args) => args[0] === "ls").length, 1);
+  assert.doesNotMatch(JSON.stringify(inventory), /community-|archive-stats|hostname|recoveryRoot|\/var\/lib/);
+});
+
+test("offsite inventory refuses a snapshot listing that escapes its recovery root", async () => {
+  const recoveryRoot = "/var/lib/echo-archives-monitoring/recovery";
+  await assert.rejects(inspectResticSnapshotInventory({
+    expectedHost: HOST,
+    runResticCommand: async (args) => {
+      if (args[0] === "snapshots") {
+        return JSON.stringify([{
+          id: SNAPSHOT_ID,
+          time: "2026-12-03T04:05:00Z",
+          hostname: HOST,
+          tags: ["echo-archives"],
+          paths: [recoveryRoot],
+        }]);
+      }
+      return [
+        { struct_type: "snapshot", id: SNAPSHOT_ID, paths: [recoveryRoot] },
+        { struct_type: "node", type: "file", path: "/etc/private.sqlite" },
+      ].map((entry) => JSON.stringify(entry)).join("\n");
+    },
+  }), /escaped the selected recovery root/);
 });
 
 test("selected restore verifier works with an isolated local Restic repository", async (context) => {
@@ -511,6 +578,20 @@ test("selected restore verifier works with an isolated local Restic repository",
     });
     assert.equal(restored.databaseIntegrity, "ok");
     assert.equal(restored.publicationJson, "valid");
+    assert.ok(Number.isSafeInteger(restored.restoreDrillDurationMs) && restored.restoreDrillDurationMs >= 0);
+    const inventory = await inspectResticSnapshotInventory({
+      expectedHost: os.hostname(),
+      runResticCommand: runRestic,
+    });
+    assert.equal(inventory.length, 1);
+    assert.equal(inventory[0].snapshotId, summary.snapshot_id);
+    assert.match(inventory[0].time, /^\d{4}-\d{2}-\d{2}T/);
+    assert.equal(inventory[0].hostMatches, true);
+    assert.equal(inventory[0].databasePresent, true);
+    assert.equal(inventory[0].archiveStatsPresent, true);
+    assert.deepEqual(Object.keys(inventory[0]).sort(), [
+      "archiveStatsPresent", "databasePresent", "hostMatches", "snapshotId", "time",
+    ]);
     assert.equal(fs.readdirSync(fixture.options.stateDir).some((entry) => entry.startsWith("restore-verify.")), false);
   } finally {
     for (const [name, value] of Object.entries(prior)) {
