@@ -78,3 +78,24 @@ This file contains dated, redacted host observations. It does not contain produc
 | Recovery evidence limits | The offsite log verifies selected files from an actual Restic snapshot, not an isolated application restore. Full local/remote inventories and coverage, isolated application compatibility, and application RTO remain unverified. The observed local/offsite backup-point ages are 12.77h/about 12h; these are measured ages, not demonstrated maximum RPO. |
 | Host services | Production remained active as `echo-archives` PID 3859 on `092faa604982ffd229fe0686157c4d275818e303`; public and local health were healthy with 760 records. Staging remained active as `echo-archives` PID 3863 on `b65d6060deafb76cc72b6de87a55df9a3737166f`, with 752 records and `PrivateNetwork=no`, `PrivateIPC=no`. |
 | Privilege and actions | `sudo -n` still requires a password. These checks were read-only; no service, production data/configuration, backup, or retention state changed. |
+
+## 2026-12-03 latest host state (after 16:28 CET monitor run)
+
+| Check | Observation |
+| --- | --- |
+| Filesystem and monitor | At 16:28 CET, `/` reported 78% used and 100 GiB available (down from the earlier 79% observation; the intervening change is unattributed). The 16:28:25 local monitor run exited successfully and logged `PASS` at the unchanged threshold. Usage remains above the 75% target. |
+| Runtime cleanup preview | The dry-run at 16:28:39 reported 12 staging and 19 production orphan runtime candidates. Every comparison failed closed because interactive sudo is unavailable; no runtime or release files were removed. The previous 11.57 GiB orphan-size estimate needs a fresh root-capable measurement before apply. |
+| Runtime inventory limits | Unprivileged enumeration found 20 staging and 24 production runtime directories. Production runtime size traversal was denied for protected importer-state paths, so the partial unprivileged `du` output is not a full size estimate. |
+| Staging background job | Staging journal continues to record `privacy_retention_cleanup` runs about every five minutes. Redacted summaries report `profileMetadataRedacted=34` and zero submission deletions or analytics event/visitor deletions. No profile contents were read. Staging data provenance is still unverified; the running staging unit has not been replaced by the candidate unit that disables cleanup and other jobs. |
+| Services and privilege | Production remained active on PID 3859 at its existing release and public health returned healthy. Staging remained active on PID 3863, same shared account, with `PrivateNetwork=no` and `PrivateIPC=no`. `sudo -n` still requires a password. No cleanup was applied and no production or staging service was restarted. |
+
+## 2026-12-03 owner-run storage cleanup and opportunity review (17:17 CET recheck)
+
+| Check | Observation |
+| --- | --- |
+| Root cleanup result | Owner completed Section 1 with the merged cleanup fix. Git verification, cleanup preview/apply, and apt-cache cleanup completed. The apply removed no additional runtime directories: remaining candidates contained unique or unverifiable mutable data and were preserved. No production service or data/configuration was changed. |
+| Filesystem and monitor | A read-only recheck reports `/` at 78% used, 346 GiB used, and 99 GiB available. The unchanged local monitor reports `Result=success`, `ExecMainStatus=0`; public production health returned `{"ok":true,"status":"ok"}`. The below-75% objective remains unmet. |
+| Apt and release storage | `/var/cache/apt/archives` is 20 KiB after the owner-run clean. `/srv/echo-archives/releases` is 7.1 GiB after earlier release pruning. The 4.4 GiB preflight area remains protected. |
+| Remaining caches | `/home/charlie/.cache` totals 17 GiB: Playwright 6.0 GiB, Midas reliability 5.3 GiB, Codex runtimes 1.9 GiB, UV 1.5 GiB, with smaller project caches. These support browser verification, project tooling, or Codex runtimes; no cache was deleted. An attempted UV-cache recursive removal was rejected by the terminal safety review; no UV-specific cache-clean command is installed, so the 1.5 GiB cache remains intact. |
+| Temporary work and journals | `/tmp` totals 23 GiB and includes the 1.5 GiB Operation Atlas recovery directory plus distinct verification/work trees; these were not removed. The system journal uses 2.0 GiB; effective journald settings are `SystemMaxUse=2G`, `SystemKeepFree=5G`, and `MaxRetentionSec=60day`, so the journal is already at its configured size cap. No vacuum or retention change was performed. |
+| Remaining storage disposition | The root-run release cleanup found no further safely removable runtime snapshots. No new exact-size candidate with verified duplicate content was established; preserve remaining caches, worktrees, preflight data, runtime overlays, journals, and backups. |
