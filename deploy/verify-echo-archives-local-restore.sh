@@ -62,6 +62,8 @@ NODE
 RESTORE_ROOT="$(mktemp -d /var/lib/echo-archives-monitoring/restore-verify.local.XXXXXX)"
 install -d -o root -g root -m 0700 "${RESTORE_ROOT}/database"
 RESTORE_DATABASE="${RESTORE_ROOT}/database/community.sqlite"
+drill_started_ns="$(/usr/bin/node -e 'process.stdout.write(process.hrtime.bigint().toString())')" ||
+  fail "could not start monotonic restore-drill timing"
 source_check_output="$(
   /usr/bin/node "${APP_RELEASE_ROOT}/tools/check-database-backup.js" \
     --file "${BACKUP_FILE}" \
@@ -98,8 +100,17 @@ NODE
 )" || fail "backup and isolated copy checks did not agree"
 IFS=$'\t' read -r podcast_count backup_age_hours <<<"${restore_summary}"
 
-/bin/bash "${APP_RELEASE_ROOT}/deploy/run-isolated-restored-application.sh" \
-  "${RESTORE_DATABASE}" "${podcast_count}" "${RESTORE_ROOT}"
+application_output="$(/bin/bash "${APP_RELEASE_ROOT}/deploy/run-isolated-restored-application.sh" \
+  "${RESTORE_DATABASE}" "${podcast_count}" "${RESTORE_ROOT}")" ||
+  fail "isolated application validation failed"
+printf '%s\n' "${application_output}"
+restore_drill_duration_ms="$(/usr/bin/node - "${drill_started_ns}" <<'NODE'
+const startedAt = BigInt(process.argv[2] || "0");
+const elapsed = process.hrtime.bigint() - startedAt;
+if (startedAt <= 0n || elapsed < 0n) process.exit(1);
+process.stdout.write(String(elapsed / 1_000_000n));
+NODE
+)" || fail "could not calculate monotonic restore-drill duration"
 
-printf 'Local restore verified: record_count=%s backup_age_hours=%s release=%s.\n' \
-  "${podcast_count}" "${backup_age_hours}" "${RELEASE_SHA}"
+printf 'Local restore verified: record_count=%s backup_age_hours=%s release=%s restore_drill_duration_ms=%s.\n' \
+  "${podcast_count}" "${backup_age_hours}" "${RELEASE_SHA}" "${restore_drill_duration_ms}"

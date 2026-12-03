@@ -260,6 +260,106 @@ function assertSnapshotId(snapshotId) {
   }
 }
 
+function parseResticLsJsonLines(output, snapshotId, snapshotRoot) {
+  if (typeof output !== "string" || output.length === 0) {
+    throw safeError("Restic returned an empty snapshot inventory.");
+  }
+  const entries = [];
+  for (const line of output.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    let entry;
+    try { entry = JSON.parse(line); } catch {
+      throw safeError("Restic returned an invalid snapshot inventory.");
+    }
+    entries.push(entry);
+  }
+  const snapshots = entries.filter((entry) => (entry?.struct_type || entry?.message_type) === "snapshot");
+  if (
+    snapshots.length !== 1 || snapshots[0]?.id !== snapshotId ||
+    !Array.isArray(snapshots[0]?.paths) || snapshots[0].paths.length !== 1 ||
+    path.posix.resolve(snapshots[0].paths[0]) !== snapshotRoot
+  ) {
+    throw safeError("Restic snapshot inventory did not match the selected recovery snapshot.");
+  }
+  const nodes = entries.filter((entry) => (entry?.struct_type || entry?.message_type) === "node");
+  let databaseFiles = 0;
+  let archiveStatsFiles = 0;
+  for (const node of nodes) {
+    if (typeof node.path !== "string" || !path.posix.isAbsolute(node.path)) {
+      throw safeError("Restic snapshot inventory contained an unsafe path.");
+    }
+    const nodePath = path.posix.resolve(node.path);
+    const isSnapshotRoot = nodePath === snapshotRoot;
+    const isWithinSnapshotRoot = nodePath.startsWith(`${snapshotRoot}/`);
+    const isAncestor = nodePath !== snapshotRoot &&
+      (nodePath === "/" || snapshotRoot.startsWith(`${nodePath}/`));
+    if (!isSnapshotRoot && !isWithinSnapshotRoot && !isAncestor) {
+      throw safeError("Restic snapshot inventory escaped the selected recovery root.");
+    }
+    if (!isWithinSnapshotRoot) continue;
+    const relative = path.posix.relative(snapshotRoot, nodePath);
+    if (node.type !== "file") continue;
+    if (/^database\/[^/]+\.sqlite$/.test(relative)) databaseFiles += 1;
+    if (relative === "publication/data/archive-stats.json") archiveStatsFiles += 1;
+  }
+  return {
+    databasePresent: databaseFiles === 1,
+    archiveStatsPresent: archiveStatsFiles === 1,
+  };
+}
+
+async function inspectResticSnapshotInventory({
+  expectedHost,
+  runResticCommand = runRestic,
+} = {}) {
+  if (typeof expectedHost !== "string" || !expectedHost || typeof runResticCommand !== "function") {
+    throw safeError("Restic snapshot inventory configuration is incomplete.");
+  }
+  let snapshots;
+  try {
+    snapshots = JSON.parse(await runResticCommand(["snapshots", "--json", "--tag", "echo-archives"]));
+  } catch (error) {
+    if (error?.message?.startsWith("Restic ")) throw error;
+    throw safeError("Restic returned invalid snapshot inventory metadata.");
+  }
+  if (!Array.isArray(snapshots)) throw safeError("Restic snapshot inventory metadata was not an array.");
+
+  const eligible = snapshots
+    .filter((snapshot) => SNAPSHOT_ID_PATTERN.test(snapshot?.id ?? "") &&
+      typeof snapshot?.time === "string" && Number.isFinite(Date.parse(snapshot.time)) &&
+      Array.isArray(snapshot.tags) && snapshot.tags.includes("echo-archives"))
+    .sort((left, right) => Date.parse(right.time) - Date.parse(left.time));
+
+  const inventory = [];
+  for (const snapshot of eligible) {
+    const row = {
+      snapshotId: snapshot.id,
+      time: snapshot.time,
+      hostMatches: snapshot.hostname === expectedHost,
+      databasePresent: false,
+      archiveStatsPresent: false,
+    };
+    const roots = snapshot.paths;
+    if (
+      row.hostMatches && Array.isArray(roots) && roots.length === 1 &&
+      typeof roots[0] === "string" && path.posix.isAbsolute(roots[0]) &&
+      path.posix.basename(path.posix.resolve(roots[0])) === "recovery"
+    ) {
+      const root = path.posix.resolve(roots[0]);
+      let listing;
+      try {
+        listing = await runResticCommand(["ls", "--json", snapshot.id]);
+      } catch (error) {
+        if (error?.message?.startsWith("Restic ")) throw error;
+        throw safeError("Restic could not inspect a tagged recovery snapshot.");
+      }
+      Object.assign(row, parseResticLsJsonLines(listing, snapshot.id, root));
+    }
+    inventory.push(row);
+  }
+  return inventory;
+}
+
 function assertSafeDirectory(directory, description) {
   let stat;
   try { stat = fs.lstatSync(directory); } catch {
@@ -306,6 +406,7 @@ async function verifyResticRecovery({
     return result;
   },
 }) {
+  const drillStartedAt = process.hrtime.bigint();
   assertSnapshotId(snapshotId);
   if (!path.isAbsolute(stateDir) || !databaseCheckPath) {
     throw safeError("Restore verification configuration is incomplete.");
@@ -400,6 +501,7 @@ async function verifyResticRecovery({
       foreignKeyViolations: databaseResult.foreignKeyViolations,
       publicationFile: "publication/data/archive-stats.json",
       publicationJson: "valid",
+      restoreDrillDurationMs: Number((process.hrtime.bigint() - drillStartedAt) / 1_000_000n),
       ...(application ? { application } : {}),
     };
   } catch (error) {
@@ -696,8 +798,23 @@ async function runCli(argv) {
       }),
     });
     process.stdout.write(
-      `Restore verified from ${restored.snapshotId}: ${restored.database} (integrity=${restored.databaseIntegrity}, foreign-key-violations=${restored.foreignKeyViolations}); ${restored.publicationFile} (${restored.publicationJson}); application_release=${restored.application.releaseCommit}; application_startup_ms=${restored.application.startupMs}; migration_lock_ms=${restored.application.migrationLockMs}; database_bytes=${restored.application.databaseBytesBefore}->${restored.application.databaseBytesAfter}.\n`,
+      `Restore verified from ${restored.snapshotId}: ${restored.database} (integrity=${restored.databaseIntegrity}, foreign-key-violations=${restored.foreignKeyViolations}); ${restored.publicationFile} (${restored.publicationJson}); application_release=${restored.application.releaseCommit}; application_startup_ms=${restored.application.startupMs}; migration_lock_ms=${restored.application.migrationLockMs}; database_bytes=${restored.application.databaseBytesBefore}->${restored.application.databaseBytesAfter}; restore_drill_duration_ms=${restored.restoreDrillDurationMs}.\n`,
     );
+    return;
+  }
+  if (argv[0] === "inventory-restores") {
+    if (argv.length !== 1 || process.getuid?.() !== 0 || process.env.ECHO_OFFSITE_LOCK_HELD !== "1") {
+      throw safeError("Run inventory-restores as root under the off-site backup lock.");
+    }
+    const inventory = await inspectResticSnapshotInventory({ expectedHost: os.hostname() });
+    for (const row of inventory) {
+      process.stdout.write(
+        `${row.snapshotId}\t${row.time}\thost_match=${row.hostMatches ? "true" : "false"}` +
+        `\tdatabase=${row.databasePresent ? "true" : "false"}` +
+        `\tarchive_stats=${row.archiveStatsPresent ? "true" : "false"}\n`,
+      );
+    }
+    if (inventory.length === 0) process.stdout.write("No tagged Echo Archives snapshots found.\n");
     return;
   }
   const cli = parseCli(argv);
@@ -759,6 +876,7 @@ module.exports = {
   assertRetentionAuthorizationAbsent,
   isRetentionAuthorized,
   isRetentionAuthorizedAtPath,
+  inspectResticSnapshotInventory,
   parseBackupSummary,
   parseSnapshots,
   runAuthorizedOffsiteBackupWorkflow,

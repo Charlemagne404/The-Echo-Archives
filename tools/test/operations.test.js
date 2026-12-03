@@ -384,6 +384,21 @@ test("deployment shell scripts parse and preserve the required safety order", (c
     "start_and_check_staging \"${commit}\"",
     "record_staging_test",
   ]);
+  const stagingRollback = releaseWorkflow.slice(
+    releaseWorkflow.indexOf("rollback_staging() {"),
+    releaseWorkflow.indexOf("deploy_release() {"),
+  );
+  assertOrdered(stagingRollback, [
+    "assert_staging_isolation || die",
+    'verify_release "${target_release}"',
+    'atomic_switch "${STAGING_LINK}" "${target_release}"',
+    'atomic_runtime_switch "staging" "${target_release}"',
+    'start_and_check_staging "${target_commit}"',
+    'record_staging_test "${target_release}" "${target_commit}"',
+  ]);
+  assert.doesNotMatch(stagingRollback, /rollback_production|promote_staging|start_and_check_production|backup_production_database|CURRENT_LINK|fetch_source|build_release/);
+  assert.match(releaseWorkflow, /staging-rollback\) rollback_staging "\$@"/);
+  assert.match(releaseWorkflow, /staging-rollback requires exactly one existing release SHA/);
   const stagingHealth = releaseWorkflow.slice(releaseWorkflow.indexOf("start_and_check_staging() {"));
   assertOrdered(stagingHealth, [
     "restart_service \"${STAGING_SERVICE}\"",
@@ -980,6 +995,7 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   const offsiteBackup = read("deploy/echo-archives-offsite-backup.sh");
   const offsiteWorkflow = read("deploy/offsite-backup-workflow.js");
   const offsiteRestore = read("deploy/verify-echo-archives-offsite-restore.sh");
+  const offsiteInventory = read("deploy/inspect-echo-archives-offsite-snapshots.sh");
   assert.ok(
     fs.statSync(path.join(ROOT, "deploy/verify-echo-archives-offsite-restore.sh")).mode & 0o111,
     "off-site restore runner must be executable because setup and recovery invoke it directly",
@@ -1041,6 +1057,9 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   assert.match(offsiteWorkflow, /total_bytes_processed/);
   assert.match(offsiteWorkflow, /\["check", "--quiet"\]/);
   assert.match(offsiteWorkflow, /"restore", "--verify", "--quiet"/);
+  assert.match(offsiteWorkflow, /struct_type \|\| entry\?\.message_type/);
+  assert.match(offsiteWorkflow, /restoreDrillDurationMs/);
+  assert.match(offsiteWorkflow, /inventory-restores/);
   assert.match(offsiteWorkflow, /database\/\*\.sqlite/);
   assert.match(offsiteWorkflow, /publication\/data\/archive-stats\.json/);
   assert.match(offsiteWorkflow, /runDatabaseCheck/);
@@ -1068,6 +1087,13 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   assert.match(offsiteWorkflow, /restore-verify\./);
   assert.match(offsiteRestore, /offsite-backup\.lock/);
   assert.match(offsiteRestore, /EXPECTED_REPOSITORY/);
+  assert.match(offsiteInventory, /flock -n 9/);
+  assert.match(offsiteInventory, /ECHO_OFFSITE_LOCK_HELD=1 \/usr\/bin\/node "\$\{WORKFLOW\}" inventory-restores/);
+  assert.doesNotMatch(offsiteInventory, /restic (?:backup|forget|prune|restore|check)\b/);
+  assert.ok(
+    fs.statSync(path.join(ROOT, "deploy/inspect-echo-archives-offsite-snapshots.sh")).mode & 0o111,
+    "off-site snapshot inventory helper must be executable",
+  );
   assert.match(offsiteBackup, /--one-file-system/);
 
   const restoredApplication = read("deploy/verify-restored-application.sh");
@@ -1093,6 +1119,12 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   assert.match(localRestore, /source_signature=.*stat -c/);
   assert.match(localRestore, /source\.bytes !== copy\.bytes/);
   assert.match(localRestore, /JSON\.stringify\(source\.counts\) !== JSON\.stringify\(copy\.counts\)/);
+  assert.match(localRestore, /process\.hrtime\.bigint\(\)/);
+  assert.match(localRestore, /restore_drill_duration_ms=/);
+  const handoff = read("docs/qa/operation-ironclad-iii/PRIVILEGED-OPERATOR-HANDOFF.md");
+  assert.match(handoff, /du -x -d1 -B1 \/ \| sort -n/);
+  assert.match(handoff, /staging-rollback "\$PREVIOUS_STAGING_SHA"/);
+  assert.match(handoff, /inspect-echo-archives-offsite-snapshots\.sh/);
   assert.match(offsiteBackup, /stage_private_configuration "\$\{BACKEND_ENV\}" "backend\.env"/);
   assert.match(offsiteBackup, /stage_private_configuration "\/etc\/caddy\/Caddyfile" "Caddyfile"/);
   assert.match(offsiteBackup, /stage_private_configuration "\/etc\/echo-archives\/monitoring\.env" "monitoring\.env"/);

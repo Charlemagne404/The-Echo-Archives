@@ -81,14 +81,20 @@ reports, Flatpak runtimes, or project data based on size alone:
 
 ```bash
 sudo docker system df
+sudo du -x -d1 -B1 / | sort -n
 for path in \
   /root \
+  /srv/echo-archives/runtime \
+  /srv/echo-archives/releases \
+  /srv/echo-archives/preflight \
   /var/lib/docker \
   /var/lib/containerd \
   /var/lib/flatpak \
   /var/lib/snapd \
+  /var/lib/systemd/coredump \
   /var/crash \
   /var/cache \
+  /var/log \
   /opt \
   /usr/local; do
   if sudo test -e "$path"; then
@@ -202,7 +208,20 @@ deployment's `startup-to-health duration_ms`, staging `MemoryCurrent` and
 `MemoryPeak`, database file size before and after deployment, `NRestarts`, and
 the post-start `PRAGMA integrity_check` / foreign-key result. Restart staging
 once and repeat health, isolation, smoke, and database checks. Then rehearse
-staging-only rollback to its prior release and redeploy the candidate.
+staging-only rollback to its prior release and redeploy the candidate. Before
+deployment, record the current staging release SHA from `./deploy/echo status`
+as `PREVIOUS_STAGING_SHA`. Rehearse the manual rollback with the explicit
+staging-only command, then redeploy and re-smoke the candidate:
+
+```bash
+"$REPO/deploy/echo" staging-rollback "$PREVIOUS_STAGING_SHA"
+"$REPO/deploy/echo" staging "$CANDIDATE_SHA"
+"$REPO/deploy/echo" smoke --crawl
+```
+
+`staging-rollback` requires an existing release SHA and never calls production
+rollback or promotion. It restores the prior staging release automatically if
+the selected rollback release fails readiness or smoke checks.
 
 Catalogue boundary: production has 760 shows and source has 752. Do not copy
 production database or catalogue data into staging. The isolated fixture check
@@ -214,35 +233,19 @@ point staging at production paths.
 
 ## 4. Run both real restore drills
 
-Select a local backup no older than six hours and a full Restic snapshot ID
-from the tagged Echo inventory. The inventory command emits only IDs and
-timestamps, not paths, hostnames, or secrets:
+Select a local backup no older than six hours. Inventory tagged offsite
+snapshots using the selected release's helper. It emits full IDs, timestamps,
+and booleans for host match and required recovery files; it never emits file
+paths, hostnames, or secrets:
 
 ```bash
-sudo bash -c '
-  set -a
-  source /etc/echo-archives/pi-restic.env
-  set +a
-  export HOME=/root RESTIC_CACHE_DIR=/var/cache/echo-archives-pi-restic
-  /usr/bin/restic snapshots --json --tag echo-archives
-' | /usr/bin/node -e '
-  let raw = "";
-  process.stdin.setEncoding("utf8");
-  process.stdin.on("data", chunk => raw += chunk);
-  process.stdin.on("end", () => {
-    const snapshots = JSON.parse(raw);
-    for (const snapshot of snapshots) {
-      if (/^[0-9a-f]{64}$/.test(snapshot.id || "")) {
-        process.stdout.write(`${snapshot.id}\t${snapshot.time}\n`);
-      }
-    }
-  });
-'
+sudo "$REPO/deploy/inspect-echo-archives-offsite-snapshots.sh" "$CANDIDATE_SHA"
 ```
 
-Select the newest full 64-character ID whose tagged files include a verified
-`.sqlite` backup and the expected publication archive-stats file. Record its
-snapshot timestamp and calculate RPO from it. Then run both isolated
+Select the newest row reporting `host_match=true`, `database=true`, and
+`archive_stats=true`. Record its timestamp and calculate RPO from it. The
+inventory checks selected-snapshot metadata and file nodes with `restic ls
+--json`, then emits only booleans for the expected files. Then run both isolated
 drills with the same exact release SHA:
 
 ```bash
@@ -256,8 +259,10 @@ Each drill restores only to a private temporary directory, validates SQLite
 integrity, foreign keys, schema, and record counts, starts the selected release
 against the restored copy with analytics, retention, integrations, and
 background work disabled, checks health and representative rendered catalog
-content, records startup/migration/DB growth measurements, and removes only
-its own temporary tree. The local tool checks the original backup's freshness
+content, records startup/migration/DB growth plus monotonic
+`restore_drill_duration_ms` from restore verification through application
+acceptance, and removes only its own temporary tree. This end-to-end duration
+is a conservative measured upper bound for RTO. The local tool checks the original backup's freshness
 before copying and preserves the source timestamp. Neither drill touches
 production data or activates cleanup.
 

@@ -14,6 +14,7 @@ The Echo Archives release workflow
 Usage:
   ./deploy/echo deploy [commit-or-ref]
   ./deploy/echo staging <commit-or-ref>
+  ./deploy/echo staging-rollback <release-sha>
   ./deploy/echo smoke [--crawl] [base-url]
   ./deploy/echo validate <commit-or-ref> [--external-links] [--crawl]
   ./deploy/echo preflight                 # recovery/cutover evidence only
@@ -31,6 +32,8 @@ production.
 
 The staging command is the only command that fetches/builds a Git commit.
 Promotion and rollback operate only on already-created release directories.
+The staging-rollback command only switches the isolated staging release and
+never calls production rollback or promotion.
 Production commands require the release-backed production service to have been
 installed separately; this tool never falls back to the legacy checkout.
 EOF
@@ -289,6 +292,43 @@ deploy_staging() {
     record_staging_test "${commit}" "${commit}"
   fi
   log "Staging deployment completed for ${commit}. Production was not touched."
+}
+
+rollback_staging() {
+  require_deployment_user
+  require_common_commands
+  ensure_layout
+  acquire_deployment_lock
+  assert_staging_isolation || die "host staging is not installed with the reviewed user and network boundary"
+  cleanup_stale_temporary_artifacts true
+  validate_environment_file "staging" "${STAGING_ENV_FILE}"
+  [[ "$#" -eq 1 ]] || die "staging-rollback requires exactly one existing release SHA"
+  assert_release_id "$1"
+  [[ -L "${STAGING_LINK}" ]] || die "no existing staging release can be restored"
+  local current_release target_release target_commit
+  current_release="$(link_release_id "${STAGING_LINK}")" || die "the current staging release link is invalid"
+  target_release="$1"
+  [[ "${target_release}" != "${current_release}" ]] || die "requested staging rollback is already current"
+  verify_release "${target_release}"
+  target_commit="$(release_commit "${target_release}")"
+  verify_release "${target_release}" "${target_commit}"
+  assert_release_service "${STAGING_SERVICE}" "${STAGING_LINK}" "${STAGING_ENV_FILE}" "${STAGING_PORT}" \
+    "${STAGING_SITE_LINK}" "${STAGING_SITE_LINK}/import-staging"
+  [[ "$(runtime_link_release_id staging 2>/dev/null || true)" == "${current_release}" ]] ||
+    die "staging runtime content does not match the current release; repair staging before rollback"
+  prepare_runtime_tree "staging" "${target_release}" ||
+    die "could not prepare retained staging runtime content for ${target_release}"
+
+  if ! atomic_switch "${STAGING_LINK}" "${target_release}" ||
+    ! atomic_runtime_switch "staging" "${target_release}" ||
+    ! grant_active_runtime_write_paths "staging" ||
+    ! start_and_check_staging "${target_commit}"; then
+    restore_staging_after_failure "${current_release}" ||
+      die "staging rollback failed and the current staging release could not be restored"
+    die "staging rollback failed; the prior staging release was restored and production was not touched"
+  fi
+  record_staging_test "${target_release}" "${target_commit}"
+  log "Staging rollback completed for ${target_commit}. Production was not touched."
 }
 
 deploy_release() {
@@ -663,6 +703,7 @@ main() {
   case "${command}" in
     deploy) deploy_release "$@" ;;
     staging) deploy_staging "$@" ;;
+    staging-rollback) rollback_staging "$@" ;;
     smoke) run_staging_smoke "$@" ;;
     validate) exec "${SCRIPT_ROOT}/deep-validate.sh" "$@" ;;
     preflight) exec "${SCRIPT_ROOT}/preflight.sh" "$@" ;;
