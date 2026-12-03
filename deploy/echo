@@ -327,7 +327,11 @@ rollback_staging() {
       die "staging rollback failed and the current staging release could not be restored"
     die "staging rollback failed; the prior staging release was restored and production was not touched"
   fi
-  record_staging_test "${target_release}" "${target_commit}"
+  if [[ "${RUN_STAGING_SMOKE:-true}" == "true" ]]; then
+    record_staging_test "${target_release}" "${target_commit}"
+  else
+    log "RUN_STAGING_SMOKE=false; the rolled back release is health-checked but not promotion-eligible."
+  fi
   log "Staging rollback completed for ${target_commit}. Production was not touched."
 }
 

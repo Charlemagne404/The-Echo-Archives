@@ -399,6 +399,12 @@ test("deployment shell scripts parse and preserve the required safety order", (c
   assert.doesNotMatch(stagingRollback, /rollback_production|promote_staging|start_and_check_production|backup_production_database|CURRENT_LINK|fetch_source|build_release/);
   assert.match(releaseWorkflow, /staging-rollback\) rollback_staging "\$@"/);
   assert.match(releaseWorkflow, /staging-rollback requires exactly one existing release SHA/);
+  assertOrdered(stagingRollback, [
+    'if [[ "${RUN_STAGING_SMOKE:-true}" == "true" ]]; then',
+    'record_staging_test "${target_release}" "${target_commit}"',
+    'else',
+    'RUN_STAGING_SMOKE=false; the rolled back release is health-checked but not promotion-eligible.',
+  ]);
   const stagingHealth = releaseWorkflow.slice(releaseWorkflow.indexOf("start_and_check_staging() {"));
   assertOrdered(stagingHealth, [
     "restart_service \"${STAGING_SERVICE}\"",
