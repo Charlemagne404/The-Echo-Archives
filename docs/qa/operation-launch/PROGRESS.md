@@ -43,7 +43,7 @@
 
 - Prepared [DEPLOYMENT-RUNBOOK.md](./DEPLOYMENT-RUNBOOK.md), issue register, and final report. The existing one-command `./deploy/echo deploy <sha>` auto-promotes, so the manual stage/smoke/promote path is required only after the external staging and owner-authorization gates close.
 - Added source-only branch changes: GitHub Actions checkout/setup-node v4 → v5; staging service `ProtectProc=ptraceable` and direct production DB/backup/runtime/env path fences; regression assertions. Local targeted test and `systemd-analyze verify` passed. These changes do not create a dedicated staging account or network isolation and were not applied to the host.
-- At this checkpoint, the source branch has not been installed on host; hosted checks/merge status should be appended after normal PR workflow. Production deployment remains forbidden without explicit later approval.
+- Submitted PR #13 from `codex/operation-launch-readiness-20261203`. Its first PR-triggered hosted verification passed, while the separate push-triggered run hit a 30-second waiter timeout in maintainer import smoke. Review showed the test registered its response waiter after clicking the candidate row. Moved the waiter before the click; focused smoke passed 3/3 and the full local verify passed again. The corrected PR head has been pushed and awaits final hosted verification. The source branch remains uninstalled on host; production deployment remains forbidden without explicit later approval.
 
 ## Open blockers
 

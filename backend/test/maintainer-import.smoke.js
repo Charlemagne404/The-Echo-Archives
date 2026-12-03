@@ -427,11 +427,11 @@ test("maintainer import workspace handles progress, batch preparation, blockers,
     await page.waitForFunction(() => /Needs review/i.test(document.querySelector("#maintainerDetailMeta")?.textContent || ""));
     assert.equal(calls.evidence, 1);
 
-    await page.locator('[data-import-candidate-id="failed-1"]').click();
     const failedCandidateResponse = page.waitForResponse((response) => {
       const request = response.request();
       return request.method() === "GET" && new URL(response.url()).pathname === "/api/maintainer/imports/failed-1";
     });
+    await page.locator('[data-import-candidate-id="failed-1"]').click();
     await page.getByRole("button", { name: "Retry failed import" }).click();
     await failedCandidateResponse;
     await page.waitForFunction(() => document.querySelector("#maintainerDetailMeta")?.textContent?.includes("Failed"));
