@@ -36,4 +36,11 @@ Repository hardening is implemented and focused local tests are green. Host stag
 
 ## Current disposition
 
-The repository candidate is ready for normal PR review. The operation remains **NO-GO** until the root-only host work in the [remediation register](./REMEDIATION-REGISTER.md) is executed and verified. Production remains on its pre-existing release; no deployment, restart, migration, write, configuration change, or retention cleanup occurred.
+The repository remediations are merged and hosted verification passed. The operation remains **NO-GO** until the root-only host work in the [remediation register](./REMEDIATION-REGISTER.md) is executed and verified. Production remains on its pre-existing release; no deployment, restart, migration, write, configuration change, or retention cleanup occurred.
+
+## 2026-12-03 — Hosted verification and merge
+
+- PR [#14](https://github.com/Charlemagne404/The-Echo-Archives/pull/14) merged after hosted `Verify` and clean-checkout reproducibility passed.
+- Exact remediation release SHA: `57686e860890112cd3daa8561215456a5671684b`.
+- The initial hosted run caught a `/usr/bin/node` precondition in the cleanup-floor unit test; the test was narrowed to the function under test without changing the production runtime contract. The complete tools suite passed after correction and the refreshed hosted workflow passed.
+- The final report and privileged handoff now reference the merged SHA. All host acceptance gates remain pending; do not promote production.

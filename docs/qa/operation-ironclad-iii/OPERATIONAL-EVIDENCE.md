@@ -28,6 +28,7 @@ This file contains dated, redacted host observations. It does not contain produc
 - `git diff --check`: passed.
 - After the full run, the offsite restore entrypoint was made executable for its existing direct bootstrap invocation, and an executable-mode regression assertion was added. The affected staging/operations suite then passed **38/38**, and the offsite backup workflow suite passed **21/21**. No application runtime code changed afterward; hosted PR checks are required for the exact commit.
 - Initial hosted PR verification exposed that the release cleanup floor unit test inherited the deployment-only `/usr/bin/node` prerequisite. The GitHub runner's configured Node is in its tool cache, so the test now bypasses only that unrelated host prerequisite. After this test-only correction, the staging/operations suite passed **38/38** and all tool tests passed **272/273** (one skip); the PR's hosted workflow must re-run before merge.
+- Updated PR head `56cf6652c4eafc84e19b3a7edfc23a91d73ddf0b` passed hosted `Verify` and clean-checkout reproducibility. PR #14 merged as release SHA `57686e860890112cd3daa8561215456a5671684b`.
 - Candidate code has not been installed on the host. No source test result is treated as host acceptance evidence.
 
 ## Evidence limits
