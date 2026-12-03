@@ -34,4 +34,4 @@
 
 ## Release status
 
-The isolated candidate source passed full verification, focused browser regressions, deterministic build checks, and baseline/candidate performance profiles. Source fixes are committed at `86470566`; report files are being committed separately before the authorized push and protected merge. See [VALIDATION-REPORT.md](./VALIDATION-REPORT.md) for commands, results, measurements, and limits. Deployment to production is outside the scope of this operation.
+The isolated candidate source passed full verification, focused browser regressions, deterministic build checks, and baseline/candidate performance profiles. Source fixes are committed at `86470566`; a follow-up makes the growth browser screenshot capture hermetic after GitHub's clean-check step caught a tracked-file rewrite. See [VALIDATION-REPORT.md](./VALIDATION-REPORT.md) for commands, results, measurements, and limits. The release candidate and evidence are on PR #11. Deployment to production is outside the scope of this operation.

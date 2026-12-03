@@ -3,7 +3,7 @@
 **Date:** 2026-12-03
 **Baseline:** `4656c17f8af5c018b36124af4d4d497db5215eac`
 **Candidate:** `codex/echo-production-readiness-20261202` in `/tmp/echo-archives-operation-atlas-20261202`
-**Validated source-fix commit:** `86470566` (`fix: close Atlas validation gaps`)
+**Validated source-fix commit:** `86470566` (`fix: close Atlas validation gaps`), followed by the hermetic browser-capture fix in the final PR head.
 **Production status:** Not deployed.
 
 ## Validation environment and scope
@@ -29,6 +29,8 @@ Validation ran on Linux x64 with Node `v22.23.4`, an Intel Core i5-9400F (6 logi
 The final required browser runs covered accessibility, creator flow, responsive cards/navigation, public pages, show pages, collection pages, Library/My Shows, route smoke, and submission flows. The focused accessibility/creator/browser regression rerun passed 37/37. A separate Library product check passed 5/5; targeted render, SEO, sitemap, analytics, and browse-state tests passed 40/40.
 
 The first full browser pass found four integration mismatches. They were resolved by making developer code samples keyboard-focusable, removing a duplicated creator FAQ block, asserting creator-specific trust text and page metrics, and matching the mobile hero assertion to the existing compact full-page layout. The final full verification passed after those changes.
+
+GitHub's first clean-check run then found that the growth browser test rewrote the tracked press screenshot, even though its browser assertions passed. The test now saves its verification capture under its disposable test directory and separately checks that the packaged press image exists. The focused growth-browser test and a second full local `npm run verify` passed after this correction. The updated PR head is being checked by GitHub CI.
 
 ## Mixed public-route load: baseline and candidate
 

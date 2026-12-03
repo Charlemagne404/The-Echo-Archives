@@ -111,10 +111,11 @@ test("growth pages, embeds, and public transports work at desktop and mobile wid
 
   await page.goto(context.baseUrl, { waitUntil: "networkidle" });
   await page.waitForFunction(() => document.querySelectorAll("#podcast-grid .podcast-card").length > 0, null, { timeout: 20_000 });
-  const screenshotPath = path.join(siteRoot, "images", "press", "echo-browse-desktop.png");
-  fs.mkdirSync(path.dirname(screenshotPath), { recursive: true });
+  const screenshotPath = path.join(context.tempDir, "echo-browse-desktop.png");
   await page.screenshot({ path: screenshotPath, animations: "disabled" });
   assert.ok(fs.statSync(screenshotPath).size > 100_000, "press screenshot should contain a full-quality browse capture");
+  const pressAssetPath = path.join(siteRoot, "images", "press", "echo-browse-desktop.png");
+  assert.ok(fs.statSync(pressAssetPath).size > 100_000, "press page should ship a full-quality browse screenshot");
 
   const pageHeadings = new Map([
     ["/developers", "Build with The Echo Archives"],
