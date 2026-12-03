@@ -73,6 +73,36 @@ sudo systemctl show echo-archives-local-monitor.service -p Result -p ExecMainSta
 df -h /
 ```
 
+If the root filesystem is still above 75%, run this additional read-only
+inventory before considering any cleanup. The unprivileged `du` total is about
+23 GiB below `df`, and Docker's storage summary could not be queried without
+root. These commands report sizes only; do not remove Snap revisions, crash
+reports, Flatpak runtimes, or project data based on size alone:
+
+```bash
+sudo docker system df
+for path in \
+  /root \
+  /var/lib/docker \
+  /var/lib/containerd \
+  /var/lib/flatpak \
+  /var/lib/snapd \
+  /var/crash \
+  /var/cache \
+  /opt \
+  /usr/local; do
+  if sudo test -e "$path"; then
+    sudo du -xsh -- "$path"
+  fi
+done
+df -B1 --output=size,used,avail,pcent /
+```
+
+The seven disabled Snap revision files measure 432.2 MiB, but revision removal
+also creates a data/config snapshot retained for 31 days; the net gain is
+unknown. Do not pass `--purge`, which would suppress that recovery snapshot.
+Report the inventory before any cleanup is proposed.
+
 ## 2. Inspect effective production configuration and create a fresh backup
 
 The report reads only the live service process environment, loads the config
@@ -108,21 +138,39 @@ cleanup.
 
 ## 3. Install staging isolation and deploy the exact candidate SHA
 
-The installer backs up the prior staging environment and unit, creates a
-dedicated staging identity with fresh random local secrets, fences production
-paths, enables a private network namespace, and stops/replaces staging only.
-It checks that production's PID and active state did not change:
+The latest host evidence does not establish the provenance of the staging
+database or mutable runtime overlay. Use the fresh-state option below. The
+installer takes an integrity-checked SQLite backup, then moves the entire
+staging state directory (including the original database and any WAL/SHM/
+journal sidecars) and the entire staging runtime directory (including every
+snapshot and mutable overlay) into its protected installer backup. It creates
+fresh state and runtime roots owned by their respective service/deployment
+accounts. The selected release builds fresh runtime content from its own
+source catalogue (752 shows); old staging state is not carried into the
+candidate runtime or readable by the staging service. The archived state
+remains available for recovery.
 
-It preserves the current staging database and stores a private integrity-
-checked copy with its host-unit backup. Confirm that database is synthetic or
-appropriately sanitized before deployment. If its provenance is unknown, stop
-and seed only staging with synthetic records; never copy production database
-contents into staging.
+This operation takes the shared deployment lock and stops only staging after
+preflight checks. Both source directories and the backup directory must share
+the same mount; the installer also requires no-copy directory renames so a
+bind-mount boundary cannot fall back to copy/delete. The installer creates a
+dedicated staging identity with fresh random local secrets, fences production
+paths, enables a private network namespace, and checks that production's PID
+and active state did not change. The empty-database startup is a clean-install
+baseline; OL-07 remains open until the real local and Restic restore drills
+exercise the exact release against verified backup data.
+
+The installed staging environment remains mode `0600` and owned by the release
+deployment account so the unprivileged release builder can read it; the
+installer verifies that access using the deployment identity. If installation
+fails after stopping staging, it preserves any incomplete fresh roots in the
+protected backup, restores the prior state/runtime/environment/unit, reloads
+systemd, and attempts to start staging only if it was active before. Continue
+only after the installer reports success; if automatic rollback is incomplete,
+stop and inspect the protected backup before any retry.
 
 ```bash
-sudo /usr/bin/node "$REPO/tools/check-database-backup.js" \
-  --file /var/lib/echo-archives-staging/community.sqlite --max-age-hours 876000
-sudo "$REPO/deploy/install-staging-isolation.sh"
+sudo "$REPO/deploy/install-staging-isolation.sh" --fresh-staging-state
 "$REPO/deploy/echo" staging "$CANDIDATE_SHA"
 "$REPO/deploy/echo" verify-staging-isolation
 "$REPO/deploy/echo" smoke --crawl

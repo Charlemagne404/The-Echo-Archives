@@ -2000,11 +2000,36 @@ test("checked-in service and proxy retain production hardening", () => {
   assert.match(stageInstaller, /deploy\/env\/staging\.env\.example/);
   assert.match(stageInstaller, /crypto\.randomBytes\(32\)\.toString\("hex"\)/);
   assertOrdered(stageInstaller, [
+    'flock -n 9 || fail "another Echo release operation is already running"',
     'systemctl stop "${STAGING_SERVICE}"',
     "tools/backup-database.js",
+    'mv --no-copy -T -- "${STAGING_STATE}" "${STAGING_STATE_ARCHIVE}"',
+    'install -d -o "${STAGING_USER}" -g "${STAGING_GROUP}" -m 0750 "${STAGING_STATE}"',
+    'mv --no-copy -T -- "${STAGING_RUNTIME}" "${STAGING_RUNTIME_ARCHIVE}"',
+    'install -d -o "${STAGING_RUNTIME_OWNER}" -g "${STAGING_RUNTIME_GROUP}" -m 0750 "${STAGING_RUNTIME}"',
     'chown -R "${STAGING_USER}:${STAGING_GROUP}" "${STAGING_STATE}"',
-    'install -o root -g root -m 0600 "${STAGING_ENV_CANDIDATE}" "${STAGING_ENV_FILE}"',
+    'install -o "${STAGING_DEPLOY_OWNER}" -g "${STAGING_DEPLOY_GROUP}" -m 0600 \\\n  "${STAGING_ENV_CANDIDATE}" "${STAGING_ENV_FILE}"',
+    'runuser -u "${STAGING_DEPLOY_OWNER}" -- /usr/bin/test -r "${STAGING_ENV_FILE}"',
   ]);
+  assert.match(stageInstaller, /--fresh-staging-state/);
+  assert.match(stageInstaller, /SQLite sidecars exist without the database/);
+  assert.match(stageInstaller, /staging runtime and protected installer backup are on different filesystems/);
+  assert.match(stageInstaller, /staging state and protected installer backup are on different filesystems/);
+  assert.match(stageInstaller, /staging runtime and protected installer backup are on different mounts/);
+  assert.match(stageInstaller, /staging state and protected installer backup are on different mounts/);
+  assert.match(stageInstaller, /deployment and runtime ownership must match before a fresh staging runtime can be installed/);
+  assert.match(stageInstaller, /trap 'handle_installer_exit "\$\?"' EXIT/);
+  assert.match(stageInstaller, /local runtime_rollback_ok=true/);
+  assert.match(stageInstaller, /local state_rollback_ok=true/);
+  assert.match(stageInstaller, /if \[\[ "\$\{runtime_rollback_ok\}" == true \]\]; then/);
+  assert.match(stageInstaller, /if \[\[ "\$\{state_rollback_ok\}" == true \]\]; then/);
+  assert.match(stageInstaller, /mv --no-copy -T -- "\$\{STAGING_RUNTIME\}" "\$\{FRESH_RUNTIME_INCOMPLETE\}"/);
+  assert.match(stageInstaller, /mv --no-copy -T -- "\$\{STAGING_RUNTIME_ARCHIVE\}" "\$\{STAGING_RUNTIME\}"/);
+  assert.match(stageInstaller, /mv --no-copy -T -- "\$\{STAGING_STATE\}" "\$\{FRESH_STATE_INCOMPLETE\}"/);
+  assert.match(stageInstaller, /mv --no-copy -T -- "\$\{STAGING_STATE_ARCHIVE\}" "\$\{STAGING_STATE\}"/);
+  assert.match(stageInstaller, /Staging installation failed; prior staging state, runtime, environment, and unit were restored/);
+  assert.match(stageInstaller, /automatic staging rollback was incomplete/);
+  assert.match(stageInstaller, /Staging will initialize a fresh community database and runtime from the selected release/);
   assert.match(stageInstaller, /id -Gn "\$\{STAGING_USER\}"\)" == "\$\{STAGING_GROUP\}"/);
   assert.match(stageInstaller, /passwd -S "\$\{STAGING_USER\}"/);
   assert.doesNotMatch(stageInstaller, /mv -- "\$\{source_file\}"/);
