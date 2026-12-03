@@ -73,6 +73,35 @@ sudo systemctl show echo-archives-local-monitor.service -p Result -p ExecMainSta
 df -h /
 ```
 
+If the root filesystem is still above 75%, run this additional read-only
+inventory before considering any cleanup. The unprivileged `du` total is about
+23 GiB below `df`, and Docker's storage summary could not be queried without
+root. These commands report sizes only; do not remove Snap revisions, crash
+reports, Flatpak runtimes, or project data based on size alone:
+
+```bash
+sudo docker system df
+for path in \
+  /var/lib/docker \
+  /var/lib/containerd \
+  /var/lib/flatpak \
+  /var/lib/snapd \
+  /var/crash \
+  /var/cache \
+  /opt \
+  /usr/local; do
+  if sudo test -e "$path"; then
+    sudo du -xsh -- "$path"
+  fi
+done
+df -B1 --output=size,used,avail,pcent /
+```
+
+The seven disabled Snap revision files measure 432.2 MiB, but revision removal
+also creates a data/config snapshot retained for 31 days; the net gain is
+unknown. Do not pass `--purge`, which would suppress that recovery snapshot.
+Report the inventory before any cleanup is proposed.
+
 ## 2. Inspect effective production configuration and create a fresh backup
 
 The report reads only the live service process environment, loads the config
