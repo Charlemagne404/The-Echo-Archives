@@ -82,6 +82,7 @@ reports, Flatpak runtimes, or project data based on size alone:
 ```bash
 sudo docker system df
 for path in \
+  /root \
   /var/lib/docker \
   /var/lib/containerd \
   /var/lib/flatpak \
