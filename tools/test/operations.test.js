@@ -1265,7 +1265,7 @@ assert_release_service echo-archives.service "$DEPLOY_ROOT/current" "$DEPLOY_ROO
 
 test("release pruning removes obsolete code while retaining unique runtime mutable data", () => {
   const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "echo-release-prune-unique-runtime-"));
-  const cleanup = String.raw`
+  const cleanup = `
 set -Eeuo pipefail
 export DEPLOY_ROOT="$2/deploy-root"
 source "$1" help >/dev/null
@@ -1315,6 +1315,124 @@ cleanup_releases 8 true
     assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
     assert.match(result.stdout, /Removing unreferenced old release 0000000000000000000000000000000000000003/);
     assert.match(result.stdout, /Preserving inactive production runtime content 0000000000000000000000000000000000000003/);
+  } finally {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
+test("release cleanup revisits orphaned runtime snapshots independently", () => {
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "echo-release-prune-orphan-runtime-"));
+  const cleanup = `
+set -Eeuo pipefail
+export DEPLOY_ROOT="$2/deploy-root"
+source "$1" help >/dev/null
+require_deployment_user() { :; }
+require_common_commands() { :; }
+acquire_deployment_lock() { :; }
+cleanup_stale_temporary_artifacts() { :; }
+runtime_mutable_prune_candidate() {
+  local environment="$1" candidate="$2" apply="$3"
+  local active_release
+  active_release="$(runtime_link_release_id "\${environment}")"
+  node - "\${environment}" "\${DEPLOY_ROOT}/runtime" "\${active_release}" "\${candidate}" "\${apply}" <<'NODE'
+const path = require("node:path");
+const { pruneRuntimeMutable } = require(process.env.RUNTIME_PRUNE_MODULE);
+const [environment, runtimeRoot, activeRelease, candidateRoot, applyText] = process.argv.slice(2);
+pruneRuntimeMutable({ environment, runtimeRoot, activeRoot: path.join(runtimeRoot, environment, activeRelease), candidateRoot, apply: applyText === "true" })
+  .then((result) => process.stdout.write(result.equivalent ? "redundant" : "unique"))
+  .catch((error) => { process.stderr.write(error.message); process.exitCode = 1; });
+NODE
+}
+ensure_layout
+for index in $(seq 1 11); do
+  release_id="$(printf '%040x' "$index")"
+  mkdir -p "$RELEASES_DIR/$release_id"
+  touch -d "@$index" "$RELEASES_DIR/$release_id"
+done
+current_release="$(printf '%040x' 1)"
+staging_release="$(printf '%040x' 2)"
+orphan_redundant="$(printf '%040x' 12)"
+orphan_unique="$(printf '%040x' 13)"
+ln -s "releases/$current_release" "$CURRENT_LINK"
+ln -s "releases/$staging_release" "$STAGING_LINK"
+mkdir -p "$PRODUCTION_RUNTIME_DIR/$current_release/import-staging"
+mkdir -p "$STAGING_RUNTIME_DIR/$staging_release"
+ln -s "$current_release" "$PRODUCTION_SITE_LINK"
+ln -s "$staging_release" "$STAGING_SITE_LINK"
+mkdir -p "$PRODUCTION_RUNTIME_DIR/$orphan_redundant/import-staging"
+mkdir -p "$PRODUCTION_RUNTIME_DIR/$orphan_unique/import-staging"
+printf 'same state\n' > "$PRODUCTION_RUNTIME_DIR/$current_release/import-staging/shared.json"
+printf 'same state\n' > "$PRODUCTION_RUNTIME_DIR/$orphan_redundant/import-staging/shared.json"
+printf 'unique state\n' > "$PRODUCTION_RUNTIME_DIR/$orphan_unique/import-staging/unique.json"
+cleanup_releases 8 true
+[[ ! -e "$PRODUCTION_RUNTIME_DIR/$orphan_redundant" ]]
+[[ -f "$PRODUCTION_RUNTIME_DIR/$orphan_unique/import-staging/unique.json" ]]
+`;
+  try {
+    const result = spawnSync("bash", ["-c", cleanup, "release-prune-orphan-runtime-fixture", path.join(ROOT, "deploy/echo"), fixtureRoot], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: { ...process.env, RUNTIME_PRUNE_MODULE: path.join(ROOT, "deploy/runtime-mutable-prune.js") },
+    });
+    assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
+    assert.match(result.stdout, /Removing unreferenced production runtime content 000000000000000000000000000000000000000c/);
+    assert.match(result.stdout, /Preserving orphaned production runtime content 000000000000000000000000000000000000000d/);
+  } finally {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
+test("release cleanup keeps code when a runtime snapshot cannot be compared", () => {
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "echo-release-prune-compare-failure-"));
+  const cleanup = `
+set -Eeuo pipefail
+export DEPLOY_ROOT="$2/deploy-root"
+source "$1" help >/dev/null
+require_deployment_user() { :; }
+require_common_commands() { :; }
+acquire_deployment_lock() { :; }
+cleanup_stale_temporary_artifacts() { :; }
+runtime_mutable_prune_candidate() {
+  if [[ "\${SIMULATE_RUNTIME_COMPARE_FAILURE:-false}" == "true" ]]; then return 1; fi
+  local environment="$1" candidate="$2" apply="$3"
+  local active_release
+  active_release="$(runtime_link_release_id "\${environment}")"
+  node - "\${environment}" "\${DEPLOY_ROOT}/runtime" "\${active_release}" "\${candidate}" "\${apply}" <<'NODE'
+const path = require("node:path");
+const { pruneRuntimeMutable } = require(process.env.RUNTIME_PRUNE_MODULE);
+const [environment, runtimeRoot, activeRelease, candidateRoot, applyText] = process.argv.slice(2);
+pruneRuntimeMutable({ environment, runtimeRoot, activeRoot: path.join(runtimeRoot, environment, activeRelease), candidateRoot, apply: applyText === "true" })
+  .then((result) => process.stdout.write(result.equivalent ? "redundant" : "unique"))
+  .catch((error) => { process.stderr.write(error.message); process.exitCode = 1; });
+NODE
+}
+ensure_layout
+for index in $(seq 1 11); do
+  release_id="$(printf '%040x' "$index")"
+  mkdir -p "$RELEASES_DIR/$release_id"
+  touch -d "@$index" "$RELEASES_DIR/$release_id"
+done
+current_release="$(printf '%040x' 1)"
+staging_release="$(printf '%040x' 2)"
+candidate_release="$(printf '%040x' 3)"
+ln -s "releases/$current_release" "$CURRENT_LINK"
+ln -s "releases/$staging_release" "$STAGING_LINK"
+mkdir -p "$PRODUCTION_RUNTIME_DIR/$current_release" "$PRODUCTION_RUNTIME_DIR/$candidate_release/import-staging"
+mkdir -p "$STAGING_RUNTIME_DIR/$staging_release"
+ln -s "$current_release" "$PRODUCTION_SITE_LINK"
+ln -s "$staging_release" "$STAGING_SITE_LINK"
+SIMULATE_RUNTIME_COMPARE_FAILURE=true cleanup_releases 8 true
+[[ -d "$RELEASES_DIR/$candidate_release" ]]
+[[ -d "$PRODUCTION_RUNTIME_DIR/$candidate_release/import-staging" ]]
+`;
+  try {
+    const result = spawnSync("bash", ["-c", cleanup, "release-prune-compare-failure-fixture", path.join(ROOT, "deploy/echo"), fixtureRoot], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: { ...process.env, RUNTIME_PRUNE_MODULE: path.join(ROOT, "deploy/runtime-mutable-prune.js") },
+    });
+    assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
+    assert.match(result.stdout, /Preserving release 0000000000000000000000000000000000000003 because its runtime content could not be compared/);
   } finally {
     fs.rmSync(fixtureRoot, { recursive: true, force: true });
   }

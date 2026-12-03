@@ -496,30 +496,32 @@ cleanup_releases() {
     rollback_release="$(previous_production_release "${current_release}" 2>/dev/null || true)"
   fi
   mapfile -t candidates < <(find "${RELEASES_DIR}" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' | sort -nr | awk '{print $2}')
-  local index=0
+  local index=0 runtime_compare_failed
+  local -A protected_release_ids=() runtime_prune_examined=()
+  for release_id in "${current_release}" "${staging_release}" \
+    "${production_runtime_release}" "${staging_runtime_release}" "${rollback_release}"; do
+    [[ "${release_id}" =~ ^[0-9a-f]{40}$ ]] && protected_release_ids["${release_id}"]=true
+  done
   for release_id in "${candidates[@]}"; do
     [[ "${release_id}" =~ ^[0-9a-f]{40}$ ]] || continue
     index=$((index + 1))
-    if (( index <= keep )) || [[ "${release_id}" == "${current_release}" ||
-      "${release_id}" == "${staging_release}" ||
-      "${release_id}" == "${production_runtime_release}" ||
-      "${release_id}" == "${staging_runtime_release}" ||
-      "${release_id}" == "${rollback_release}" ]]; then
+    if (( index <= keep )); then
+      protected_release_ids["${release_id}"]=true
       continue
     fi
-    if [[ "${apply}" == "true" ]]; then
-      log "Removing unreferenced old release ${release_id}."
-      remove_release_dir "${release_id}"
-    else
-      log "Would remove unreferenced old release ${release_id}."
+    if [[ -n "${protected_release_ids[${release_id}]:-}" ]]; then
+      continue
     fi
+    runtime_compare_failed=false
     for environment in staging production; do
       local runtime_candidate
       runtime_candidate="$(runtime_path "${environment}" "${release_id}")"
       if [[ -d "${runtime_candidate}" && ! -L "${runtime_candidate}" ]]; then
+        runtime_prune_examined["${environment}:${release_id}"]=true
         local prune_result
         if ! prune_result="$(runtime_mutable_prune_candidate "${environment}" "${runtime_candidate}" "${apply}")"; then
           log "Preserving inactive ${environment} runtime content ${release_id} because it could not be compared under the catalogue publication lock."
+          runtime_compare_failed=true
           continue
         fi
         if [[ "${prune_result}" != "redundant" ]]; then
@@ -531,6 +533,50 @@ cleanup_releases() {
         else
           log "Would remove unreferenced ${environment} runtime content ${release_id}."
         fi
+      fi
+    done
+    if [[ "${runtime_compare_failed}" == "true" ]]; then
+      log "Preserving release ${release_id} because its runtime content could not be compared; rerun cleanup when the publication-lock check is available."
+      protected_release_ids["${release_id}"]=true
+      continue
+    fi
+    if [[ "${apply}" == "true" ]]; then
+      log "Removing unreferenced old release ${release_id}."
+      remove_release_dir "${release_id}"
+    else
+      log "Would remove unreferenced old release ${release_id}."
+    fi
+  done
+
+  # Older cleanup runs could remove a release after a root-only runtime check
+  # failed. Revisit those now-orphaned snapshots independently so a later run
+  # can safely prune them once the comparison is available.
+  for environment in staging production; do
+    local environment_runtime_root
+    environment_runtime_root="$(runtime_environment_dir "${environment}")"
+    [[ -d "${environment_runtime_root}" && ! -L "${environment_runtime_root}" ]] || continue
+    local runtime_candidate release_id
+    for runtime_candidate in "${environment_runtime_root}"/*; do
+      [[ -d "${runtime_candidate}" && ! -L "${runtime_candidate}" ]] || continue
+      release_id="${runtime_candidate##*/}"
+      [[ "${release_id}" =~ ^[0-9a-f]{40}$ ]] || continue
+      [[ -n "${protected_release_ids[${release_id}]:-}" ]] && continue
+      [[ -n "${runtime_prune_examined[${environment}:${release_id}]:-}" ]] && continue
+      [[ ! -e "$(release_path "${release_id}")" ]] || continue
+
+      local prune_result
+      if ! prune_result="$(runtime_mutable_prune_candidate "${environment}" "${runtime_candidate}" "${apply}")"; then
+        log "Preserving orphaned ${environment} runtime content ${release_id} because it could not be compared under the catalogue publication lock."
+        continue
+      fi
+      if [[ "${prune_result}" != "redundant" ]]; then
+        log "Preserving orphaned ${environment} runtime content ${release_id} because mutable data is not duplicated by the active overlay."
+        continue
+      fi
+      if [[ "${apply}" == "true" ]]; then
+        log "Removing unreferenced ${environment} runtime content ${release_id}."
+      else
+        log "Would remove unreferenced ${environment} runtime content ${release_id}."
       fi
     done
   done
