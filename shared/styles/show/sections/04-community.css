@@ -47,6 +47,19 @@
   line-height: 1.6;
 }
 
+.community-review-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .community-review-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -142,6 +155,39 @@
   color: #aebbb3;
   font-size: 0.82rem;
   line-height: 1.45;
+}
+
+.community-turnstile-retry {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgba(var(--community-accent-rgb), 0.42);
+  border-radius: 10px;
+  background: rgba(var(--community-accent-rgb), 0.08);
+  color: #e7f0e8;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.community-turnstile-retry:hover,
+.community-turnstile-retry:focus-visible {
+  border-color: rgba(var(--community-accent-rgb), 0.72);
+  background: rgba(var(--community-accent-rgb), 0.14);
+}
+
+.community-turnstile-retry:focus-visible {
+  outline: 2px solid rgba(var(--community-accent-rgb), 0.82);
+  outline-offset: 3px;
+}
+
+.community-turnstile-retry:disabled {
+  cursor: progress;
+  opacity: 0.68;
+}
+
+.community-turnstile-retry[hidden] {
+  display: none !important;
 }
 
 .community-review-link {

@@ -137,8 +137,6 @@ test("public discovery events accept only the controlled scalar contract", () =>
       discovery_surface: "home_archive_grid",
       result_position_bucket: "2-4",
     }],
-    ["Show Saved", { show_id: "midnight-burger" }],
-    ["Library State Changed", { show_id: "midnight-burger", library_state: "listening" }],
   ];
 
   eventProps.forEach(([eventName, props]) => {
@@ -166,9 +164,11 @@ test("public discovery events accept only the controlled scalar contract", () =>
   }), false);
 });
 
-test("impression and positive Library intent events are sent as a validated same-origin batch", () => {
+test("public discovery batches accept impressions and reject private Library activity", () => {
   const requests = installAnalyticsWindow({ href: "https://echoarchives.net/shows/midnight-burger?private=ignored" });
 
+  assert.equal(analytics.trackDiscoveryEvent("Show Saved", { show_id: "midnight-burger" }), false);
+  assert.equal(analytics.trackDiscoveryEvent("Library State Changed", { show_id: "midnight-burger", library_state: "finished" }), false);
   assert.equal(analytics.trackDiscoveryEvents([
     { eventName: "Show Card Impression", properties: {
       show_id: "midnight-burger",
@@ -184,11 +184,11 @@ test("impression and positive Library intent events are sent as a validated same
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, "/api/analytics/events/batch");
   const payload = JSON.parse(requests[0].init.body);
-  assert.equal(payload.events.length, 3);
-  assert.deepEqual(payload.events.map(({ eventName }) => eventName), ["Show Card Impression", "Show Saved", "Library State Changed"]);
+  assert.equal(payload.events.length, 1);
+  assert.deepEqual(payload.events.map(({ eventName }) => eventName), ["Show Card Impression"]);
   assert.equal(requests[0].init.headers["X-Echo-Analytics-Path"], "/shows/midnight-burger");
   assert.ok(payload.events.every((event) => /^[A-Za-z0-9_-]{16,128}$/.test(event.eventId)));
-  assert.doesNotMatch(requests[0].init.body, /private=ignored|visitorId|sessionId|rating|note/i);
+  assert.doesNotMatch(requests[0].init.body, /private=ignored|visitorId|sessionId|rating|note|Show Saved|Library State Changed/i);
 });
 
 test("raw search data, forbidden keys, nested values, and query-bearing URLs never leave the browser", () => {

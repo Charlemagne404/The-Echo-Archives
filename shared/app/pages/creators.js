@@ -1,18 +1,16 @@
 import { DEFAULT_SOCIAL_IMAGE } from "../constants.js";
 import { loadArchiveStats } from "../data.js";
 import { formatDate, updateDocumentMetadata } from "../utils.js";
-import { initializeAccordionList } from "./accordion.js";
 
 export async function initializeForCreatorsPage() {
   updateDocumentMetadata({
     title: "For Audio Drama Creators | The Echo Archives",
     description:
-      "Audio drama and fiction podcast creators can submit shows, correct factual metadata, add official links, and request creator verification.",
+      "Audio drama and fiction podcast creators can suggest improvements to Echo, submit shows, correct factual metadata, add official links, and request show-scoped verification.",
     path: "/for-creators",
     image: DEFAULT_SOCIAL_IMAGE,
   });
 
-  initializeCreatorFaq();
   void loadArchiveStats()
     .then(applyCreatorStats)
     .catch(() => {});
@@ -40,13 +38,6 @@ function applyCreatorStats(stats) {
 
 function formatInteger(value) {
   return new Intl.NumberFormat("en-US").format(value);
-}
-
-function initializeCreatorFaq() {
-  initializeAccordionList({
-    itemSelector: ".creator-faq-item",
-    buttonSelector: ".creator-faq-toggle",
-  });
 }
 
 function initializeCreatorStandardsRail() {

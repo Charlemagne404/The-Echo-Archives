@@ -31,10 +31,6 @@ function renderListenDiscoveryAttributes(show, provider, linkRole, discoverySurf
 
 export function renderFactsLinksCard(show, { inline = false } = {}) {
   const creatorNetwork = getCreatorNetworkLabel(show);
-  const factsCheckedAt = archiveRecord.getLatestFactsCheckedAt(show);
-  const factsCheckedMarkup = factsCheckedAt
-    ? `<time datetime="${escapeHtml(factsCheckedAt)}">${escapeHtml(formatDate(factsCheckedAt))}</time>`
-    : "<span>Date not recorded</span>";
   const seasonsEpisodes = getSeasonsEpisodesLabel(show);
   const firstRelease = getKnownDateLabel(getShowDateValue(show, "first"));
   const latestRelease = getKnownDateLabel(getShowDateValue(show, "latest"));
@@ -60,18 +56,21 @@ export function renderFactsLinksCard(show, { inline = false } = {}) {
     transcripts && transcripts !== "unknown" ? renderFactRow("Transcripts", `${transcripts}${transcriptDetails ? ` · ${transcriptDetails}` : ""}${transcriptCoverage > 0 ? ` · ${Math.round(transcriptCoverage * 100)}% observed coverage` : ""}`, { wide: true }) : "",
     show.length?.label ? renderFactRow("Runtime note", show.length.label, { wide: true }) : "",
   ].filter(Boolean);
-  if (rows.length === 0) return "";
+  const missingFields = archiveRecord.getMissingObjectiveFields(show);
+  const missingMarkup = missingFields.length
+    ? `<p class="detail-facts-gap-note">Some archive details are not listed yet: ${escapeHtml(missingFields.join(", "))}. Have a reliable source? <a href="${escapeHtml(createSubmissionHref("correction", show.id))}">Suggest a factual correction</a>.</p>`
+    : "";
+  if (rows.length === 0 && !missingMarkup) return "";
 
   return `
     <section class="${inline ? "detail-section detail-facts-links-card detail-facts-links-card--inline" : "detail-side-card detail-facts-links-card"}" id="facts-links" tabindex="-1">
       <div class="detail-side-card-header detail-side-card-header--checked">
         <h2>Facts &amp; links</h2>
-        <p class="detail-last-checked"><span>Last checked</span>${factsCheckedMarkup}</p>
+        <a class="detail-correction-quick-link" href="${escapeHtml(createSubmissionHref("correction", show.id))}">Suggest a correction</a>
       </div>
 
-      <dl class="detail-fact-list">
-        ${rows.join("")}
-      </dl>
+      ${rows.length ? `<dl class="detail-fact-list">${rows.join("")}</dl>` : ""}
+      ${missingMarkup}
     </section>
   `;
 }
@@ -111,14 +110,16 @@ function renderVerificationRow(show) {
 
   const status = getPublicVerificationLabel(show);
   if (!status) return "";
-  const note = "Factual metadata only";
+  const note = "Factual metadata only; not editorial approval";
+  const verifiedAt = String(verification.verifiedAt || "").trim();
+  const checkedDate = verifiedAt ? ` · checked ${escapeHtml(formatDate(verifiedAt))}` : "";
 
   return renderFactRow(
     "Fact check",
     `
       <div class="detail-verification-value">
         <span>${escapeHtml(status)}</span>
-        <small>${escapeHtml(note)}</small>
+      <small>${escapeHtml(note)}${checkedDate}</small>
       </div>
     `,
     { html: true },

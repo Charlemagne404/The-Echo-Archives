@@ -135,6 +135,7 @@ test("database backup creates a private, integrity-checked copy and refuses over
     assert.equal(firstRun.status, 0, firstRun.stderr);
     assert.match(firstRun.stdout, /Database backup verified/);
     assert.equal(fs.statSync(destinationPath).mode & 0o777, 0o600);
+    assert.deepEqual(fs.readdirSync(tempRoot).filter((name) => name.startsWith(".echo-archives-backup-")), []);
 
     const backup = new Database(destinationPath, { readonly: true, fileMustExist: true });
     assert.equal(backup.pragma("integrity_check", { simple: true }), "ok");
@@ -149,6 +150,61 @@ test("database backup creates a private, integrity-checked copy and refuses over
 
     assert.notEqual(secondRun.status, 0);
     assert.match(secondRun.stderr, /Refusing to overwrite an existing backup/);
+
+    const invalidSourcePath = path.join(tempRoot, "invalid.sqlite");
+    const incompleteDestinationPath = path.join(tempRoot, "incomplete.sqlite");
+    fs.writeFileSync(invalidSourcePath, "not a SQLite database");
+    const failedRun = spawnSync(
+      process.execPath,
+      [path.join(ROOT, "tools", "backup-database.js"), "--source", invalidSourcePath, "--destination", incompleteDestinationPath],
+      { cwd: ROOT, encoding: "utf8", env: { ...process.env, DB_PATH: "" } },
+    );
+
+    assert.notEqual(failedRun.status, 0);
+    assert.equal(fs.existsSync(incompleteDestinationPath), false);
+    assert.deepEqual(fs.readdirSync(tempRoot).filter((name) => name.startsWith(".echo-archives-backup-")), []);
+  } finally {
+    fs.rmSync(tempRoot, { force: true, recursive: true });
+  }
+});
+
+test("database backup keeps a destination created during publication and removes its staging copy", () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "echo-archives-backup-race-test-"));
+  const sourcePath = path.join(tempRoot, "source.sqlite");
+  const destinationPath = path.join(tempRoot, "backup.sqlite");
+  const hookPath = path.join(tempRoot, "publish-race-hook.cjs");
+  const competingContents = "created by a competing backup process\n";
+  const Database = getDatabaseConstructor();
+
+  try {
+    const source = new Database(sourcePath);
+    source.exec("CREATE TABLE launch_check (id INTEGER PRIMARY KEY, value TEXT NOT NULL)");
+    source.prepare("INSERT INTO launch_check (value) VALUES (?)").run("ready");
+    source.close();
+
+    fs.writeFileSync(hookPath, `
+      const fs = require("node:fs");
+      const linkSync = fs.linkSync;
+      fs.linkSync = function (source, destination) {
+        fs.writeFileSync(destination, ${JSON.stringify(competingContents)}, { flag: "wx", mode: 0o600 });
+        return linkSync.call(fs, source, destination);
+      };
+    `);
+
+    const racedRun = spawnSync(
+      process.execPath,
+      [path.join(ROOT, "tools", "backup-database.js"), "--source", sourcePath, "--destination", destinationPath],
+      {
+        cwd: ROOT,
+        encoding: "utf8",
+        env: { ...process.env, DB_PATH: "", NODE_OPTIONS: `--require=${hookPath}` },
+      },
+    );
+
+    assert.notEqual(racedRun.status, 0);
+    assert.match(racedRun.stderr, /EEXIST/);
+    assert.equal(fs.readFileSync(destinationPath, "utf8"), competingContents);
+    assert.deepEqual(fs.readdirSync(tempRoot).filter((name) => name.startsWith(".echo-archives-backup-")), []);
   } finally {
     fs.rmSync(tempRoot, { force: true, recursive: true });
   }
@@ -888,6 +944,8 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   assert.doesNotMatch(runtimeMigration, /rm\s+-rf\b/);
 
   const offsiteBackup = read("deploy/echo-archives-offsite-backup.sh");
+  const offsiteWorkflow = read("deploy/offsite-backup-workflow.js");
+  const offsiteRestore = read("deploy/verify-echo-archives-offsite-restore.sh");
   assert.match(offsiteBackup, /APP_RELEASE_ROOT="\$\{APP_RELEASE_ROOT:-\$\{DEPLOY_ROOT\}\/current\}"/);
   assert.doesNotMatch(offsiteBackup, /\bREPO_ROOT\b/);
   assert.match(
@@ -896,16 +954,28 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   );
   assert.match(offsiteBackup, /trap 'on_error "\$\{LINENO\}"' ERR/);
   assertOrdered(offsiteBackup, [
+    "flock -n 9",
     "Staging every runtime-writable publication path",
-    'stage_private_configuration "/etc/echo-archives/better-stack.env" "better-stack.env"',
-    "Sending the protected recovery inventory to the encrypted restic repository",
+    'stage_private_configuration "/etc/systemd/system/ollama.service" "ollama.service"',
+    "for unit_name in \\",
+    'required_paths="${recovery_root}/REQUIRED_PATHS"',
+    '[[ -s "${required_paths}" ]]',
+    '/usr/bin/node "${WORKFLOW_SCRIPT}" \\\n  --stage-root',
   ]);
+  const offsiteLockIndex = offsiteBackup.indexOf("flock -n 9");
+  const offsiteWorkflowIndex = offsiteBackup.indexOf('/usr/bin/node "${WORKFLOW_SCRIPT}" \\\n  --stage-root');
+  assert.ok(offsiteLockIndex >= 0 && offsiteLockIndex < offsiteWorkflowIndex, "off-site workflow helper must run under the lock");
+  assert.doesNotMatch(offsiteBackup, /\brestic\s+(?:cat|backup|check|snapshots|forget|restore)\b/);
   assert.match(offsiteBackup, /check-database-backup\.js/);
   assert.match(offsiteBackup, /cp --preserve=mode,timestamps/);
   assert.match(offsiteBackup, /cmp --silent/);
   assert.match(offsiteBackup, /MAX_LOCAL_BACKUP_AGE_HOURS/);
   assert.match(offsiteBackup, /\.retention-write-probe\.\*/);
-  assert.match(offsiteBackup, /service sandbox can apply retention/);
+  assert.match(offsiteBackup, /check-retention-authorization "\$\{RETENTION_AUTHORIZATION\}"/);
+  assert.match(offsiteBackup, /--retention-mode "\$\{RETENTION_MODE\}"/);
+  assert.doesNotMatch(offsiteBackup, /Install this drop-in only after the first no-prune/);
+  assert.match(offsiteBackup, /Retention is disabled by default/);
+  assert.match(offsiteBackup, /Another Echo off-site backup or restore verification is active/);
   assert.match(offsiteBackup, /cp --archive --no-dereference/);
   assert.match(offsiteBackup, /PUBLICATION_ROOT/);
   assert.match(offsiteBackup, /IMPORT_STAGING_DIR=.*PUBLICATION_ROOT.*import-staging/);
@@ -924,26 +994,42 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   assert.match(offsiteBackup, /catalog-src\/reviews/);
   assert.match(offsiteBackup, /images\/generated\/covers/);
   assert.match(offsiteBackup, /data\/reviews/);
+  assert.match(offsiteBackup, /data\/entities\.json/);
+  assert.match(offsiteBackup, /data\/entity-graph\.json/);
+  assert.match(offsiteBackup, /data\/runtime-evidence\.json/);
   assert.match(offsiteBackup, /docs\/generated\/catalog-status\.md/);
   assert.match(offsiteBackup, /REQUIRED_PATHS/);
-  assert.match(offsiteBackup, /restic restore --verify --target "\$\{REMOTE_RESTORE_DIR\}\/recovery"/);
-  assert.match(offsiteBackup, /"\$\{snapshot_id\}:\$\{recovery_root\}"/);
-  assert.doesNotMatch(offsiteBackup, /\$\{REMOTE_RESTORE_DIR\}\$\{recovery_root\}/);
-  assert.match(offsiteBackup, /total_files_processed/);
-  assert.match(offsiteBackup, /total_bytes_processed/);
-  assert.match(offsiteBackup, /verify-restic-recovery-inventory\.js/);
-  assert.match(offsiteBackup, /snapshot_id=%s/);
-  assert.match(offsiteBackup, /remove_remote_restore/);
-  assert.doesNotMatch(offsiteBackup, /restic ls --json/);
-  assert.doesNotMatch(offsiteBackup, /lastIndexOf\(marker\)/);
-  assert.match(offsiteBackup, /remove_recovery_inventory/);
-  assert.match(offsiteBackup, /Unencrypted recovery inventory remained/);
+  assert.match(offsiteWorkflow, /total_files_processed/);
+  assert.match(offsiteWorkflow, /total_bytes_processed/);
+  assert.match(offsiteWorkflow, /\["check", "--quiet"\]/);
+  assert.match(offsiteWorkflow, /"restore", "--verify", "--quiet"/);
+  assert.match(offsiteWorkflow, /database\/\*\.sqlite/);
+  assert.match(offsiteWorkflow, /publication\/data\/archive-stats\.json/);
+  assert.match(offsiteWorkflow, /runDatabaseCheck/);
+  assert.match(offsiteWorkflow, /foreignKeyViolations !== 0/);
+  assert.match(offsiteWorkflow, /removeRecoveryInventory\(\)/);
+  assert.doesNotMatch(offsiteWorkflow, /RESTIC_PASSWORD=/);
+  assert.doesNotMatch(offsiteBackup, /restic (?:backup|forget|prune|restore|check)/);
   assert.match(offsiteBackup, /STATE_DIR="\/var\/lib\/echo-archives-monitoring"/);
   assert.match(offsiteBackup, /recovery-staging\.XXXXXX/);
   assert.match(offsiteBackup, /Recovery staging and the Restic cache must be separate directory trees/);
-  assert.match(offsiteBackup, /remote-restore\.XXXXXX/);
-  assert.doesNotMatch(offsiteBackup, /mktemp -d "\$\{CACHE_DIR\}\/verify\.XXXXXX"/);
-  assert.doesNotMatch(offsiteBackup, /mktemp -d "\$\{CACHE_DIR\}\/remote-restore\.XXXXXX"/);
+  const restoreLockIndex = offsiteRestore.indexOf("/usr/bin/flock -n 9");
+  const restoreResticIndices = [...offsiteRestore.matchAll(/\/usr\/bin\/restic\b/g)].map((match) => match.index);
+  const restoreHelperIndex = offsiteRestore.indexOf('ECHO_OFFSITE_LOCK_HELD=1 /usr/bin/node "${WORKFLOW}"');
+  assert.ok(restoreLockIndex >= 0 && restoreResticIndices.length > 0);
+  for (const resticIndex of restoreResticIndices) {
+    assert.ok(restoreLockIndex < resticIndex, "every restore-script Restic command must run under the shared lock");
+  }
+  assert.ok(restoreLockIndex < restoreHelperIndex, "restore verification helper must run under the shared lock");
+  assertOrdered(offsiteRestore, [
+    'exec 9>"${STATE_DIR}/offsite-backup.lock"',
+    "/usr/bin/flock -n 9",
+    "/usr/bin/restic cat config",
+    'ECHO_OFFSITE_LOCK_HELD=1 /usr/bin/node "${WORKFLOW}" \\\n  verify-restore',
+  ]);
+  assert.match(offsiteWorkflow, /restore-verify\./);
+  assert.match(offsiteRestore, /offsite-backup\.lock/);
+  assert.match(offsiteRestore, /EXPECTED_REPOSITORY/);
   assert.match(offsiteBackup, /--one-file-system/);
 
   const restoredApplication = read("deploy/verify-restored-application.sh");
@@ -963,41 +1049,25 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   assert.match(offsiteBackup, /"\/etc\/systemd\/system\/ollama\.service" "ollama\.service"/);
   assert.doesNotMatch(offsiteBackup, /configuration\/pi-restic-password/);
   assert.doesNotMatch(offsiteBackup, /configuration\/echo-archives-pi-backup/);
-  assert.match(offsiteBackup, /restic backup --json --tag echo-archives/);
-  assert.match(offsiteBackup, /--keep-daily 7/);
-  assert.match(offsiteBackup, /--group-by host,tags/);
-  assert.match(offsiteBackup, /restic check/);
+  assert.match(offsiteWorkflow, /"backup", "--json", "--tag", "echo-archives"/);
+  assert.match(offsiteWorkflow, /"--keep-daily", "7"/);
+  assert.match(offsiteWorkflow, /"--group-by", "host,tags"/);
+  assert.match(offsiteWorkflow, /"forget", "--tag", "echo-archives"/);
+  assert.match(offsiteWorkflow, /publishSuccessMarker\(successMarker, snapshotId\)/);
   assert.match(offsiteBackup, /RESTIC_PASSWORD_FILE must have mode 0600/);
   assert.doesNotMatch(offsiteBackup, /community\.sqlite(?:["' \n]|$)/);
 
   const piBackupCompletion = read("deploy/complete-pi-backup-setup.sh");
-  assert.match(piBackupCompletion, /DRILL_SNAPSHOT=""/);
-  assert.match(piBackupCompletion, /DRILL_SNAPSHOT="\$\(last_successful_snapshot_id\)"/);
-  assert.match(piBackupCompletion, /select-restic-success-snapshot\.js/);
-  assert.match(piBackupCompletion, /--marker "\$\{OFFSITE_SUCCESS_MARKER\}"/);
-  assert.match(offsiteBackup, /mv -Tf -- "\$\{MARKER_TEMP\}" "\$\{SUCCESS_MARKER\}"/);
-  assert.doesNotMatch(offsiteBackup, /install .*MARKER_TEMP.*SUCCESS_MARKER/);
-  assert.match(piBackupCompletion, /restic snapshots --json --tag echo-archives/);
-  assert.match(piBackupCompletion, /restic restore --verify --target "\$\{RESTORE_DIR\}"/);
-  assert.match(piBackupCompletion, /APPLICATION_CHECK/);
-  assert.match(piBackupCompletion, /OPERATOR_USER="\$\{OPERATOR_USER:-\$\{SUDO_USER:-\$\(id -un\)\}\}"/);
-  assert.match(piBackupCompletion, /APP_USER="echo-archives"/);
-  assert.match(
-    piBackupCompletion,
-    /APP_USER="\$\{APP_USER\}" \\\s*"\$\{APPLICATION_CHECK\}"/,
-  );
-  assert.match(piBackupCompletion, /find "\$\{RESTORE_DIR\}" -xdev -depth -delete/);
-  assert.match(piBackupCompletion, /systemctl start "\$\{SERVICE_NAME\}"/);
-  assert.match(piBackupCompletion, /Pi backup service is already active; refusing concurrent Restic work/);
-  assert.doesNotMatch(piBackupCompletion, /did not record a new invocation/);
-  assert.match(piBackupCompletion, /--repair-automation/);
-  assert.match(piBackupCompletion, /reset_failed_unit "\$\{SERVICE_NAME\}"/);
-  assert.match(piBackupCompletion, /reset_failed_unit "\$\{MONITOR_SERVICE\}"/);
-  assert.match(piBackupCompletion, /systemctl is-failed --quiet "\$\{unit\}"/);
-  assert.match(piBackupCompletion, /systemctl start "\$\{MONITOR_SERVICE\}"/);
-  assert.match(piBackupCompletion, /systemctl enable --now "\$\{TIMER_NAME\}"/);
-  assert.doesNotMatch(piBackupCompletion, /restic init/);
-  assert.doesNotMatch(piBackupCompletion, /systemctl (?:reboot|poweroff)|shutdown\s+-r/);
+  assert.match(piBackupCompletion, /--install-only/);
+  assert.match(piBackupCompletion, /preinstall-manifest\.tsv/);
+  assert.match(piBackupCompletion, /installed\.sha256/);
+  assert.doesNotMatch(piBackupCompletion, /restic (?:backup|forget|prune|restore|init)/);
+  assert.doesNotMatch(piBackupCompletion, /systemctl (?:start|enable|stop|restart)/);
+  assert.match(piBackupCompletion, /No backup, restore, retention, service start, or timer activation was run/);
+  const piBackupRollback = read("deploy/rollback-pi-backup-install.sh");
+  assert.match(piBackupRollback, /preinstall-manifest\.tsv/);
+  assert.match(piBackupRollback, /Installed target changed after setup/);
+  assert.doesNotMatch(piBackupRollback, /restic (?:backup|forget|prune|restore|init)/);
 
   const restoredApplicationCheck = read("deploy/verify-restored-application.sh");
   assert.match(restoredApplicationCheck, /HOST=127\.0\.0\.1/);

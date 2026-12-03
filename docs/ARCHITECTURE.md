@@ -43,7 +43,17 @@ These boundaries are intentional and should be preserved:
 - `shared/`: browser modules, rendering helpers, search logic, shared CSS partials, and compatibility manifests
 - `data/`: generated runtime/public catalog data only
 - `backend/`: backend services, tests, validation scripts, and SQLite-backed workflow storage
+- `tools/`: build, reporting, and operational commands plus shared catalog modules imported by backend runtime code
 - `docs/`: product, architecture, operations, research, QA, and historical material only; never runtime inputs
+
+`tools/` is part of the production runtime tree, not a build-only directory.
+Backend services import catalog source/schema/provenance, publication, artifact,
+and page-rendering helpers from `tools/`; the catalog build also imports backend
+catalog validation. The release workflow extracts the full repository archive,
+and the backend start command uses the repo-root runner, so this dependency
+layout is supported by the current deployment contract. Do not package or ship
+`backend/` by itself unless these shared modules and the runner are first moved
+to an explicit runtime library and the dependency boundary is covered by tests.
 
 The repo-root command surface is intentionally small:
 
@@ -112,6 +122,9 @@ Primary public routes:
 - `/terms`
 - `/cookies`
 - `/copyright`
+- `/developers`
+- `/research`
+- `/press`
 
 Operational routes:
 
@@ -119,7 +132,16 @@ Operational routes:
 - `/robots.txt`
 - `/data/archive.json`
 - `/data/entity-graph.json`
+- `/api/v1` and `/api/v1/*` (public read-only API)
+- `/feeds/*.xml` and `/exports/opml/*` (public distribution)
+- `/embed/*` (standalone no-script creator widgets)
+- `/mcp` (public read-only MCP tools)
 - `/404.html`
+
+`backend/lib/routes/public-catalog-routes.js` owns sitemap, robots, and public
+catalog data handlers. It receives named catalog getters and the public site
+settings it needs, keeping request handlers independent of the server's full
+mutable runtime state while still reading refreshed catalog values.
 
 Maintainer-only routes when configured:
 
@@ -225,6 +247,13 @@ relationship fields. See [`PUBLIC-REFERENCE.md`](PUBLIC-REFERENCE.md). It is a
 discovery contract for existing public data, not a second editorial or
 recommendation source.
 
+The public API, RSS/OPML exports, embeds, and MCP tools read the same published
+runtime state. They do not expose submission, maintainer, private analytics,
+community write, or Listener Library operations. Recommendation results keep
+authored similarity separate from computed catalog matches. See
+[`developers/`](developers/) and [`growth/EXTERNAL_HANDOFF.md`](growth/EXTERNAL_HANDOFF.md)
+for the candidate integration notes.
+
 Key editorial principles:
 
 - one canonical show record per show
@@ -242,17 +271,18 @@ Automated collection definitions remain in `catalog-src/collections/` alongside 
 
 ## Current Catalog Baseline
 
-The generated snapshot for current counts and metadata coverage lives in
-[`docs/generated/catalog-status.md`](generated/catalog-status.md). The current
-repository snapshot contains 132 public entities, 266 shows with explicit public
-entity links, 752 published shows, 517 automation-checked `imported` records,
-228 maintainer fact-checked `indexed-only` records, 7 `full-review` records,
-and 54 runtime collections (47 authored plus 7 generated similarity
-companions), with 7 review companions. The generated report marks Gate B
-complete with zero blockers, six documented missing RSS links, eight documented
-runtime unknowns, and 29 explicit research-gap records. These are repository
-and generated-local facts; deployment, provider, recovery, and live-browser
-evidence remain separate gates.
+The latest generated repository snapshot for catalog counts and metadata
+coverage, authored **2026-10-04**, lives in
+[`docs/generated/catalog-status.md`](generated/catalog-status.md). It contains
+132 public entities, 266 shows with explicit public entity links, 752 published
+shows, 517 automation-checked `imported` records, 227 maintainer fact-checked
+`indexed-only` records, 8 `full-review` records, 54 runtime collections (47
+authored plus 7 generated similarity companions), and 8 review companions. The
+report marks Gate B complete with zero blockers, six documented missing RSS
+links, eight documented runtime unknowns, and 30 explicit research-gap
+records. These are repository and generated-local facts, not a production
+catalog check; deployment, provider, recovery, and live-browser evidence remain
+separate gates.
 
 The archive supports three public catalogue confidence levels:
 automation-checked `imported`, maintainer fact-checked `indexed-only`, and
@@ -490,13 +520,19 @@ Current assumptions:
 - SQLite database at `backend/data/community.sqlite` by default
 - reverse proxy and systemd definitions in `deploy/`
 
+At startup, the backend resolves `STATIC_ROOT` and `IMPORT_STAGING_ROOT` through
+the active release path and keeps those canonical paths for the lifetime of the
+process. Switching the deployment's `current` symlink does not retarget an
+already-running backend; restart it with the matching application release to
+serve and publish against the newly selected runtime.
+
 ## Current Gaps
 
 The current limitations are mostly catalog-quality, editorial, and operations
 related:
 
 - the 752-show catalog is broad but uneven in depth
-- full-review coverage is still sparse at 7 shows
+- full-review coverage is still sparse at 8 shows in the latest generated repository snapshot
 - the generated catalog report marks Gate B complete with zero blockers; see `docs/generated/catalog-status.md` for the exact current status
 - 502 shows have weak collection coverage and 671 authored similarity links are outside the preferred range; these are tracked as quality follow-up rather than invented away
 - curated creator discovery currently covers 132 public entities and 266 linked published shows; most legacy credits remain unmigrated

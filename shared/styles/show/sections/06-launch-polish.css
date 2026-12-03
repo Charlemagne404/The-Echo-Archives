@@ -279,7 +279,7 @@
   margin-bottom: 0;
 }
 
-.podcast-detail :where(a, button, summary):focus-visible {
+.podcast-detail :where(a, button, summary, .detail-mobile-disclosure-focus-target):focus-visible {
   outline: 2px solid #fff;
   outline-offset: 3px;
 }

@@ -92,14 +92,6 @@ const EVENT_CONTRACTS = Object.freeze({
     required: ["show_id", "discovery_surface", "result_position_bucket"],
     allowed: ["show_id", "discovery_surface", "browse_state", "result_position_bucket", "collection_id", "entity_id"],
   },
-  "Show Saved": {
-    required: ["show_id"],
-    allowed: ["show_id"],
-  },
-  "Library State Changed": {
-    required: ["show_id", "library_state"],
-    allowed: ["show_id", "library_state"],
-  },
 });
 
 const FORBIDDEN_PROPERTY_NAMES = new Set([
@@ -128,6 +120,11 @@ const FORBIDDEN_PROPERTY_NAMES = new Set([
   "session_id",
   "fingerprint",
 ]);
+
+function isPrivateMyShowsView() {
+  const body = globalThis.document?.body;
+  return Boolean(body?.classList.contains("home-page") && body.dataset.homeViewMode === "my-shows");
+}
 
 const ENUMS = Object.freeze({
   page_kind: new Set(["home", "collections", "collection", "show", "entity_directory", "entity", "submit", "info", "not_found", "other"]),
@@ -448,6 +445,7 @@ function normalizeDiscoveryProps(eventName, props) {
 }
 
 export function trackDiscoveryEvent(eventName, props) {
+  if (isPrivateMyShowsView()) return false;
   if (!isDiscoveryAnalyticsEnabled()) {
     return false;
   }
@@ -467,6 +465,7 @@ export function trackDiscoveryEvent(eventName, props) {
 }
 
 export function trackDiscoveryEvents(events) {
+  if (isPrivateMyShowsView()) return false;
   if (!isDiscoveryAnalyticsEnabled() || !Array.isArray(events) || events.length === 0) return false;
   const normalized = events
     .filter((event) => event && typeof event === "object")

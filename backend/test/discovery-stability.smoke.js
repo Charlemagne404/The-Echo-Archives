@@ -1075,6 +1075,17 @@ test("home Discovery 2 integration keeps rich criteria public, strict, and on ex
     assert.doesNotMatch(privateIntent.url, /shows(?:\+|%20)i(?:\+|%20)have(?:\+|%20)finished/i);
     assert.match(privateIntent.summary, /Private listening history is not used in public search/i);
 
+    for (const privateQuery of ["shows I've finished", "shows I’ve finished"]) {
+      await search(privateQuery);
+      const contractedPrivateIntent = await page.evaluate(() => ({
+        url: window.location.href,
+        summary: document.getElementById("resultsSummary")?.textContent || "",
+      }));
+      const contractedParams = new URL(contractedPrivateIntent.url).searchParams;
+      assert.equal(contractedParams.has("q"), false, `${privateQuery} must not be copied into the public URL`);
+      assert.match(contractedPrivateIntent.summary, /Private listening history is not used in public search/i);
+    }
+
     await search("horror");
     assert.match(await page.locator("#resultsSummary").innerText(), /can be a genre or title fragment; using genre/i);
 
@@ -1136,6 +1147,30 @@ test("collections discovery history restores mood, sort, search, and empty state
     );
     await page.goForward();
     await page.waitForFunction(() => document.getElementById("collectionsSort")?.value === "rating");
+  } finally {
+    await page.close();
+  }
+});
+
+test("collections search matches terms across collection and member-show fields regardless of order", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1200 }, reducedMotion: "reduce" });
+
+  try {
+    await page.goto(`${baseUrl}/collections`, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => document.querySelectorAll("#collectionsDirectory .collections-directory-card").length > 0);
+    const target = page.locator('#collectionsDirectory .collections-directory-card[data-collection-id="best-for-long-walks"]');
+    const initialCount = await page.locator("#collectionsDirectory .collections-directory-card").count();
+
+    for (const query of ["impact walks", "walks impact"]) {
+      await page.locator("#collectionsSearch").fill(query);
+      await page.waitForFunction((count) => {
+        const cards = [...document.querySelectorAll("#collectionsDirectory .collections-directory-card")];
+        return cards.length > 0 && cards.length < count && cards.some((card) => card.dataset.collectionId === "best-for-long-walks");
+      }, initialCount);
+      await target.waitFor({ state: "visible" });
+      assert.match(await target.locator("h3").innerText(), /Best for long walks/);
+    }
+
   } finally {
     await page.close();
   }

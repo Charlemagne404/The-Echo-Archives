@@ -80,6 +80,7 @@ function assertQueueUrl(urlString, expectedItem) {
 test("maintainer queue selection is addressable, history-aware, filter-safe, and private", async () => {
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 800 });
   const submissions = [createSubmission("queue-a"), createSubmission("queue-b"), createSubmission("queue-c"), createSubmission("queue-d", "rejected")];
   let authenticated = false;
   const detailRequests = [];
@@ -164,6 +165,7 @@ test("maintainer queue selection is addressable, history-aware, filter-safe, and
 
     await page.locator('[data-submission-id="queue-c"]').click();
     await waitForSelected(page, "queue-c");
+    await page.waitForFunction(() => window.innerWidth > 720 && document.activeElement?.id === "maintainerDetailHeading");
     assertQueueUrl(page.url(), "queue-c");
 
     await page.goBack();

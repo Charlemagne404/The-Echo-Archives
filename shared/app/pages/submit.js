@@ -21,7 +21,7 @@ import {
   resolveTagSubmission,
 } from "../submit/search.js";
 import { validateDraft } from "../submit/validation.js";
-import { buildPayload, getPendingCopy, getSuccessCopy, loadShowContext, submitSubmission } from "../submit/api.js";
+import { buildPayload, getPendingCopy, getSuccessDetails, loadShowContext, submitSubmission } from "../submit/api.js";
 import { bindSubmitPageClickHandlers } from "./submit/click-handlers.js";
 import {
   clearSubmittedDraft,
@@ -494,11 +494,10 @@ export async function initializeSubmitPage() {
     ui.setStatus(pendingCopy, "pending");
 
     try {
-      await submitSubmission(payload);
+      const response = await submitSubmission(payload);
       clearSubmittedDraft(state, mode, submittedContext);
       state.searchOpen = false;
-      const successMessage = getSuccessCopy(mode);
-      ui.showSuccess(successMessage, mode);
+      ui.showSuccess(getSuccessDetails(mode, response.submissionId));
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "Submission failed. Try again.";
       ui.setStatus(errorMessage, "error");

@@ -101,7 +101,10 @@ function collectionMatchesIntent(collection, intent) {
 }
 
 function collectionMatchesQuery(collection, shows, query) {
-  return !query || getCollectionSearchText(collection, shows).includes(query.toLowerCase());
+  const terms = String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return true;
+  const searchText = getCollectionSearchText(collection, shows);
+  return terms.every((term) => searchText.includes(term));
 }
 
 function focusMoodChip(moodChips) {

@@ -260,6 +260,7 @@ test("detail community rating renders Turnstile and sends the verification token
         },
         reset(widgetId) {
           window.__echoTurnstileReset = widgetId;
+          window.setTimeout(() => window.__echoTurnstileOptions?.callback("browser-turnstile-token"), 0);
         },
       };
     });
@@ -318,6 +319,14 @@ test("detail community rating renders Turnstile and sends the verification token
       const request = route.request();
       const body = request.postDataJSON();
       ratingRequests.push({ body, url: request.url(), referer: request.headers().referer || "" });
+      if (ratingRequests.length > 1) {
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "offline" }),
+        });
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -344,6 +353,11 @@ test("detail community rating renders Turnstile and sends the verification token
     assert.deepEqual(privateStateSeeded, { state: true, rating: true, preference: true });
     await page.locator(".community-review-panel .community-turnstile-shell").waitFor({ state: "visible" });
     await page.waitForFunction(() => /complete/i.test(document.querySelector(".community-turnstile-status")?.textContent || ""));
+    const communityAnnouncement = page.locator(".community-review-announcement");
+    assert.equal(await communityAnnouncement.getAttribute("role"), "status");
+    assert.equal(await communityAnnouncement.getAttribute("aria-live"), "polite");
+    assert.equal(await communityAnnouncement.getAttribute("aria-atomic"), "true");
+    await page.waitForFunction(() => /Community ratings loaded/i.test(document.querySelector(".community-review-announcement")?.textContent || ""));
     await assertAxeClean(page, "enabled community rating controls");
     assert.equal(profileRequests, 0);
     assert.ok(summaryRequests.length >= 1);
@@ -371,6 +385,7 @@ test("detail community rating renders Turnstile and sends the verification token
     await selectedRating.focus();
     assert.notEqual(await selectedRating.evaluate((node) => getComputedStyle(node).outlineStyle), "none");
     await page.keyboard.press("Enter");
+    await page.waitForFunction(() => /Your rating was saved/i.test(document.querySelector(".community-review-announcement")?.textContent || ""));
     await page.waitForFunction(() => window.__echoTurnstileReset === "test-widget-id");
 
     assert.equal(profileRequests, 1);
@@ -382,6 +397,13 @@ test("detail community rating renders Turnstile and sends the verification token
       await page.evaluate(() => window.localStorage.getItem("echo-community-profile-id")),
       "00000000-0000-4000-8000-000000000007",
     );
+
+    await page.waitForFunction(() => Array.from(document.querySelectorAll(".community-review-button")).every((button) => !button.disabled));
+    await page.locator(".community-review-button").nth(7).focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector(".community-review-announcement")?.textContent === "Saving your rating failed.");
+    assert.equal(await communityAnnouncement.textContent(), "Saving your rating failed.");
+    assert.equal(ratingRequests.length, 2);
 
     await page.reload({ waitUntil: "networkidle" });
     await page.locator(".community-review-button.is-active").waitFor();
@@ -397,6 +419,157 @@ test("detail community rating renders Turnstile and sends the verification token
     const privateStateEgress = observedRequests.filter(({ url, body, referer }) => /EchoLibraryPrivateStateCanary|personalContext|personalDiscovery|privateRating|libraryState|"state"\s*:/i.test(`${url}\n${body}\n${referer}`));
     assert.deepEqual(privateStateEgress, [], "community-rating requests and referrers remain separate from browser-local Library state");
     await assertAxeClean(page, "community rating after keyboard selection");
+  } finally {
+    await context.close();
+  }
+});
+
+test("community rating verification recovers from script and widget failures without hiding published scores", async () => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    serviceWorkers: "block",
+  });
+  const page = await context.newPage();
+  let scriptRequests = 0;
+  let configRequests = 0;
+  const ratingRequests = [];
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+
+  try {
+    await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit", async (route) => {
+      scriptRequests += 1;
+      if (scriptRequests === 1) {
+        await route.abort("failed");
+        return;
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: "application/javascript",
+        body: `
+          window.__echoTurnstileInstances = [];
+          window.__echoTurnstileRemoved = [];
+          window.turnstile = {
+            render(_slot, options) {
+              const id = "retry-widget-" + (window.__echoTurnstileInstances.length + 1);
+              window.__echoTurnstileInstances.push({ id, options });
+              return id;
+            },
+            remove(id) { window.__echoTurnstileRemoved.push(id); },
+            reset() {},
+          };
+        `,
+      });
+    });
+    await page.route("**/api/community/config", async (route) => {
+      configRequests += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          minPublicRatings: 3,
+          ratings: { writeEnabled: true },
+          turnstile: { enabled: true, siteKey: "retry-test-site-key" },
+        }),
+      });
+    });
+    await page.route("**/api/community/ratings/summary?*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          summaries: {
+            "impact-winter": createSummary({
+              averageRating: 8.4,
+              ratingCount: 12,
+              distribution: { ...createEmptyDistribution(), 8: 8, 9: 4 },
+            }),
+          },
+        }),
+      });
+    });
+    await page.route("**/api/community/profiles/anonymous", async (route) => {
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ profileId: "retry-test-profile" }) });
+    });
+    await page.route("**/api/community/podcasts/impact-winter/rating", async (route) => {
+      const body = route.request().postDataJSON();
+      ratingRequests.push(body);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          summary: createSummary({
+            averageRating: 8.5,
+            ratingCount: 13,
+            myRating: body.rating,
+            distribution: { ...createEmptyDistribution(), 8: 8, 9: 5 },
+          }),
+        }),
+      });
+    });
+
+    await page.goto(`${baseUrl}/shows/impact-winter`, { waitUntil: "networkidle" });
+    await page.locator(".community-turnstile-retry").waitFor({ state: "visible" });
+    assert.equal(scriptRequests, 1);
+    assert.equal(configRequests, 1);
+    assert.match(await page.locator(".community-review-summary").textContent(), /8\.4\/10 from 12 ratings/);
+    assert.equal(await page.locator(".community-review-metric-value").getAttribute("data-display-text"), "8.4/10");
+    assert.match(await page.locator(".community-turnstile-status").textContent(), /unavailable|could not load/i);
+
+    await page.evaluate(async () => {
+      const { initializeDetailRatingPage } = await import("/shared/app/community/detail-widget.js");
+      await initializeDetailRatingPage({ id: "impact-winter" });
+    });
+    assert.equal(await page.locator(".community-review-panel").count(), 1, "reinitialization does not mount a duplicate rating widget");
+    assert.equal(scriptRequests, 1);
+    assert.equal(configRequests, 1);
+
+    await page.locator(".community-review-button").nth(7).click();
+    await page.waitForTimeout(30);
+    assert.deepEqual(ratingRequests, [], "a failed script must not allow a rating request without a token");
+    assert.match(await page.locator(".community-review-summary").textContent(), /8\.4\/10 from 12 ratings/);
+
+    const retry = page.locator(".community-turnstile-retry");
+    await retry.click();
+    await page.waitForFunction(() => window.__echoTurnstileInstances?.length === 1);
+    assert.equal(scriptRequests, 2, "retry reloads a script request that previously failed");
+
+    await page.evaluate(() => window.__echoTurnstileInstances[0].options["error-callback"]());
+    await retry.waitFor({ state: "visible" });
+    await retry.click();
+    await page.waitForFunction(() => window.__echoTurnstileInstances?.length === 2);
+    await page.evaluate(() => {
+      window.__echoTurnstileInstances[1].options["error-callback"]();
+      window.__echoTurnstileInstances[0].options.callback("stale-token");
+    });
+    await retry.waitFor({ state: "visible" });
+    assert.match(await page.locator(".community-turnstile-status").textContent(), /could not load/i);
+    assert.equal(await page.locator(".community-review-summary").textContent(), "Community average 8.4/10 from 12 ratings.");
+
+    await retry.click();
+    await page.waitForFunction(() => window.__echoTurnstileInstances?.length === 3);
+    const lifecycle = await page.evaluate(() => ({
+      removed: window.__echoTurnstileRemoved,
+      rendered: window.__echoTurnstileInstances.length,
+    }));
+    assert.deepEqual(lifecycle, { removed: ["retry-widget-1", "retry-widget-2"], rendered: 3 });
+
+    await page.evaluate(() => window.__echoTurnstileInstances[2].options["expired-callback"]());
+    await retry.waitFor({ state: "visible" });
+    assert.match(await page.locator(".community-turnstile-status").textContent(), /expired/i);
+    await page.locator(".community-review-button").nth(7).click();
+    await page.waitForTimeout(30);
+    assert.deepEqual(ratingRequests, [], "an expired challenge must not allow a rating request");
+    assert.match(await page.locator(".community-review-summary").textContent(), /8\.4\/10 from 12 ratings/);
+
+    await page.evaluate(() => window.__echoTurnstileInstances[2].options.callback("recovered-rating-token"));
+    await retry.waitFor({ state: "hidden" });
+    await page.locator(".community-review-button").nth(7).click();
+    await page.waitForFunction(() => document.querySelector(".community-review-button.is-active")?.textContent === "8");
+    assert.deepEqual(ratingRequests, [{ rating: 8, turnstileToken: "recovered-rating-token" }]);
+    assert.deepEqual(pageErrors, []);
+    assert.equal(configRequests, 1, "retry reuses the already loaded community configuration");
   } finally {
     await context.close();
   }

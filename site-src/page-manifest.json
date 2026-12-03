@@ -33,8 +33,8 @@
   {
     "source": "creators.html",
     "output": "creators.html",
-    "title": "Audio Drama Creators & Production Companies | The Echo Archives",
-    "description": "Browse the production companies, studios, and networks connected to fiction podcast shows in The Echo Archives.",
+    "title": "Audio Drama Production Companies, Studios & Networks | The Echo Archives",
+    "description": "Browse production companies, studios, and networks connected to shows in The Echo Archives. Find individual credited creators through archive search and show credits.",
     "canonicalUrl": "/creators",
     "bodyClass": "home-page entity-directory-page",
     "activeNav": "creators",
@@ -371,5 +371,44 @@
     "includeAnalytics": true,
     "includeChatShell": true,
     "includeFloatingControls": true
+  },
+  {
+    "source": "developers.html",
+    "output": "developers.html",
+    "title": "Developers & Creator Tools | The Echo Archives",
+    "description": "Read-only API, RSS feeds, OPML exports, creator embeds, and MCP tools for the public Echo Archives catalog.",
+    "canonicalUrl": "/developers",
+    "bodyClass": "home-page info-page developers-page",
+    "activeNav": "",
+    "extraStylesheets": ["growth.css"],
+    "includeAnalytics": false,
+    "includeChatShell": false,
+    "includeFloatingControls": false
+  },
+  {
+    "source": "research.html",
+    "output": "research.html",
+    "title": "Archive Research & Data Lab | The Echo Archives",
+    "description": "Explore current public catalog counts, supported metadata distributions, and source-backed creator credits in The Echo Archives.",
+    "canonicalUrl": "/research",
+    "bodyClass": "home-page info-page research-page",
+    "activeNav": "",
+    "extraStylesheets": ["growth.css"],
+    "includeAnalytics": false,
+    "includeChatShell": false,
+    "includeFloatingControls": false
+  },
+  {
+    "source": "press.html",
+    "output": "press.html",
+    "title": "Press Kit | The Echo Archives",
+    "description": "Official description, current archive counts, logos, and a product screenshot for The Echo Archives.",
+    "canonicalUrl": "/press",
+    "bodyClass": "home-page info-page press-page",
+    "activeNav": "",
+    "extraStylesheets": ["growth.css"],
+    "includeAnalytics": false,
+    "includeChatShell": false,
+    "includeFloatingControls": false
   }
 ]

@@ -35,6 +35,15 @@
     padding: 20px;
   }
 
+  .home-page #browse .hero-panel {
+    min-height: 0;
+    background:
+      linear-gradient(90deg, rgba(3, 5, 8, 0.97) 0%, rgba(3, 5, 8, 0.82) 48%, rgba(3, 5, 8, 0.34) 100%),
+      linear-gradient(180deg, rgba(3, 5, 8, 0.08) 18%, rgba(3, 5, 8, 0.42) 58%, rgba(3, 5, 8, 0.94) 100%),
+      url("/images/hero-archive-dish.webp") 78% center / auto 100% no-repeat,
+      #05070a;
+  }
+
   .home-page .hero-copy {
     padding-top: 0;
   }

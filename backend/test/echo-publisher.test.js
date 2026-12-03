@@ -225,6 +225,120 @@ async function createPlan(context, packageData, actor = "operator:test-user") {
   return context.publisher.createPlan({ packageData, actor });
 }
 
+test("Echo Publisher refuses source submissions already redacted by importer retention", async () => {
+  const context = createTempContext();
+  const submissionId = "99111111-1111-4111-8111-111111111111";
+  try {
+    const candidate = context.store.createCandidate({
+      id: "redacted-submission-candidate",
+      status: "rejected",
+      primarySourceType: "submission",
+      title: "",
+      creatorName: "",
+      objective: {},
+    });
+    context.store.appendFieldEvidence(candidate.id, [{
+      fieldName: "title",
+      value: null,
+      sourceType: "submission",
+      method: "listener-submission",
+      status: "redacted",
+      sourceSubmissionId: submissionId,
+    }]);
+    context.db.prepare("UPDATE catalog_import_candidates SET submission_copies_redacted_at=? WHERE id=?")
+      .run(new Date().toISOString(), candidate.id);
+    const entry = packageEntry({
+      title: "Previously redacted show",
+      creatorName: "Previous Listener",
+      submissionId,
+      feedUrl: "https://previously-redacted.example.test/feed.xml",
+    });
+
+    await assert.rejects(createPlan(context, makePackage([entry])), { code: "ECHO_PUBLISHER_REDACTED_SUBMISSION" });
+    assert.deepEqual(fs.readdirSync(path.join(context.siteRoot, "import-staging/echo-publisher/plans")), []);
+  } finally {
+    context.cleanup();
+  }
+});
+
+test("a retention-redacted plan preserves its original digest but cannot be applied or reviewed", async () => {
+  const context = createTempContext();
+  const entry = packageEntry({
+    title: "Retention Redacted Show",
+    creatorName: "Retention Studio",
+    submissionId: "99222222-2222-4222-8222-222222222223",
+    feedUrl: "https://retention-redacted.example.test/feed.xml",
+  });
+  try {
+    const { plan } = await createPlan(context, makePackage([entry]));
+    const planPath = path.join(context.siteRoot, "import-staging", "echo-publisher", "plans", `${plan.planId}.json`);
+    const stored = JSON.parse(fs.readFileSync(planPath, "utf8"));
+    const originalPlanEntry = stored.entries[0];
+    const originalPackageEntry = stored.packageInput.searchResults[0];
+    stored.entries[0] = {
+      redacted: true,
+      redactedAt: "2026-12-02T12:00:00.000Z",
+      candidate: { id: originalPlanEntry.candidate.id },
+      originalContentSha256: hashValue(originalPlanEntry),
+      submissionIdSha256s: [hashValue(entry.sourceKey)],
+    };
+    stored.packageInput.searchResults[0] = {
+      redacted: true,
+      redactedAt: "2026-12-02T12:00:00.000Z",
+      originalContentSha256: hashValue(originalPackageEntry),
+      submissionIdSha256s: [hashValue(entry.sourceKey)],
+    };
+    stored.retentionRedactedAt = "2026-12-02T12:00:00.000Z";
+    stored.retentionOriginalSha256 = stored.approvalSha256;
+    stored.retentionRedactedEntryCount = 1;
+    stored.retentionRedactedSha256 = hashValue(stored);
+    fs.writeFileSync(planPath, JSON.stringify(stored, null, 2));
+
+    const inspection = context.publisher.inspect(plan.planId);
+    assert.equal(inspection.plan.approvalSha256, plan.approvalSha256);
+    assert.equal(inspection.plan.entries[0].redacted, true);
+    assert.equal(inspection.status.candidates[0].title, "[redacted]");
+    await assert.rejects(
+      context.publisher.applyPlan({ planId: plan.planId, approveSha256: plan.approvalSha256, reviewFacts: true, actor: "operator:test-user" }),
+      { code: "ECHO_PUBLISHER_PLAN_REDACTED" },
+    );
+    await assert.rejects(
+      context.publisher.resolveReviews({ planId: plan.planId, approveSha256: plan.approvalSha256, decisions: [], actor: "operator:test-user" }),
+      { code: "ECHO_PUBLISHER_PLAN_REDACTED" },
+    );
+  } finally {
+    context.cleanup();
+  }
+});
+
+test("Echo Publisher plan creation shares the importer retention lock", async () => {
+  const context = createTempContext();
+  let releaseGate;
+  let enteredResolve;
+  const entered = new Promise((resolve) => { enteredResolve = resolve; });
+  const gate = new Promise((resolve) => { releaseGate = resolve; });
+  const entry = packageEntry({
+    title: "Lock guarded show",
+    creatorName: "Lock Studio",
+    submissionId: "99222222-2222-4222-8222-222222222222",
+    feedUrl: "https://lock-guarded.example.test/feed.xml",
+  });
+  try {
+    const held = context.service.withPublisherLock(async () => {
+      enteredResolve();
+      await gate;
+    });
+    await entered;
+    await assert.rejects(createPlan(context, makePackage([entry])), { statusCode: 409 });
+    releaseGate();
+    await held;
+    assert.deepEqual(fs.readdirSync(path.join(context.siteRoot, "import-staging/echo-publisher/plans")), []);
+  } finally {
+    releaseGate?.();
+    context.cleanup();
+  }
+});
+
 test("Echo Publisher validates the existing importer staging directory without chmodding it", () => {
   const context = createTempContext();
   const importStagingRoot = path.join(context.siteRoot, "import-staging");
@@ -677,9 +791,13 @@ test("Nov. 1 submission package rehearsal uses an isolated scratch database copy
     const { plan } = await publisher.createPlan({ packageData, actor: "operator:rehearsal" });
     assert.equal(plan.target.environment, "isolated-local-rehearsal");
     assert.equal(plan.entries.length, 10);
-    assert.equal(plan.entries.filter((entry) => entry.action === "new-listing").length, 8);
+    assert.equal(plan.entries.filter((entry) => entry.action === "new-listing").length, 0);
     assert.equal(plan.entries.filter((entry) => entry.action === "update").length, 1);
-    assert.equal(plan.entries.filter((entry) => entry.action === "blocked").length, 1);
+    const blockedEntries = plan.entries.filter((entry) => entry.action === "blocked");
+    assert.equal(blockedEntries.length, 9);
+    assert.ok(blockedEntries.every((entry) =>
+      entry.blockers.some((blocker) => blocker.code === "cover-not-ready")),
+    "reference-only artwork must not be published with Echo-owned placeholder covers");
     const optog = plan.entries.find((entry) => entry.title === "OPTOg");
     assert.ok(optog.blockers.some((blocker) => /identity|review|ready/i.test(`${blocker.code} ${blocker.message}`)));
     const polybius = plan.entries.find((entry) => entry.title === "Polybius Protocol");

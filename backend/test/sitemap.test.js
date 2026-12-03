@@ -109,7 +109,7 @@ test("sitemaps beyond 50000 URLs produce bounded shards and a canonical index", 
     assert.ok(entries.length <= 50000);
     urls.push(...entries.map((entry) => entry.loc));
   }
-  assert.equal(urls.length, 50014);
+  assert.equal(urls.length, 50017);
   assert.equal(new Set(urls).size, urls.length);
 });
 

@@ -125,6 +125,16 @@
     border-radius: 18px;
   }
 
+  .collections-empty-state {
+    gap: 8px;
+    padding: 16px;
+    border-radius: 16px;
+  }
+
+  .collections-empty-state .collection-action {
+    min-height: 44px;
+  }
+
   .collections-stat-grid,
   .collections-featured-grid,
   .collections-directory-grid {

@@ -137,7 +137,7 @@
     return `/?${encodeURIComponent(queryKey)}=${encodeURIComponent(value)}#archive`;
   }
 
-  function getShowContinuationRoutes(show = {}) {
+  function getShowContinuationRoutes(show = {}, catalog = []) {
     const routeDefinitions = [
       { field: "genres", filterGroup: "genres", label: (value) => `Browse more ${toPublicLabel(value)}` },
       { field: "formats", filterGroup: "formats", label: (value) => `Browse ${toPublicLabel(value)} shows` },
@@ -145,6 +145,7 @@
       { field: "tags", filterGroup: "tags", label: (value) => `Browse ${toPublicLabel(value)} shows` },
       { field: "bestFor", filterGroup: "bestFor", label: (value) => `Browse ${toPublicLabel(value)} listens` },
     ];
+    const publicCatalog = Array.isArray(catalog) ? catalog : [];
     const routes = [];
     const seen = new Set();
 
@@ -153,6 +154,12 @@
         const key = `${definition.filterGroup}:${normalizeTagValue(value)}`;
         if (seen.has(key)) continue;
         seen.add(key);
+        const hasOtherPublishedMatch = publicCatalog.some((candidate) => {
+          if (!candidate || candidate.id === show.id || candidate.status !== "published") return false;
+          return uniqueDisplayValues(candidate[definition.field])
+            .some((candidateValue) => normalizeTagValue(candidateValue) === normalizeTagValue(value));
+        });
+        if (!hasOtherPublishedMatch) continue;
         routes.push({
           id: key,
           kind: "category",
@@ -165,11 +172,41 @@
     }
 
     if (routes.length === 0) {
-      return [{ id: "archive", kind: "archive", href: "/#archive", label: "Explore the archive" }];
+      return [
+        { id: "archive", kind: "archive", href: "/#archive", label: "Explore the archive" },
+        { id: "collections", kind: "collections", href: "/collections", label: "Browse all collections" },
+      ];
     }
 
     routes.push({ id: "collections", kind: "collections", href: "/collections", label: "Browse all collections" });
     return routes.slice(0, 3);
+  }
+
+  function getMissingObjectiveFields(show = {}) {
+    const missing = [];
+    const credits = show.credits && typeof show.credits === "object" ? Object.values(show.credits).flat() : [];
+    const creatorNames = [show.creatorName, show.creators].flat().filter(Boolean);
+    const hasCredits = (Array.isArray(show.entityLinks) && show.entityLinks.length > 0)
+      || creatorNames.some((value) => String(value).trim() && !/^(unknown|not verified|n\/a)$/i.test(String(value).trim()))
+      || credits.some((value) => String(value || "").trim() && !/^(unknown|not verified|n\/a)$/i.test(String(value).trim()));
+    const linkValues = [show.listenLinks, show.officialLinks]
+      .filter((links) => links && typeof links === "object")
+      .flatMap((links) => Object.values(links));
+    const hasListenLinks = linkValues.some((href) => String(href || "").trim());
+    const length = show.length && typeof show.length === "object" ? show.length : {};
+    const facts = show.facts && typeof show.facts === "object" ? show.facts : {};
+    const hasRuntime = [length.label, length.avgEpisodeMinutes, length.totalHours, facts.runtime, facts.episodeLength]
+      .some((value) => String(value || "").trim() && !/^(unknown|not listed|n\/a)$/i.test(String(value).trim()));
+    const hasSeasonOrEpisodeCount = [length.seasons, length.episodes]
+      .some((value) => Number.isFinite(Number(value)) && Number(value) > 0);
+
+    if (!hasCredits) missing.push("creator or production credits");
+    if (!hasListenLinks) missing.push("official or listening links");
+    const status = derivePublicStatus(show);
+    if (!status || /^(unknown|status not confirmed|unclear|not listed)$/i.test(status)) missing.push("release status");
+    if (!hasRuntime) missing.push("runtime");
+    if (!hasSeasonOrEpisodeCount) missing.push("season or episode count");
+    return missing;
   }
 
   function derivePublicStatus(show = {}) {
@@ -601,6 +638,7 @@
     formatRouteExpansion,
     toPublicLabel,
     getShowContinuationRoutes,
+    getMissingObjectiveFields,
     derivePublicStatus,
     getPublicVerificationLabel,
     getPublicContentProfile,

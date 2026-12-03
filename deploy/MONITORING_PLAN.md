@@ -67,7 +67,7 @@ Better Stack-specific repository preparation is checked in as:
 
 The check validates an explicit set of required systemd units, local and public health semantics, apex identity, the `www` redirect, public TLS lifetime, local backup freshness/integrity, and disk thresholds. Its required-unit set excludes the monitor's own previous failure and a deliberately disabled off-site service, while failed backup or discovery units remain visible. If `echo-archives-offsite-backup.timer` is enabled, the off-site service and its success-marker freshness become required; when the timer is disabled, off-site freshness is intentionally skipped. A successful inactive oneshot is not a failed unit. It warns about a pending reboot.
 
-`deploy/final-production-launch-maintenance.sh` installs these files, creates the credential-neutral root-owned settings file, enables the timer, and requires its first run to pass. Local journald checks are useful evidence but do not replace an external observer or alert delivery.
+`deploy/final-production-launch-maintenance.sh` currently pins several input hashes that do not match this checkout, so its preflight fails closed until those pins receive a separate review. Its unit-installation path enables and verifies the local-monitor timer; it installs the off-site units without enabling that timer and preserves its existing state only when the Pi Restic configuration is present. It does not run or verify an off-site backup. Local journald checks are useful evidence but do not replace an external observer or alert delivery.
 
 ## Backup-freshness signal
 
@@ -85,7 +85,8 @@ The prepared drop-in sends:
 
 - success from `ExecStartPost`, which can run only after the existing backup
   script has completed backup freshness/integrity verification, encrypted
-  upload, snapshot visibility, retention, `restic check`, and success-marker
+  upload, snapshot visibility, `restic check`, selected-file restore
+  verification, optional explicitly enabled retention, and success-marker
   publication;
 - explicit failure from `ExecStopPost` via Better Stack's documented `/fail`
   endpoint whenever systemd exposes a non-successful `SERVICE_RESULT`.

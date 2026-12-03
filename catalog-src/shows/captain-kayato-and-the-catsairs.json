@@ -24,7 +24,10 @@
     "sci-fi"
   ],
   "tones": [],
-  "formats": [],
+  "formats": [
+    "full-cast",
+    "serialized"
+  ],
   "tags": [],
   "aliases": [
     "Captain Kayato and the Catsairs"
@@ -549,6 +552,13 @@
           "confidence": 0,
           "method": "unknown",
           "sources": []
+        },
+        "formats": {
+          "confidence": 1,
+          "method": "official-feed-format-review",
+          "sources": [
+            "https://feeds.async.com/48933738-4bda-4111-819c-2893c0602471.rss"
+          ]
         }
       },
       "importedAt": "2026-08-15T21:06:34.530Z",
@@ -580,7 +590,7 @@
         "officialLinks": "f4bf1c2d275dd006f7fd0e609edbb691c914a9b151fec67d66dafb9f136c3b18",
         "genres": "0f8b1464521ec6dfc16faa01cebc7d8fffcc70d0b62e7064346fac4e71e5a57b",
         "tags": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-        "formats": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "formats": "cac7054adac8479df74d007699fab6e2e2bbf2534320b56671e91d4b4e5b2d55",
         "aliases": "c423211f815e96d3501ce25d53734933131a5c3053b4b6704702e398db7e76da",
         "languages": "3a8d42ad01e01492ef4f7a44baf50bbaa34184e82870e129a3bcdb499224e246",
         "transcriptLanguages": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -590,7 +600,8 @@
         "creators": "0a1302a43c862a077ccb8c24fd5dbae8ce6bc33c2b7b42f0ffefd110e911a730",
         "cast": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "availability": "4a026402c0761d5d1890d0b441d1216ac6b09aebd37753c585d4932564a0f4c5",
-        "verification": "c777139b9d557c88270ab99f645161a2dbfdf0557172549a140fbc1d2af53ea0"
+        "verification": "c777139b9d557c88270ab99f645161a2dbfdf0557172549a140fbc1d2af53ea0",
+        "provenance": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
       },
       "optionalGaps": [
         "Structured creator/cast/production credits were not exposed by the sources.",
@@ -606,6 +617,6 @@
   },
   "featured": false,
   "createdAt": "2026-08-15",
-  "updatedAt": "2026-08-15",
+  "updatedAt": "2026-12-01",
   "creatorId": "brent-alles"
 }

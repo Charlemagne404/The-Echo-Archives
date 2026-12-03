@@ -85,6 +85,7 @@ test-results/
 /collections.html
 /cookies.html
 /copyright.html
+/developers.html
 /creator-standards.html
 /creators.html
 /for-creators.html
@@ -93,6 +94,8 @@ test-results/
 /library.html
 /offline.html
 /privacy.html
+/press.html
+/research.html
 /show.html
 /submit.html
 /supporters.html
@@ -102,6 +105,7 @@ test-results/
 /collections/index.html
 /cookies/index.html
 /copyright/index.html
+/developers/index.html
 /creator-standards/index.html
 /creators/index.html
 /creators/*/index.html
@@ -109,6 +113,8 @@ test-results/
 /help-center/index.html
 /library/index.html
 /privacy/index.html
+/press/index.html
+/research/index.html
 /show/index.html
 /submit/index.html
 /supporters/index.html

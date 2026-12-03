@@ -851,6 +851,12 @@
   transform: translateY(-3px);
 }
 
+.collections-feature-card:focus-visible,
+.collections-directory-card:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--collection-accent) 78%, #fff);
+  outline-offset: 3px;
+}
+
 .collections-directory-card:hover,
 .collections-directory-card:focus-within,
 .collections-directory-card:focus-visible {
@@ -1014,6 +1020,11 @@
   border-color: rgba(229, 72, 56, 0.48);
   background: rgba(229, 72, 56, 0.1);
   color: var(--text-primary);
+}
+
+.collection-intent-tag-link:focus-visible {
+  outline: 2px solid rgba(255, 185, 157, 0.8);
+  outline-offset: 2px;
 }
 
 .collection-hero-tags .collection-intent-tag-featured {
@@ -1458,6 +1469,16 @@
     border-radius: 18px;
   }
 
+  .collections-empty-state {
+    gap: 8px;
+    padding: 16px;
+    border-radius: 16px;
+  }
+
+  .collections-empty-state .collection-action {
+    min-height: 44px;
+  }
+
   .collections-stat-grid,
   .collections-featured-grid,
   .collections-directory-grid {
@@ -1795,6 +1816,20 @@
 #backToTop {
   right: calc(max(18px, var(--safe-area-right)) + 68px);
   bottom: max(18px, var(--safe-area-bottom));
+}
+
+@media (max-width: 959px) {
+  #backToTop.is-mobile-reading-hidden {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transform: translateY(8px);
+  }
+
+  #backToTop.is-mobile-reading-hidden:focus-visible {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    transform: none;
+  }
 }
 
 .archive-toast-stack {

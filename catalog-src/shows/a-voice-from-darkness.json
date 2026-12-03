@@ -21,7 +21,9 @@
   },
   "genres": [
     "drama",
-    "sci-fi"
+    "sci-fi",
+    "horror",
+    "supernatural"
   ],
   "tones": [
     "dark",
@@ -134,7 +136,8 @@
   },
   "metadata": {
     "objectiveSources": [
-      "https://rss.libsyn.com/shows/201380/destinations/1436573.xml"
+      "https://rss.libsyn.com/shows/201380/destinations/1436573.xml",
+      "https://voicefromdarkness.libsyn.com/about"
     ],
     "sourceCategories": [
       "Fiction",
@@ -586,7 +589,7 @@
   },
   "featured": false,
   "createdAt": "2026-07-21",
-  "updatedAt": "2026-09-17",
+  "updatedAt": "2026-12-01",
   "creatorId": "jac-rhys",
   "discovery": {
     "voiceStyle": "primarily-narrated",

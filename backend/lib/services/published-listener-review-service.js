@@ -187,10 +187,14 @@ function createPublishedListenerReviewService({
     ensureKnownShow(showId);
     const viewerProfileId = getViewerProfileId(voterSecret);
     const reviewPage = store.getPublishedPageForShow(showId, { page, pageSize, viewerProfileId });
-    const scoreSummary = Object.fromEntries(Object.entries(store.getCategorySummaryForShow(showId)).map(([key, summary]) => [key, {
-      ...summary,
-      isPublic: summary.ratingCount >= minimumPublicRatings,
-    }]));
+    const scoreSummary = Object.fromEntries(Object.entries(store.getCategorySummaryForShow(showId)).map(([key, summary]) => {
+      const isPublic = summary.ratingCount >= minimumPublicRatings;
+      return [key, {
+        ...summary,
+        averageRating: isPublic ? summary.averageRating : null,
+        isPublic,
+      }];
+    }));
     return {
       reviews: reviewPage.reviews.map(toPublicReview),
       pagination: reviewPage.pagination,

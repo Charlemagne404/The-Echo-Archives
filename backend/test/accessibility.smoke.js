@@ -109,6 +109,60 @@ test("core discovery, detail, creator, and submit routes reflow at 320 CSS pixel
   }
 });
 
+test("mobile show detail disclosure focus survives breakpoint changes", { timeout: 60_000 }, async () => {
+  const guard = await createReadOnlyBrowserContext(browser, {
+    viewport: { width: 375, height: 844 },
+    reducedMotion: "reduce",
+  });
+  await installAxe(guard.context);
+  const page = await guard.context.newPage();
+  const toggle = page.locator(".detail-imported-disclosure-details [data-mobile-expand-toggle]");
+  const content = page.locator("#detail-imported-disclosure-full");
+
+  try {
+    await gotoSmokePage(page, `${baseUrl}/shows/1865`, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => document.getElementById("showRoot")?.dataset.detailMotionReady === "true");
+    assert.equal(await toggle.isVisible(), true);
+    assert.equal(await toggle.textContent(), "How this entry was checked");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    assert.equal(await content.getAttribute("aria-hidden"), "true");
+
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    assert.equal(await toggle.textContent(), "Hide source-check details");
+    assert.equal(await content.getAttribute("aria-hidden"), "false");
+    await assertAxeClean(page, "expanded mobile source-check disclosure");
+
+    await page.keyboard.press("Space");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    assert.equal(await content.getAttribute("aria-hidden"), "true");
+    await assertAxeClean(page, "collapsed mobile source-check disclosure");
+
+    await toggle.focus();
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await page.waitForFunction(() => (
+      window.innerWidth === 1024 && document.activeElement?.id === "imported-disclosure-title"
+    ));
+    assert.equal(await toggle.isVisible(), false);
+    assert.equal(await content.getAttribute("aria-hidden"), "false");
+    assert.notEqual(await content.evaluate((node) => window.getComputedStyle(node).display), "none");
+    assert.equal(await page.locator("#imported-disclosure-title").getAttribute("tabindex"), "-1");
+    await assertAxeClean(page, "desktop source-check disclosure after mobile focus handoff");
+
+    await page.setViewportSize({ width: 375, height: 844 });
+    await page.waitForFunction(() => window.innerWidth === 375);
+    assert.equal(await toggle.isVisible(), true);
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    assert.equal(await content.getAttribute("aria-hidden"), "true");
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "imported-disclosure-title");
+    guard.assertNoMutationAttempts();
+  } finally {
+    await page.close();
+    await guard.close();
+  }
+});
+
 test("collections search announces the result count without making every card a live region", async () => {
   const guard = await createReadOnlyBrowserContext(browser);
   await installAxe(guard.context);
@@ -374,6 +428,19 @@ test("submission mode, tag-picker, and correction-result states pass semantic ch
     await tagInput.press("ArrowDown");
     await page.waitForFunction(() => Boolean(document.querySelector('[data-tag-input="selectedTags"]')?.getAttribute("aria-activedescendant")));
     await page.locator(".submit-tag-picker-menu:not([hidden])").waitFor();
+    assert.ok(await page.locator('.submit-tag-picker-menu:not([hidden]) [role="option"]').count() > 0);
+    assert.equal(
+      await page.locator('.submit-tag-picker-menu:not([hidden]) [role="option"]').evaluateAll((options) => options.every((option) => option.tabIndex === -1)),
+      true,
+      "open tag-picker options should stay out of the Tab sequence",
+    );
+    await tagInput.press("Tab");
+    assert.equal(
+      await page.locator(".submit-tag-picker-menu:not([hidden])").evaluate((menu) => menu.contains(document.activeElement)),
+      false,
+      "Tab should move past the open tag-picker popup",
+    );
+    await tagInput.focus();
     await assertAxeClean(page, "open submission tag picker");
     await tagInput.press("Escape");
     await page.waitForFunction(() => document.querySelector('[data-toggle-tag-picker="selectedTags"]')?.getAttribute("aria-expanded") === "false");
@@ -396,6 +463,18 @@ test("submission mode, tag-picker, and correction-result states pass semantic ch
     await showSearch.fill("Impact");
     await showSearch.press("ArrowDown");
     await page.waitForFunction(() => Boolean(document.getElementById("submitExistingShowSearch")?.getAttribute("aria-activedescendant")));
+    assert.ok(await page.locator('#submitExistingShowSearchResults [role="option"]').count() > 0);
+    assert.equal(
+      await page.locator('#submitExistingShowSearchResults [role="option"]').evaluateAll((options) => options.every((option) => option.tabIndex === -1)),
+      true,
+      "open show-search options should stay out of the Tab sequence",
+    );
+    await showSearch.press("Tab");
+    assert.equal(
+      await page.locator("#submitExistingShowSearchResults").evaluate((results) => results.contains(document.activeElement)),
+      false,
+      "Tab should move past the open show-search popup",
+    );
     await assertAxeClean(page, "show correction search with an active result");
 
     await gotoSmokePage(

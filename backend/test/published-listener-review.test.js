@@ -120,6 +120,14 @@ test("public listener reviews require acceptance, allow sparse category scores, 
     const unpublished = context.service.unpublishForMaintainer(submission.id);
     assert.equal(unpublished.published, false);
     assert.equal(context.service.listPublicForShow("impact-winter").length, 1);
+    const events = context.submissionStore.listSubmissionEvents(submission.id);
+    assert.deepEqual(events.map((event) => event.eventType), [
+      "listener-review-unpublished",
+      "listener-review-published",
+      "listener-review-saved",
+      "submission-created",
+    ]);
+    assert.doesNotMatch(JSON.stringify(events), /Edited public copy|listener@example\.com|test-agent/i);
   } finally {
     cleanup(context);
   }
@@ -136,7 +144,7 @@ test("category summaries exclude legacy reviews and reveal their averages only a
 
     let page = context.service.getPublicReviewPage("impact-winter");
     assert.equal(page.scoreSummary.voiceActing.ratingCount, 2);
-    assert.equal(page.scoreSummary.voiceActing.averageRating, 9);
+    assert.equal(page.scoreSummary.voiceActing.averageRating, null);
     assert.equal(page.scoreSummary.voiceActing.isPublic, false);
 
     const legacySubmission = createSubmission(context, { alias: "Legacy" });
@@ -146,6 +154,7 @@ test("category summaries exclude legacy reviews and reveal their averages only a
     });
     page = context.service.getPublicReviewPage("impact-winter");
     assert.equal(page.scoreSummary.voiceActing.ratingCount, 2);
+    assert.equal(page.scoreSummary.voiceActing.averageRating, null);
 
     context.service.publishForMaintainer(third.id, {});
     page = context.service.getPublicReviewPage("impact-winter");

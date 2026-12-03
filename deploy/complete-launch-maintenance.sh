@@ -352,14 +352,16 @@ validate_repository_files() {
     deploy/prepare-caddy-origin-candidate.sh \
     deploy/migrate-echo-archives-runtime-account.sh \
     deploy/complete-pi-backup-setup.sh \
+    deploy/rollback-pi-backup-install.sh \
     deploy/echo-archives-offsite-backup.sh \
+    deploy/verify-echo-archives-offsite-restore.sh \
     deploy/check-echo-archives-production.sh \
     deploy/verify-restored-application.sh \
     deploy/verify-deployment-rollback-invariants.sh; do
     bash -n "${REPO_ROOT}/${script}"
   done
   node --check "${REPO_ROOT}/tools/verify-restic-recovery-inventory.js"
-  node --check "${REPO_ROOT}/tools/select-restic-success-snapshot.js"
+  node --check "${REPO_ROOT}/deploy/offsite-backup-workflow.js"
   node --check "${REPO_ROOT}/deploy/notify-better-stack-heartbeat.js"
   node --check "${REPO_ROOT}/deploy/validate-caddy-origin-semantics.js"
   systemd-analyze verify \
@@ -410,7 +412,7 @@ validate_restic_prerequisites() {
     restic snapshots --json --tag echo-archives >/dev/null
   ) || fail "Restic environment, credentials, or existing repository access failed"
   HOME=/root ssh -G echo-backup-pi |
-    awk '$1 == "hostname" && $2 == "100.102.113.86" { found = 1 }
+    awk '$1 == "hostname" && $2 == "100.64.0.4" { found = 1 }
       END { exit(found ? 0 : 1) }' ||
     fail "reviewed Pi SSH alias host changed"
   HOME=/root ssh -G echo-backup-pi |
@@ -422,83 +424,11 @@ validate_restic_prerequisites() {
       $2 == "/root/.ssh/echo-archives-pi-backup" { found = 1 }
       END { exit(found ? 0 : 1) }' ||
     fail "reviewed Pi SSH alias identity changed"
-  tailscale ping --c=1 --timeout=20s --until-direct=false 100.102.113.86 >/dev/null
+  tailscale ping --c=1 --timeout=20s --until-direct=false 100.64.0.4 >/dev/null
   HOME=/root ssh -o BatchMode=yes -o ConnectTimeout=20 \
     echo-backup-pi /usr/bin/true
 }
 
-restore_and_verify_snapshot_inventory() {
-  local snapshot_id="$1"
-  local source_root="$2"
-  local restore_target="${TEMP_ROOT}/successful-restic-restore"
-  local restored_recovery_root
-
-  [[ "${source_root}" == /var/lib/echo-archives-monitoring/recovery-staging.*/recovery ]] ||
-    fail "selected successful snapshot has an unsafe expanded source root"
-  [[ ! -e "${restore_target}" && ! -L "${restore_target}" ]] ||
-    fail "successful-snapshot restore target already exists"
-  install -d -m 0700 -o root -g root "${restore_target}"
-  install -d -m 0700 -o root -g root "${restore_target}/recovery"
-  (
-    set -a
-    source /etc/echo-archives/pi-restic.env
-    set +a
-    export HOME=/root
-    export RESTIC_CACHE_DIR=/var/cache/echo-archives-pi-restic
-    restic restore --verify --target "${restore_target}/recovery" \
-      "${snapshot_id}:${source_root}"
-  )
-  restored_recovery_root="${restore_target}/recovery"
-  node "${REPO_ROOT}/tools/verify-restic-recovery-inventory.js" \
-    --recovery-root "${restored_recovery_root}"
-  find "${restore_target}" -xdev -depth -delete
-  [[ ! -e "${restore_target}" && ! -L "${restore_target}" ]] ||
-    fail "successful-snapshot restore was not removed after verification"
-}
-
-verify_last_successful_remote_inventory() {
-  local snapshots="${TEMP_ROOT}/restic-preflight-snapshots.json"
-  local selection="${TEMP_ROOT}/restic-success-selection.json"
-  local snapshot_id
-  local source_root
-  local inventory_format
-
-  (
-    set -a
-    # Root-owned, mode-0600 operational configuration; never print it.
-    source /etc/echo-archives/pi-restic.env
-    set +a
-    export HOME=/root
-    export RESTIC_CACHE_DIR=/var/cache/echo-archives-pi-restic
-    restic snapshots --json --tag echo-archives > "${snapshots}"
-  )
-  node "${REPO_ROOT}/tools/select-restic-success-snapshot.js" \
-    --snapshots "${snapshots}" \
-    --marker "${OFFSITE_SUCCESS_MARKER}" \
-    --host "${EXPECTED_HOST}" > "${selection}"
-  snapshot_id="$(node -e '
-    const value = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-    if (!/^[0-9a-f]{64}$/.test(value.snapshotId ?? "")) process.exit(1);
-    process.stdout.write(value.snapshotId);
-  ' "${selection}")" || fail "successful Restic selection did not return a full snapshot ID"
-  source_root="$(node -e '
-    const value = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-    if (typeof value.sourceRoot !== "string") process.exit(1);
-    process.stdout.write(value.sourceRoot);
-  ' "${selection}")" || fail "successful Restic selection did not return a source root"
-  inventory_format="$(node -e '
-    const value = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-    if (!["legacy-database", "expanded"].includes(value.inventoryFormat)) process.exit(1);
-    process.stdout.write(value.inventoryFormat);
-  ' "${selection}")" || fail "successful Restic selection returned an unknown inventory format"
-
-  if [[ "${inventory_format}" == "legacy-database" ]]; then
-    log "The atomic success marker selects the reviewed legacy database snapshot; expanded recovery verification will be established by the new backup in this run."
-    return 0
-  fi
-  restore_and_verify_snapshot_inventory "${snapshot_id}" "${source_root}"
-  log "Restored and exactly verified the snapshot pinned by the last successful off-site marker without changing the repository."
-}
 
 capture_current_unit_journal() {
   local unit="$1"
@@ -708,7 +638,6 @@ require_root_context() {
     "$(stat -c %a "${OLLAMA_FALLBACK_ARCHIVE}")" == "600" ]] ||
     fail "staged artifacts must remain mode 0600"
   validate_restic_prerequisites
-  verify_last_successful_remote_inventory
   local better_status=0
   validate_better_stack_secret || better_status="$?"
   [[ "${better_status}" -eq 0 || "${better_status}" -eq 2 ]] ||
@@ -1217,113 +1146,6 @@ stage_better_stack() {
   log "Better Stack backup heartbeat drop-in installed; the real backup stage will send success only after all checks."
 }
 
-rollback_backup_automation() {
-  local heartbeat_backup="better-stack-dropin.pre-backup"
-  if [[ "${BETTER_STACK_INSTALLED}" == "yes" ]]; then
-    heartbeat_backup="better-stack-dropin.before"
-  fi
-  systemctl stop echo-archives-offsite-backup.timer || return 1
-  if systemctl is-active --quiet echo-archives-offsite-backup.service; then
-    systemctl stop echo-archives-offsite-backup.service || return 1
-  fi
-  if systemctl is-active --quiet echo-archives-offsite-backup.service; then
-    log "Could not quiesce the off-site service before restoring its automation."
-    return 1
-  fi
-  restore_optional_file \
-    /etc/systemd/system/echo-archives-offsite-backup.service \
-    offsite.service.pre-backup 0644 || return 1
-  restore_optional_file \
-    /etc/systemd/system/echo-archives-offsite-backup.timer \
-    offsite.timer.pre-backup 0644 || return 1
-  restore_optional_file \
-    /etc/systemd/system/echo-archives-offsite-backup.service.d/better-stack-heartbeat.conf \
-    "${heartbeat_backup}" 0644 || return 1
-  systemctl daemon-reload || return 1
-  if grep -Fxq "enabled" "${RUN_DIR}/offsite-timer.enabled"; then
-    systemctl enable echo-archives-offsite-backup.timer >/dev/null || return 1
-  else
-    systemctl disable echo-archives-offsite-backup.timer >/dev/null 2>&1 || return 1
-  fi
-  if grep -Fxq "active" "${RUN_DIR}/offsite-timer.active"; then
-    systemctl start echo-archives-offsite-backup.timer || return 1
-  else
-    systemctl stop echo-archives-offsite-backup.timer >/dev/null 2>&1 || return 1
-  fi
-  systemctl reset-failed \
-    echo-archives-offsite-backup.service \
-    echo-archives-local-monitor.service || return 1
-  if [[ "${BACKUP_MONITOR_FRESHNESS_DEFERRED}" == "yes" ]]; then
-    log "Restored backup automation; local monitor remains pending because this failed stage did not publish a fresh off-site success marker."
-  else
-    systemctl start echo-archives-local-monitor.service || return 1
-    [[ "$(systemctl show echo-archives-local-monitor.service -p Result --value)" == "success" ]] ||
-      return 1
-    [[ -z "$(systemctl --failed --no-legend --plain)" ]] || return 1
-  fi
-  resume_local_monitor_timer || return 1
-}
-
-stage_backup_restore() {
-  local readiness_before=0
-  local readiness_after
-  preserve_optional_file \
-    /etc/systemd/system/echo-archives-offsite-backup.service \
-    offsite.service.pre-backup
-  preserve_optional_file \
-    /etc/systemd/system/echo-archives-offsite-backup.timer \
-    offsite.timer.pre-backup
-  preserve_optional_file \
-    /etc/systemd/system/echo-archives-offsite-backup.service.d/better-stack-heartbeat.conf \
-    better-stack-dropin.pre-backup
-  systemctl is-enabled echo-archives-offsite-backup.timer \
-    > "${RUN_DIR}/offsite-timer.enabled" 2>/dev/null || true
-  systemctl is-active echo-archives-offsite-backup.timer \
-    > "${RUN_DIR}/offsite-timer.active" 2>/dev/null || true
-  CURRENT_ROLLBACK=rollback_backup_automation
-  systemctl stop echo-archives-offsite-backup.timer
-  if systemctl is-active --quiet echo-archives-offsite-backup.timer; then
-    fail "off-site backup timer did not pause before the restore and backup drill"
-  fi
-  if systemctl is-active --quiet echo-archives-offsite-backup.service; then
-    fail "off-site backup service is already active; refusing concurrent Restic work"
-  fi
-  if [[ -f /var/lib/echo-archives-monitoring/pi-backup-readiness ]]; then
-    readiness_before="$(stat -c %Y /var/lib/echo-archives-monitoring/pi-backup-readiness)"
-  fi
-  SUDO_USER="${OPERATOR_USER}" \
-    "${REPO_ROOT}/deploy/complete-pi-backup-setup.sh" --apply
-  readiness_after="$(stat -c %Y /var/lib/echo-archives-monitoring/pi-backup-readiness)"
-  [[ "${readiness_after}" =~ ^[0-9]+$ && "${readiness_after}" -gt "${readiness_before}" ]] ||
-    fail "Pi backup readiness record was not refreshed by the verified backup"
-  [[ "$(systemctl show echo-archives-offsite-backup.service -p Result --value)" == "success" ]] ||
-    fail "off-site backup service did not finish successfully"
-  [[ "$(systemctl show echo-archives-offsite-backup.service -p ExecMainStatus --value)" == "0" ]] ||
-    fail "off-site backup service retained a nonzero exit status"
-  systemctl is-enabled --quiet echo-archives-offsite-backup.timer
-  systemctl is-active --quiet echo-archives-offsite-backup.timer
-  [[ -f /var/lib/echo-archives-monitoring/pi-backup-readiness ]] ||
-    fail "Pi backup readiness record is missing"
-  grep -Eq '^new_snapshot=[0-9a-f]{64}$' \
-    /var/lib/echo-archives-monitoring/pi-backup-readiness
-  grep -Fxq "service_result=success" \
-    /var/lib/echo-archives-monitoring/pi-backup-readiness
-  grep -Fxq "restore_integrity=ok" \
-    /var/lib/echo-archives-monitoring/pi-backup-readiness
-  grep -Fxq "restore_foreign_key_violations=0" \
-    /var/lib/echo-archives-monitoring/pi-backup-readiness
-  [[ "$(systemctl show echo-archives-local-monitor.service -p Result --value)" == "success" ]] ||
-    fail "local monitor did not pass after the verified off-site backup"
-  [[ -z "$(systemctl --failed --no-legend --plain)" ]] ||
-    fail "failed unit state remained after the verified off-site backup"
-  resume_local_monitor_timer
-  BACKUP_DRILL_COMPLETED="yes"
-  if [[ "${BACKUP_MONITOR_FRESHNESS_DEFERRED}" == "yes" ]]; then
-    BACKUP_MONITOR_FRESHNESS_RECOVERED="yes"
-  fi
-  CURRENT_ROLLBACK=""
-  log "Newest Restic restore, isolated app, fresh encrypted backup, retention, restic check, timer, and local monitor passed."
-}
 
 rollback_ollama_upgrade() {
   local baseline_version="0.6.7"
@@ -1792,54 +1614,8 @@ run_check() {
 }
 
 run_apply() {
-  require_root_identity
-  exec 9>"${LOCK_FILE}"
-  flock -n 9 || fail "another launch-maintenance run is active"
-  prepare_root_run
-  trap cleanup EXIT
-  trap 'on_error "${LINENO}"' ERR
-  trap 'on_signal INT 130' INT
-  trap 'on_signal TERM 143' TERM
-  trap 'on_signal HUP 129' HUP
-  require_root_context
-  run_remaining_stage_preflight
-
-  run_stage preserve-baseline stage_preserve_baseline
-  run_stage fresh-database-backup stage_fresh_database_backup
-  run_stage backup-unit-transition stage_backup_unit_transition
-  run_stage caddy-origin-gate stage_caddy_origin_gate
-  run_stage caddy-upgrade stage_caddy_upgrade
-  run_stage runtime-account stage_runtime_migration
-  run_stage live-application stage_application_verification
-  run_stage better-stack-heartbeat stage_better_stack
-  run_stage offsite-restore-and-backup stage_backup_restore
-  run_stage ollama-upgrade stage_ollama_upgrade
-  run_stage firewall-evidence stage_firewall_evidence
-  run_stage storage-evidence stage_storage_evidence
-  run_stage deployment-rollback-invariant stage_rollback_drill
-  run_stage final-verification stage_final_verification
-
-  CURRENT_STAGE="summary"
-  {
-    printf 'completed_at=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-    printf 'expected_commit=%s\n' "${EXPECTED_COMMIT}"
-    printf 'caddy_config_changed=%s\n' "${CADDY_CONFIG_CHANGED}"
-    printf 'caddy_upgraded=%s\n' "${CADDY_UPGRADED}"
-    printf 'runtime_migration_applied=%s\n' "${RUNTIME_MIGRATION_APPLIED}"
-    printf 'better_stack_installed=%s\n' "${BETTER_STACK_INSTALLED}"
-    printf 'backup_drill_completed=%s\n' "${BACKUP_DRILL_COMPLETED}"
-    printf 'ollama_upgraded=%s\n' "${OLLAMA_UPGRADED}"
-    printf 'rollback_invariant_drill_completed=%s\n' "${ROLLBACK_DRILL_COMPLETED}"
-    printf 'backup_unit_transition_reconciled=%s\n' "${BACKUP_UNIT_TRANSITION}"
-    printf 'backup_monitor_freshness_deferred=%s\n' "${BACKUP_MONITOR_FRESHNESS_DEFERRED}"
-    printf 'backup_monitor_freshness_recovered=%s\n' "${BACKUP_MONITOR_FRESHNESS_RECOVERED}"
-    printf 'result=PASS\n'
-  } > "${RUN_DIR}/SUMMARY"
-  chmod 0600 "${RUN_DIR}/SUMMARY"
-  log "PASS: all controlled maintenance stages completed."
-  log "Protected evidence: ${RUN_DIR}"
-  log "Protected log: ${LOG_FILE}"
-  log "No DNS, Cloudflare account, TLS policy, UFW rule, or unrelated service configuration was changed."
+  fail "Bundled host maintenance apply is disabled. Follow the dated backup-recovery handoff and run its install, no-prune backup, restore, retention, and timer steps separately."
+  return 1
 }
 
 main() {

@@ -111,18 +111,41 @@ function createPublishedReview(db, submissionId) {
   return id;
 }
 
-test("retention cleanup deletes, redacts, and preserves data according to the published policy", () => {
+test("retention cleanup rejects invalid timestamps before calling any purge store", async () => {
+  const calls = [];
+  const retention = createDataRetentionService({
+    communityStore: { purgePersonalData: () => calls.push("community") },
+    rateLimitStore: { pruneExpired: () => calls.push("rate-limit") },
+    submissionStore: { purgePersonalData: () => calls.push("submissions") },
+    policy: { rateLimitWindows: {} },
+  });
+
+  await assert.rejects(retention.run({ now: "not-a-date" }), /valid timestamp/);
+  await assert.rejects(retention.run({ now: new Date(Number.NaN) }), /valid timestamp/);
+  assert.deepEqual(calls, []);
+});
+
+test("retention cleanup deletes, redacts, and preserves data according to the published policy", async () => {
   const context = createContext();
 
   try {
-    const expired = createSubmission(context.submissionStore);
+    const expired = createSubmission(context.submissionStore, {
+      idempotencyKey: "11111111-1111-4111-8111-111111111111",
+      idempotencyHash: "a".repeat(64),
+    });
     setSubmissionDates(context.db, expired.id, OLD_SUBMISSION_DATE, OLD_SUBMISSION_DATE);
+    context.db.prepare("UPDATE submission_idempotency SET created_at = ? WHERE submission_id = ?")
+      .run(OLD_SUBMISSION_DATE, expired.id);
 
     const published = createSubmission(context.submissionStore, {
       status: "accepted",
       submissionType: "listener-review",
+      idempotencyKey: "22222222-2222-4222-8222-222222222222",
+      idempotencyHash: "b".repeat(64),
     });
     setSubmissionDates(context.db, published.id, OLD_SUBMISSION_DATE, OLD_SUBMISSION_DATE);
+    context.db.prepare("UPDATE submission_idempotency SET created_at = ? WHERE submission_id = ?")
+      .run(new Date(NOW.getTime() - (20 * 24 * 60 * 60 * 1000)).toISOString(), published.id);
     const publishedReviewId = createPublishedReview(context.db, published.id);
 
     const networkOnly = createSubmission(context.submissionStore, {
@@ -132,6 +155,8 @@ test("retention cleanup deletes, redacts, and preserves data according to the pu
 
     const recent = createSubmission(context.submissionStore, {
       showTitle: "Recent submission",
+      idempotencyKey: "33333333-3333-4333-8333-333333333333",
+      idempotencyHash: "c".repeat(64),
     });
 
     context.db.prepare(`
@@ -177,9 +202,11 @@ test("retention cleanup deletes, redacts, and preserves data according to the pu
     context.db.prepare("UPDATE rating_events SET created_at = ? WHERE profile_id = ?").run(OLD_PROFILE_DATE, activeProfileId);
     context.db.prepare("UPDATE rating_submissions SET updated_at = ? WHERE profile_id = ?").run(OLD_PROFILE_DATE, activeProfileId);
 
-    const result = context.retention.run({ now: NOW });
+    const result = await context.retention.run({ now: NOW });
 
     assert.equal(context.submissionStore.getShowSubmission(expired.id), null);
+    assert.equal(context.db.prepare("SELECT COUNT(*) AS count FROM submission_idempotency WHERE submission_id = ?").get(expired.id).count, 0);
+    assert.equal(context.db.prepare("SELECT COUNT(*) AS count FROM submission_events WHERE submission_id = ?").get(expired.id).count, 0);
 
     const retainedNetworkOnly = context.submissionStore.getShowSubmission(networkOnly.id);
     assert.equal(retainedNetworkOnly.contact_email, "keep-contact@example.com");
@@ -193,6 +220,11 @@ test("retention cleanup deletes, redacts, and preserves data according to the pu
     assert.deepEqual(redactedPublished.provenance_json, {});
     assert.equal(redactedPublished.source_ip, "");
     assert.equal(redactedPublished.user_agent, "");
+    assert.equal(context.db.prepare("SELECT COUNT(*) AS count FROM submission_idempotency WHERE submission_id = ?").get(published.id).count, 0);
+    assert.equal(context.db.prepare("SELECT COUNT(*) AS count FROM submission_events WHERE submission_id = ?").get(published.id).count, 0);
+    assert.equal(context.db.prepare("SELECT COUNT(*) AS count FROM submission_idempotency WHERE submission_id = ?").get(recent.id).count, 1);
+    assert.equal(context.db.prepare("SELECT COUNT(*) AS count FROM submission_events WHERE submission_id = ?").get(recent.id).count, 1);
+    assert.equal(context.db.prepare("SELECT COUNT(*) AS count FROM submission_events WHERE submission_id = ?").get(networkOnly.id).count, 1);
     assert.equal(context.db.prepare("SELECT COUNT(*) AS count FROM published_listener_reviews WHERE id = ? AND is_published = 1").get(publishedReviewId).count, 1);
     assert.ok(context.submissionStore.getShowSubmission(recent.id));
 
@@ -211,6 +243,9 @@ test("retention cleanup deletes, redacts, and preserves data according to the pu
     assert.ok(result.submissions.submissionsDeleted >= 1);
     assert.ok(result.submissions.networkRowsRedacted >= 1);
     assert.ok(result.submissions.publishedSubmissionRowsRedacted >= 1);
+    assert.ok(result.submissions.idempotencyRowsExpired >= 1);
+    assert.ok(result.submissions.idempotencyRowsRedacted >= 1);
+    assert.ok(result.submissions.submissionEventsDeleted >= 2);
     assert.equal(result.rateLimitRowsPruned.submissions, 1);
     assert.equal(result.community.ratingAbuseHashesRedacted, 1);
     assert.equal(result.community.orphanProfilesDeleted, 1);

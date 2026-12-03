@@ -57,6 +57,12 @@ readiness counts belong to the generated catalog status
 [`docs/generated/catalog-status.md`](generated/catalog-status.md), not to
 hand-maintained product copy.
 
+Operation Canopy is an isolated local growth-platform candidate. It adds
+read-only public integrations and a catalog-sourced research surface without
+changing the listener-first browse identity or adding a playback, account, or
+catalog-writing feature. Its production status remains separate from the
+candidate implementation.
+
 The current product surface retains the 1.1.0 baseline of browse/search,
 structured filters, collections, show pages, moderated contributions,
 community rating infrastructure, and protected maintainer workflows. Ask the

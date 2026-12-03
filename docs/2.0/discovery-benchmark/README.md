@@ -75,6 +75,10 @@ The required Chromium integration case covers old-path title search, typed hard 
 
 Metrics remain separate: exact identity@1, acceptable recall@K, prohibited results@K, hard-constraint violations@K, v1 query-shape recognition, route and typed-entity recognition, intent/seed/entity resolution, unresolved phrase and ambiguity handling, explanation evidence, and sparse/no-match honesty. There is no composite score that can hide an identity or hard-constraint failure.
 
+## Human relevance quality
+
+The contract assertions above do not establish listener utility or ranking quality. Authored collections can act only as an editorial proxy for their own curated route; they are not listener preference labels. The [relevance annotation protocol](relevance-annotation-v1.md), [blinded response schema](relevance-review-responses.v1.schema.json), and [canonical judgment schema](relevance-judgments.v1.schema.json) define a versioned human-review workflow. `npm run prepare:discovery-relevance -- --output-dir /tmp/echo-discovery-review` creates randomized local packets from the pooled current-v1 and Discovery-v2 top five. Real IDs and rankings stay in the private manifest; no judgments are generated and no reviewers are contacted. No judgment corpus is present yet, so the benchmark reports no listener-quality metric. Qualified reviewers must supply labels before ranking-quality claims are added.
+
 ## Performance sample
 
 Paired measurements on 2026-09-28 used Node v24.14.1, the hydrated 752-record search index, two warm-ups, then 20 interleaved calls per query. The v1 control is `archiveSearch.scoreCatalog`; Discovery is the full `engine.retrieve` call on the same text. Results were gathered while other work was active in the shared worktree, so compare medians rather than treating the tail as a release guarantee.
@@ -97,7 +101,7 @@ npm run benchmark:discovery -- --strict
 npm run test:discovery-benchmark
 ```
 
-The normal report is read-only, deterministic, and offline. `--strict` exits nonzero for a supported assertion failure; the Discovery 2.0 target currently passes. It reports frozen v1 constraint failures beside their v2 results rather than changing the v1 observations. Catalogue drift exits with status 2 and calls for explicit human review of affected fixtures and baseline evidence. `--capture-baseline` is an initial authoring operation only. For a new fixture with no baseline, run it before adding target assertions and point `--target` at a missing or empty target file, for example:
+The normal report is read-only, deterministic, and offline. `--strict` exits 1 for a supported assertion failure; the Discovery 2.0 target currently passes. It reports frozen v1 constraint failures beside their v2 results rather than changing the v1 observations. Catalogue drift exits with status 2 and calls for explicit human review of affected fixtures and baseline evidence. After reviewing known catalogue drift, `--strict --allow-catalogue-drift` runs the supported assertion gate while continuing to report the fingerprint mismatch and preserving historical observations. Assertion failures still exit 1. Use this flag only after reviewing the current observations and target evidence; it does not refresh or bless a baseline. `--capture-baseline` is an initial authoring operation only. For a new fixture with no baseline, run it before adding target assertions and point `--target` at a missing or empty target file, for example:
 
 ```sh
 npm run benchmark:discovery -- --fixture docs/2.0/discovery-benchmark/new-corpus.v1.json --target /tmp/no-discovery-target.json --capture-baseline

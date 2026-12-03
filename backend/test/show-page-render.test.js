@@ -145,7 +145,7 @@ test("client-rendered show relationships keep the same curated overflow behavior
   }
 });
 
-test("sparse show pages get navigation-only continuation without changing recommendation output", async () => {
+test("sparse show pages use verified archive routes and stay clear about missing recommendations", async () => {
   const sparse = showMap.get("1865");
   const sparseMap = new Map([[sparse.id, sparse]]);
   const sparseMarkup = createShowPageMarkup(sparse, sparseMap, [], {}, emptySimilarityIndex);
@@ -153,12 +153,12 @@ test("sparse show pages get navigation-only continuation without changing recomm
 
   assert.ok(continuation);
   assert.match(continuation, /<h2 id="detail-continuation-title">Continue exploring<\/h2>/);
-  assert.match(continuation, /does not have enough relationship data/);
-  assert.match(continuation, /verified catalogue routes/);
-  assert.match(continuation, /not recommendations/);
-  assert.match(continuation, /href="\/\?genre=drama#archive"/);
-  assert.match(continuation, /href="\/\?formats=serialized#archive"/);
+  assert.match(continuation, /No related shows are linked yet/);
+  assert.match(continuation, /published entries that share a catalogued detail/);
+  assert.match(continuation, /not recommendations/i);
+  assert.match(continuation, /href="\/#archive"/);
   assert.match(continuation, /href="\/collections"/);
+  assert.doesNotMatch(continuation, /verified catalogue routes|does not have enough relationship data/i);
   assert.doesNotMatch(continuation, /data-recommendation|data-discovery|similar_show/);
   assert.doesNotMatch(sparseMarkup, /detail-similar-section/);
   assert.doesNotMatch(sparseMarkup, /detail-collections-section/);
@@ -182,9 +182,13 @@ test("sparse show pages get navigation-only continuation without changing recomm
   assert.doesNotMatch(minimalMarkup, /href="\/\?genre=/);
   assert.doesNotMatch(minimalMarkup, /href="\/\?formats=/);
 
-  const tagRoutes = getShowContinuationRoutes({ tags: ["Spacecraft disaster"] });
+  const taggedSource = { id: "tag-source", tags: ["Spacecraft disaster"] };
+  const taggedPeer = { id: "tag-peer", status: "published", tags: ["spacecraft disaster"] };
+  const tagRoutes = getShowContinuationRoutes(taggedSource, [taggedSource, taggedPeer]);
   assert.equal(tagRoutes[0].href, "/?tags=Spacecraft%20disaster#archive");
   assert.equal(tagRoutes[1].href, "/collections");
+  const draftOnlyRoutes = getShowContinuationRoutes(taggedSource, [taggedSource, { ...taggedPeer, status: "draft" }]);
+  assert.deepEqual(draftOnlyRoutes.map((route) => route.href), ["/#archive", "/collections"]);
 
   const richMarkup = createShowPageMarkup(showMap.get("solar"), showMap, collections, {}, emptySimilarityIndex);
   assert.doesNotMatch(richMarkup, /detail-continuation-section/);
@@ -208,7 +212,8 @@ test("sparse show pages get navigation-only continuation without changing recomm
     const clientSparseMarkup = createClientShowPageMarkup(sparse, sparseMap, [], {});
     const clientContinuation = clientSparseMarkup.match(/<section class="detail-section detail-continuation-section"[\s\S]*?<\/section>/)?.[0] || "";
     assert.ok(clientContinuation);
-    assert.match(clientContinuation, /href="\/\?genre=drama#archive"/);
+    assert.match(clientContinuation, /href="\/#archive"/);
+    assert.match(clientContinuation, /href="\/collections"/);
     assert.doesNotMatch(clientContinuation, /data-recommendation|data-discovery|similar_show/);
   } finally {
     delete global.document;
@@ -455,8 +460,8 @@ test("official descriptions and route expansion retain source attribution and ea
 
   assert.match(markup, /<h2>Official description<\/h2>/);
   assert.match(markup, /From Official show site/);
-  assert.match(markup, /View source/);
-  assert.match(markup, /href="https:\/\/example\.com\/"[^>]*>View source<\/a>/);
+  assert.doesNotMatch(markup, /View source/);
+  assert.doesNotMatch(markup, /href="https:\/\/example\.com\/"[^>]*>Official show site<\/a>/);
   const unsafeSourceMarkup = createShowPageMarkup({ ...show, officialDescription: { ...show.officialDescription, sourceUrl: "javascript:alert(1)" } }, new Map([[show.id, show]]), []);
   assert.doesNotMatch(unsafeSourceMarkup, /href="javascript:alert\(1\)"/);
   assert.doesNotMatch(unsafeSourceMarkup, />View source<\/a>/);
@@ -466,6 +471,40 @@ test("official descriptions and route expansion retain source attribution and ea
   assert.equal(markup.split("detail-collection-route-art").length - 1, 4);
   assert.equal(markup.split("collection-cover-frame").length - 1, 4);
   assert.equal(markup.split('alt="" width="168"').length - 1, 4);
+});
+
+test("sparse show facts name missing details and link to correction workflow", () => {
+  const sparse = {
+    id: "sparse-correction-test",
+    title: "Sparse Correction Test",
+    status: "published",
+    reviewStatus: "imported",
+    description: "A deliberately sparse imported entry.",
+    cover: "images/Circle-S-Logo.png",
+    creators: [],
+    creatorName: "",
+    credits: {},
+    entityLinks: [],
+    resolvedEntities: [],
+    listenLinks: {},
+    officialLinks: {},
+    length: {},
+    facts: {},
+    releaseStatus: "",
+    completionStatus: "",
+    verification: {},
+    metadata: {},
+  };
+  const markup = createShowPageMarkup(sparse, new Map([[sparse.id, sparse]]), []);
+  const note = markup.match(/<p class="detail-facts-gap-note">[\s\S]*?<\/p>/)?.[0] || "";
+
+  assert.ok(note);
+  assert.match(note, /creator or production credits/);
+  assert.match(note, /official or listening links/);
+  assert.match(note, /release status/);
+  assert.match(note, /runtime/);
+  assert.match(note, /season or episode count/);
+  assert.match(note, /href="\/submit\?submissionType=correction&amp;showId=sparse-correction-test"/);
 });
 
 test("public detail facts use singular counts and one listener-friendly status", () => {
@@ -520,6 +559,35 @@ test("Derelict's primary listen handoff uses its verified Apple show page", () =
   assert.match(markup, /data-discovery-listen-show-id="derelict"[^>]*data-discovery-provider="start"[^>]*data-discovery-link-role="primary"[^>]*data-discovery-surface="show_page_hero"/);
   assert.match(markup, /data-discovery-listen-show-id="derelict"[^>]*data-discovery-provider="start"[^>]*data-discovery-link-role="primary"[^>]*data-discovery-surface="show_page_facts"/);
   assert.doesNotMatch(markup, /derelictpodcast\.com\/season-one/);
+});
+
+test("show heroes surface unique alternate listening links with accessible provider names", () => {
+  const primaryUrl = "https://listen.example/derelict";
+  const spotifyUrl = "https://open.spotify.com/show/derelict";
+  const rssUrl = "https://feeds.example/derelict";
+  const show = {
+    ...showMap.get("derelict"),
+    listenLinks: {
+      start: primaryUrl,
+      apple: primaryUrl,
+      spotify: spotifyUrl,
+      website: spotifyUrl,
+      rss: rssUrl,
+    },
+  };
+  const markup = createShowPageMarkup(show, new Map([[show.id, show]]), collections);
+  const alternateRow = markup.match(/<div class="detail-listen-alternates"[\s\S]*?<\/div><\/div>/)?.[0] || "";
+
+  assert.match(alternateRow, /aria-label="More ways to listen"/);
+  assert.match(alternateRow, /aria-label="Listen on Spotify"[^>]*>Spotify<\/a>/);
+  assert.match(alternateRow, /aria-label="Open the RSS feed"[^>]*>RSS<\/a>/);
+  assert.match(alternateRow, /data-discovery-link-role="alternate"[^>]*data-discovery-surface="show_page_hero"/);
+  assert.equal((alternateRow.match(/<a\b/g) || []).length, 2);
+  assert.doesNotMatch(alternateRow, new RegExp(primaryUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.equal(alternateRow.split(spotifyUrl).length - 1, 1, "duplicate provider URLs appear only once in the hero row");
+
+  const singleLinkMarkup = createShowPageMarkup({ ...show, listenLinks: { start: primaryUrl } }, new Map([[show.id, show]]), collections);
+  assert.doesNotMatch(singleLinkMarkup, /detail-listen-alternates/);
 });
 
 test("server-rendered show pages never coerce missing or invalid archive ratings to zero", () => {

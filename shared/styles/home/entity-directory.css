@@ -260,59 +260,6 @@
   font-size: 0.9rem;
 }
 
-.entity-trust-grid {
-  grid-column: 1;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0;
-  margin-top: 2px;
-  padding-top: 14px;
-  border-top-color: rgba(255, 255, 255, 0.14);
-}
-
-.entity-trust-grid .archive-trust-item {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-  padding: 1px 20px 0;
-  border-left: 1px solid rgba(255, 255, 255, 0.12);
-  color: rgba(247, 247, 243, 0.72);
-  font-size: 0.78rem;
-  line-height: 1.1;
-  text-align: left;
-  white-space: normal;
-}
-
-.entity-trust-grid .archive-trust-item:first-child {
-  padding-left: 0;
-  border-left: 0;
-}
-
-.entity-trust-grid .archive-trust-item span {
-  order: 0;
-  color: rgba(247, 247, 243, 0.52);
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  line-height: 1.1;
-  text-transform: uppercase;
-}
-
-.entity-trust-grid .archive-trust-item strong {
-  order: 1;
-  color: var(--text-primary);
-  font-size: 0.98rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1;
-}
-
-.entity-trust-grid .entity-trust-updated {
-  display: grid;
-  align-content: start;
-  justify-content: initial;
-  gap: 5px;
-}
-
 .entity-section-link .entity-arrow-icon {
   width: 15px;
   height: 15px;

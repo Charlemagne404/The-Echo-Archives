@@ -7,6 +7,8 @@ import {
 } from "./config.js";
 import { pickNextLinkOption } from "./utils.js";
 
+const ENTITY_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 export function seedStateFromParams(state) {
   const params = new URLSearchParams(window.location.search);
   const requestedMode = params.get("submissionType");
@@ -14,30 +16,44 @@ export function seedStateFromParams(state) {
     state.activeMode = requestedMode;
   }
 
-  const requestedCorrectionType = params.get("correctionType");
-  if (
-    state.activeMode === "correction" &&
-    CORRECTION_TYPE_OPTIONS.some(({ value }) => value === requestedCorrectionType)
-  ) {
-    state.drafts.correction.correctionType = requestedCorrectionType;
-  }
+  const rawCorrectionType = params.get("correctionType") || "";
+  const requestedCorrectionType = CORRECTION_TYPE_OPTIONS.some(({ value }) => value === rawCorrectionType)
+    ? rawCorrectionType
+    : "";
+  const rawEntityId = params.get("entityId") || "";
+  const rawEntityName = params.get("entityName") || "";
+  const requestedEntityId = normalizeEntityId(rawEntityId);
+  const requestedEntityName = normalizeEntityName(rawEntityName);
+  const acceptsCreatorContext = state.activeMode === "correction" && (
+    requestedCorrectionType === "creator-page" ||
+    (!rawCorrectionType && Boolean(rawEntityId || rawEntityName))
+  );
+  const rawShowId = params.get("showId") || "";
+  const requestedShowId = normalizeShowId(rawShowId);
 
-  const requestedEntityId = params.get("entityId") || "";
-  const requestedEntityName = params.get("entityName") || "";
-  if (state.activeMode === "correction" && (requestedEntityId || requestedEntityName)) {
+  if (state.activeMode === "correction") {
     const correctionDraft = state.drafts.correction;
-    if (requestedEntityId) correctionDraft.creatorPageId = requestedEntityId;
-    if (requestedEntityName) correctionDraft.creatorPageName = requestedEntityName;
+    if (acceptsCreatorContext) {
+      correctionDraft.correctionType = "creator-page";
+      correctionDraft.creatorPageId = requestedEntityId;
+      correctionDraft.creatorPageName = requestedEntityName;
+      if (requestedEntityId && correctionDraft.creatorPageIssue === "missing-page") {
+        correctionDraft.creatorPageIssue = "other";
+      }
+    } else if (requestedCorrectionType) {
+      correctionDraft.correctionType = requestedCorrectionType;
+    } else if (requestedShowId) {
+      correctionDraft.correctionType = "metadata";
+    }
   }
 
-  const requestedShowId = params.get("showId");
   if (!requestedShowId || !state.showMap.has(requestedShowId)) {
     state.searchOpen = false;
     return {
       requestedMode: state.activeMode,
       requestedShowId: requestedShowId || "",
-      requestedEntityId,
-      requestedEntityName,
+      requestedEntityId: acceptsCreatorContext ? requestedEntityId : "",
+      requestedEntityName: acceptsCreatorContext ? requestedEntityName : "",
     };
   }
 
@@ -50,9 +66,26 @@ export function seedStateFromParams(state) {
   return {
     requestedMode: state.activeMode,
     requestedShowId,
-    requestedEntityId,
-    requestedEntityName,
+    requestedEntityId: acceptsCreatorContext ? requestedEntityId : "",
+    requestedEntityName: acceptsCreatorContext ? requestedEntityName : "",
   };
+}
+
+function normalizeEntityId(value) {
+  const id = String(value || "").trim();
+  return id.length <= 120 && ENTITY_ID_PATTERN.test(id) ? id : "";
+}
+
+function normalizeShowId(value) {
+  const id = String(value || "").trim();
+  return id.length <= 120 && ENTITY_ID_PATTERN.test(id) ? id : "";
+}
+
+function normalizeEntityName(value) {
+  return String(value || "")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .trim()
+    .slice(0, 160);
 }
 
 export function createDrafts() {

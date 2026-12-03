@@ -52,6 +52,9 @@ for (const width of [1440, 1024, 768, 390, 320]) {
       await page.locator('[data-entity-filter="all"]').click();
       assert.ok((await page.getByRole("searchbox").boundingBox()).width > 100);
       assert.equal(await page.locator("h1").innerText(), "Production companies, studios & networks");
+      assert.match(await page.locator(".entity-hero-copy").innerText(), /individual writers, actors, narrators, and other credited creators through archive search/i);
+      await page.locator(".entity-faq details").first().locator("summary").click();
+      assert.match(await page.locator(".entity-faq").innerText(), /Find individual writers, actors, narrators, and other credited creators through archive search or the credits on a show page/i);
       assert.equal(await page.locator(".entity-seo-intro").count(), 0);
       assert.equal(await page.locator(".entity-faq details").count(), 3);
       const nav = width < 960 ? ".site-mobile-primary-nav" : ".site-nav";
@@ -61,6 +64,7 @@ for (const width of [1440, 1024, 768, 390, 320]) {
           ? ["/", "/collections", "/creators", "/submit"]
           : ["/", "/collections", "/creators", "/about", "/submit", "/for-creators"],
       );
+      assert.equal(await page.locator(`${nav} a[href="/creators"]`).innerText(), "Studios & Networks");
       assert.ok(await page.locator(`${nav} a[href="/submit"]`).isVisible());
       assert.ok(await page.locator(`${nav} a[href="/creators"][aria-current="page"]`).isVisible());
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
@@ -87,6 +91,15 @@ for (const width of [1440, 1024, 768, 390, 320]) {
       assert.equal((await page.locator(".entity-detail-status").innerText()).toLowerCase(), "source-backed connection");
       assert.equal(await page.locator("#entityRecommendationsTitle").count(), 0);
       assert.ok(await page.locator(".entity-show-role").count() > 0);
+      const roleFilter = page.locator("#entityShowRoleFilter");
+      assert.equal(await roleFilter.count(), 1);
+      const firstRole = await roleFilter.locator("option").nth(1).getAttribute("value");
+      await roleFilter.selectOption(firstRole);
+      const roleFilteredShows = page.locator(".entity-catalogue .podcast-card-shell:visible");
+      assert.ok(await roleFilteredShows.count() > 0);
+      assert.ok(await roleFilteredShows.evaluateAll((cards, selectedRole) => cards.every((card) => card.dataset.entityCreditRoles.split("|").includes(selectedRole)), firstRole));
+      await roleFilter.selectOption("");
+      assert.equal(await page.locator(".entity-catalogue .podcast-card").count(), 6);
       assert.match(await page.locator("#entityShowsTitle").innerText(), /Audio dramas and fiction podcasts|Complete catalogue/i);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
       await screenshot(page, `creator-7-lamb-${width}`);

@@ -26,7 +26,7 @@
   "cover": "images/covers/welcome-to-night-vale.jpg",
   "coverAlt": "Welcome to Night Vale cover art",
   "status": "published",
-  "reviewStatus": "full-review",
+  "reviewStatus": "indexed-only",
   "releaseStatus": "active",
   "completionStatus": "ongoing",
   "listenLinks": {
@@ -91,13 +91,6 @@
     "midnight-burger",
     "unwell"
   ],
-  "archiveTake": "Still one of the clearest archive answers when someone wants foundational weird fiction with a strong voice and a lighter touch than outright horror.",
-  "spoilerFreeReview": "",
-  "thoughts": "",
-  "quote": {
-    "text": "",
-    "attribution": ""
-  },
   "officialLinks": {
     "website": "https://www.welcometonightvale.com/"
   },
@@ -115,7 +108,7 @@
     "Cecil Baldwin"
   ],
   "createdAt": "2026-06-30",
-  "updatedAt": "2026-09-14",
+  "updatedAt": "2026-12-01",
   "similarReasons": {
     "alice-isnt-dead": "A road-haunted branch if the intimate narration and creeping unreality are the real hook.",
     "desert-skies": "Keeps the voice-led weirdness and surprising warmth while making the premise gentler.",

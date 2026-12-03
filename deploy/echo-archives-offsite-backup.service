@@ -14,7 +14,7 @@ EnvironmentFile=/etc/echo-archives/pi-restic.env
 ExecStartPre=/usr/bin/test -r /etc/echo-archives/pi-restic.env
 ExecStartPre=/usr/bin/test -r /etc/echo-archives/pi-restic-password
 ExecStartPre=/usr/bin/test -r /root/.ssh/echo-archives-pi-backup
-ExecStartPre=/usr/bin/tailscale ping --c=1 --timeout=20s --until-direct=false 100.102.113.86
+ExecStartPre=/usr/bin/tailscale ping --c=1 --timeout=20s --until-direct=false 100.64.0.4
 ExecStartPre=/usr/bin/ssh -o BatchMode=yes -o ConnectTimeout=20 echo-backup-pi /usr/bin/true
 ExecStart=/bin/bash /usr/local/lib/echo-archives/echo-archives-offsite-backup.sh
 UMask=0077

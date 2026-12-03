@@ -27,6 +27,7 @@ Canonical public routes are:
 - `/collections` for the collection directory
 - `/shows/<show-id>` for a published show
 - `/collections/<collection-id>` for a qualifying collection
+- `/developers`, `/research`, and `/press` for public tool, archive-data, and media-kit pages
 - the extensionless paths declared in `site-src/page-manifest.json` for other public pages
 
 Rules:

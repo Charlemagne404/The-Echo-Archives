@@ -1330,7 +1330,7 @@
 .popular-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
+  gap: 14px;
 }
 
 .home-page .popular-card {
@@ -1339,12 +1339,12 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-width: 0;
-  border-radius: 22px;
+  border-radius: 18px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(4, 6, 9, 0.99)),
     rgba(4, 6, 9, 0.99);
-  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 18px 34px rgba(0, 0, 0, 0.26);
   color: inherit;
   overflow: hidden;
   isolation: isolate;
@@ -1366,9 +1366,11 @@
   z-index: -1;
 }
 
+.home-page .popular-card-shell:hover > .popular-card,
+.home-page .popular-card-shell:focus-within > .popular-card,
 .home-page .popular-card:hover,
 .home-page .popular-card:focus-visible {
-  transform: translateY(-4px);
+  transform: translateY(-3px);
   border-color: rgba(229, 72, 56, 0.36);
   box-shadow: 0 30px 58px rgba(0, 0, 0, 0.36);
 }
@@ -1400,10 +1402,10 @@
 .home-page .popular-card-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 9px;
   min-width: 0;
   min-height: 100%;
-  padding: 18px;
+  padding: 14px;
 }
 
 .home-page .popular-card-status {
@@ -1451,7 +1453,7 @@
 .home-page .popular-card-title {
   margin: 0;
   color: var(--text-primary);
-  font-size: clamp(1.36rem, 1.65vw, 1.62rem);
+  font-size: clamp(1.12rem, 1.35vw, 1.34rem);
   line-height: 1.05;
 }
 
@@ -1473,7 +1475,7 @@
 .home-page .popular-card-meta {
   margin: 0;
   color: rgba(247, 247, 243, 0.62);
-  font-size: 0.82rem;
+  font-size: 0.76rem;
   font-weight: 600;
   line-height: 1.4;
 }
@@ -1494,7 +1496,7 @@
 
 .home-page .popular-card-footer {
   margin-top: auto;
-  padding-top: 14px;
+  padding-top: 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -2958,6 +2960,15 @@
     padding: 20px;
   }
 
+  .home-page #browse .hero-panel {
+    min-height: 0;
+    background:
+      linear-gradient(90deg, rgba(3, 5, 8, 0.97) 0%, rgba(3, 5, 8, 0.82) 48%, rgba(3, 5, 8, 0.34) 100%),
+      linear-gradient(180deg, rgba(3, 5, 8, 0.08) 18%, rgba(3, 5, 8, 0.42) 58%, rgba(3, 5, 8, 0.94) 100%),
+      url("/images/hero-archive-dish.webp") 78% center / auto 100% no-repeat,
+      #05070a;
+  }
+
   .home-page .hero-copy {
     padding-top: 0;
   }
@@ -3709,6 +3720,56 @@
 
 }
 
+/* Source: shared/styles/home/cards/19-responsive-560-browse-hero.css */
+@media (max-width: 560px) {
+  .home-page #browse .hero-panel {
+    gap: 14px;
+    padding: 22px 18px 14px;
+    background-position: 0 0, 0 0, 80% center;
+  }
+
+  .home-page #browse .hero-copy h1 {
+    max-width: 15ch;
+    font-size: clamp(2.18rem, 8.6vw, 2.8rem);
+    line-height: 1.02;
+    letter-spacing: -0.055em;
+  }
+
+  .home-page #browse .hero-copy p {
+    max-width: 35ch;
+    font-size: 0.94rem;
+    line-height: 1.42;
+  }
+
+  .home-page #browse .home-hero-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 16px 0 0;
+    padding: 0;
+    overflow: visible;
+    box-shadow: none;
+  }
+
+  .home-page #browse .home-hero-route {
+    display: flex;
+    min-width: 0;
+    min-height: 58px;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 9px 10px;
+    white-space: normal;
+  }
+
+  .home-page #browse .home-hero-route:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .home-page #browse .home-hero-route-label {
+    white-space: normal;
+  }
+}
+
 /* Source: shared/styles/home/cards/19-filter-sheet.css */
 @media (max-width: 560px) {
   body.filter-sheet-open {
@@ -4036,6 +4097,20 @@
 #backToTop {
   right: calc(max(18px, var(--safe-area-right)) + 68px);
   bottom: max(18px, var(--safe-area-bottom));
+}
+
+@media (max-width: 959px) {
+  #backToTop.is-mobile-reading-hidden {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transform: translateY(8px);
+  }
+
+  #backToTop.is-mobile-reading-hidden:focus-visible {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    transform: none;
+  }
 }
 
 .archive-toast-stack {

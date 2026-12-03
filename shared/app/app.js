@@ -84,6 +84,16 @@ export async function initializeApp() {
     await initializeForCreatorsPage();
   }
 
+  if (document.body.classList.contains("developers-page")) {
+    const { initializeEmbedGenerator } = await import("./growth/embed-generator.js");
+    await initializeEmbedGenerator();
+  }
+
+  if (document.body.classList.contains("research-page")) {
+    const { initializeResearchLab } = await import("./growth/research-lab.js");
+    await initializeResearchLab();
+  }
+
   if (document.body.classList.contains("creator-standards-page")) {
     const { initializeCreatorStandardsPage } = await import("./pages/creators.js");
     initializeCreatorStandardsPage();
@@ -119,6 +129,7 @@ function initializeDiscoveryAnalytics() {
     if (event.isTrusted !== true || event.defaultPrevented) {
       return;
     }
+    if (document.body?.classList.contains("home-page") && document.body.dataset.homeViewMode === "my-shows") return;
 
     const target = event.target;
     if (!(target instanceof Element)) {
@@ -372,6 +383,9 @@ function initializeBackToTop() {
 
   const siteFooter = document.getElementById("site-footer");
   const floatingChatToggle = document.getElementById("chat-toggle");
+  const mobileReadingQuery = window.matchMedia("(max-width: 959px)");
+  let previousScrollY = window.scrollY;
+  let revealTimer = 0;
 
   function syncBackToTopState() {
     const showBackToTop = window.scrollY > 420;
@@ -426,10 +440,62 @@ function initializeBackToTop() {
     }
   }
 
-  window.addEventListener("scroll", syncBackToTopState, { passive: true });
-  window.addEventListener("resize", syncBackToTopState);
+  function hideWhileReading() {
+    if (document.activeElement === backToTopBtn) return;
+    backToTopBtn.classList.add("is-mobile-reading-hidden");
+  }
+
+  function revealBriefly() {
+    backToTopBtn.classList.remove("is-mobile-reading-hidden");
+    window.clearTimeout(revealTimer);
+    revealTimer = window.setTimeout(() => {
+      revealTimer = 0;
+      hideWhileReading();
+    }, 1800);
+  }
+
+  function syncMobileReadingVisibility() {
+    const currentScrollY = window.scrollY;
+    if (!mobileReadingQuery.matches || currentScrollY <= 420) {
+      window.clearTimeout(revealTimer);
+      revealTimer = 0;
+      backToTopBtn.classList.remove("is-mobile-reading-hidden");
+    } else if (document.activeElement === backToTopBtn) {
+      window.clearTimeout(revealTimer);
+      revealTimer = 0;
+      backToTopBtn.classList.remove("is-mobile-reading-hidden");
+    } else if (currentScrollY < previousScrollY - 2) {
+      revealBriefly();
+    } else if (currentScrollY > previousScrollY + 2) {
+      window.clearTimeout(revealTimer);
+      revealTimer = 0;
+      hideWhileReading();
+    } else if (!revealTimer) {
+      hideWhileReading();
+    }
+    previousScrollY = currentScrollY;
+  }
+
+  function syncOnScroll() {
+    syncBackToTopState();
+    syncMobileReadingVisibility();
+  }
+
+  backToTopBtn.addEventListener("focus", () => {
+    window.clearTimeout(revealTimer);
+    revealTimer = 0;
+    backToTopBtn.classList.remove("is-mobile-reading-hidden");
+  });
+  backToTopBtn.addEventListener("blur", () => {
+    if (mobileReadingQuery.matches && window.scrollY > 420) hideWhileReading();
+  });
+
+  window.addEventListener("scroll", syncOnScroll, { passive: true });
+  window.addEventListener("resize", syncOnScroll);
+  mobileReadingQuery.addEventListener("change", syncMobileReadingVisibility);
   window.addEventListener("echo:chat-open-change", syncBackToTopState);
   syncBackToTopState();
+  syncMobileReadingVisibility();
 
   backToTopBtn.addEventListener("click", () => {
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

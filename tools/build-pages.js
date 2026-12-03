@@ -4,6 +4,8 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
 const { renderEntityPage } = require("../backend/lib/entity-page-render");
+const { buildEntityGraphData } = require("../backend/lib/entity-graph");
+const { buildArchiveResearchSnapshot, injectGrowthSnapshots } = require("../backend/lib/archive-research");
 const { loadEntities, publicEntityRecords } = require("../backend/lib/entities");
 const { buildRobotsTxt } = require("../backend/lib/robots");
 const { buildSitemapDocuments } = require("../backend/lib/sitemap");
@@ -73,9 +75,11 @@ const ENTRY_ASSETS = {
     "shared/styles/home/cards/17-responsive-780-a.css",
     "shared/styles/home/cards/18-responsive-780-b.css",
     "shared/styles/home/cards/19-responsive-560.css",
+    "shared/styles/home/cards/19-responsive-560-browse-hero.css",
     "shared/styles/home/cards/19-responsive-560-b.css",
     "shared/styles/home/cards/20-motion.css",
     "shared/styles/home/cards/21-library.css",
+    "shared/styles/home/cards/22-home-library-controls.css",
     "shared/styles/base/responsive-robustness.css",
   ]),
   "public-heroes.css": () => renderCssBundle([
@@ -95,6 +99,7 @@ const ENTRY_ASSETS = {
     "shared/styles/home/cards/17-responsive-780-a.css",
     "shared/styles/home/cards/18-responsive-780-b.css",
     "shared/styles/home/cards/19-responsive-560.css",
+    "shared/styles/home/cards/19-responsive-560-browse-hero.css",
     "shared/styles/home/cards/19-filter-sheet.css",
     "shared/styles/home/cards/19-responsive-560-b.css",
     "shared/styles/base/responsive-robustness.css",
@@ -150,6 +155,9 @@ const ENTRY_ASSETS = {
     "shared/styles/show/responsive.css",
     "shared/styles/show/entity-relations.css",
     "shared/styles/base/responsive-robustness.css",
+  ]),
+  "growth.css": () => renderCssBundle([
+    "shared/styles/growth/growth.css",
   ]),
 };
 
@@ -353,7 +361,7 @@ function isAnalyticsEnabled(entry) {
 const PRIMARY_NAV_ITEMS = [
     { id: "browse", label: "Browse", detail: "All shows and archive filters", href: "/" },
     { id: "collections", label: "Collections", detail: "Shows grouped by mood and theme", href: "/collections" },
-    { id: "creators", label: "Creators", detail: "People and studios behind the shows", href: "/creators" },
+    { id: "creators", label: "Studios & Networks", detail: "Production organizations behind the shows", href: "/creators" },
     { id: "about", label: "About", detail: "What the archive is building", href: "/about" },
     { id: "submit", label: "Submit", detail: "Add shows or send corrections", href: "/submit" },
     { id: "for-creators", label: "For creators", detail: "Verification and standards", href: "/for-creators" },
@@ -365,7 +373,7 @@ const MOBILE_DRAWER_SECTIONS = [
     items: [
       { id: "browse", label: "Browse", href: "/", icon: "search" },
       { id: "collections", label: "Collections", href: "/collections", icon: "folder" },
-      { id: "creators", label: "Creators", href: "/creators", icon: "person" },
+      { id: "creators", label: "Studios & Networks", href: "/creators", icon: "person" },
       { id: "about", label: "About", href: "/about", icon: "info" },
     ],
   },
@@ -576,7 +584,7 @@ function prerenderArchiveStats(pageBody, entry, archiveStats) {
   );
 }
 
-function renderPageBody(entry, homeConfig, archiveStats, submitPrerender, archivistEnabled) {
+function renderPageBody(entry, homeConfig, archiveStats, submitPrerender, archivistEnabled, archiveResearchSnapshot) {
   let pageBody = renderConditionals(
     ensureMainContentTarget(readFile(path.join(PAGES_DIR, entry.source)).trim(), resolveMainContentTarget(entry)),
     { archivist: archivistEnabled },
@@ -600,7 +608,11 @@ function renderPageBody(entry, homeConfig, archiveStats, submitPrerender, archiv
     });
   }
 
-  return prerenderArchiveStats(pageBody, entry, archiveStats);
+  pageBody = prerenderArchiveStats(pageBody, entry, archiveStats);
+  if (["research.html", "press.html"].includes(entry.output) && archiveResearchSnapshot) {
+    pageBody = injectGrowthSnapshots(pageBody, archiveResearchSnapshot);
+  }
+  return pageBody;
 }
 
 function buildEntryAssets() {
@@ -750,6 +762,38 @@ function buildPageStructuredData({ siteUrl, entry, collections }) {
   };
 }
 
+function renderMaintainerNavigation(entry) {
+  if (!String(entry.canonicalUrl || "").startsWith("/maintainer/")) return "";
+  const isReport = /\/report\.html$/.test(entry.canonicalUrl);
+  const activeSection = isReport
+    ? "reports"
+    : entry.canonicalUrl.includes("/imports")
+      ? "imports"
+      : entry.canonicalUrl.includes("/collections")
+        ? "collections"
+        : entry.canonicalUrl.includes("/analytics")
+          ? "analytics"
+          : "submissions";
+  const links = [
+    ["submissions", "Submissions", "/maintainer/submissions.html"],
+    ["imports", "Imports", "/maintainer/imports.html"],
+    ["collections", "Collections", "/maintainer/collections.html"],
+    ["analytics", "Analytics", "/maintainer/analytics.html"],
+    ["reports", "Reports", "/maintainer/submissions/report.html"],
+  ];
+  return `<nav class="maintainer-section-nav" aria-label="Maintainer sections">${links.map(([key, label, href]) => `<a href="${href}"${key === activeSection ? ' aria-current="page"' : ""}>${label}</a>`).join("")}</nav>`;
+}
+
+function resolveBusinessContactLink(value = process.env.ECHO_BUSINESS_CONTACT_EMAIL) {
+  const email = String(value || "").trim();
+  if (!email) return '<a href="https://contact.continental-hub.com/">Business enquiries</a>';
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) {
+    throw new Error("ECHO_BUSINESS_CONTACT_EMAIL must be a valid email address when configured.");
+  }
+  const safeEmail = escapeAttribute(email);
+  return `<a href="mailto:${safeEmail}">Business enquiries</a>`;
+}
+
 function renderPage(entry, partials, versions, homeConfig, seoContext, submitPrerender) {
   const homeCardHoverExpandEnabled = parseBoolean(process.env.HOME_CARD_HOVER_EXPAND_ENABLED, false);
   const archivistEnabled = parseBoolean(process.env.ARCHIVIST_ENABLED, false);
@@ -780,7 +824,11 @@ function renderPage(entry, partials, versions, homeConfig, seoContext, submitPre
     mobileDrawerNav: renderMobileDrawerNav(entry),
   });
   const mainContentTarget = resolveMainContentTarget(entry);
-  const pageBody = renderPageBody(entry, homeConfig, seoContext.archiveStats, submitPrerender, archivistEnabled);
+  const renderedPageBody = renderPageBody(entry, homeConfig, seoContext.archiveStats, submitPrerender, archivistEnabled, seoContext.archiveResearchSnapshot);
+  const maintainerNavigation = renderMaintainerNavigation(entry);
+  const pageBody = maintainerNavigation
+    ? renderedPageBody.replace(/(<main\b[^>]*>)/i, `$1\n  ${maintainerNavigation}`)
+    : renderedPageBody;
   const bodySections = [
     renderSkipLink(mainContentTarget),
     headerMarkup,
@@ -1253,8 +1301,10 @@ async function main() {
   const collections = readJsonIfExists(path.join(ROOT, "data", "collections.json"), []);
   const archiveStats = readJsonIfExists(path.join(ROOT, "data", "archive-stats.json"), {});
   const entities = publicEntityRecords(loadEntities(ROOT, catalog), catalog);
+  const entityGraph = buildEntityGraphData({ shows: catalog, entities });
+  const archiveResearchSnapshot = buildArchiveResearchSnapshot({ shows: catalog, collections, entities, entityGraph });
   await generateSocialCards(ROOT, { shows: catalog, collections, entities });
-  const seoContext = { siteUrl, catalog, collections, archiveStats };
+  const seoContext = { siteUrl, catalog, collections, archiveStats, archiveResearchSnapshot };
   const homeConfig = await loadHomeConfig();
   const submitPrerender = await loadSubmitPrerender(parseBoolean(process.env.ARCHIVIST_ENABLED, false));
   const socialLinks = JSON.parse(readFile(SOCIAL_LINKS_PATH));
@@ -1267,6 +1317,7 @@ async function main() {
     footer: renderTemplate(readFile(path.join(PARTIALS_DIR, "footer.html")).trim(), {
       socialLinks: renderSocialLinks(socialLinks),
       publicVersion,
+      businessContactLink: resolveBusinessContactLink(),
     }),
   };
 
@@ -1339,6 +1390,7 @@ module.exports = {
   renderServiceWorker,
   resolveManifestCanonicalUrls,
   resolveCleanRouteAlias,
+  resolveBusinessContactLink,
   resolveSiteUrl,
   serializeStructuredData,
 };

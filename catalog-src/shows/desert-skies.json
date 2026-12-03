@@ -47,12 +47,25 @@
     "Found family"
   ],
   "length": {
-    "label": "Season 3 active; 29 numbered story chapters verified through Chapter 29, plus bonus/FM/presenting feed entries",
+    "label": "Season 3 active; 40 full feed episodes (32 numbered chapters through Chapter 31), plus 7 bonus entries; 33 min average",
     "seasons": 3,
-    "episodes": 46,
-    "avgEpisodeMinutes": 37,
-    "totalHours": 8.2,
-    "feedEntriesApprox": 53
+    "episodes": 40,
+    "avgEpisodeMinutes": 33,
+    "medianEpisodeMinutes": 34,
+    "minEpisodeMinutes": 4,
+    "maxEpisodeMinutes": 62,
+    "totalHours": 22.1,
+    "totalObservedHours": 22.1,
+    "durationCoverage": 1,
+    "countQualifier": "at-least",
+    "episodeCounts": {
+      "full": 40,
+      "bonus": 7,
+      "trailer": 0,
+      "totalObserved": 47,
+      "exact": false
+    },
+    "feedEntriesApprox": 47
   },
   "ratings": {
     "archive": 7
@@ -84,12 +97,12 @@
     "hex": "#ae7b4c",
     "rgb": "174, 123, 76"
   },
-  "updatedAt": "2026-09-14",
+  "updatedAt": "2026-12-01",
   "releaseDates": {
     "first": "2022-07-12",
-    "latest": "2026-06-22",
-    "note": "latest verified numbered story chapter is Chapter 29 on 2026-06-08; broader feed includes bonus/FM/presenting entries.",
-    "latestStory": "2026-06-08"
+    "latest": "2026-07-07",
+    "note": "Publisher RSS lists Chapter 31 as the latest story episode on 2026-07-07; the broader feed also includes bonus and Desert Skies FM entries.",
+    "latestStory": "2026-07-07"
   },
   "officialLinks": {
     "website": "https://desertskiespodcast.com/",
@@ -132,8 +145,8 @@
       "https://cms.megaphone.fm/channel/desertskies",
       "https://feeds.megaphone.fm/desertskies"
     ],
-    "objectiveNote": "Current feed and platform metadata now cover the previously unresolved archive-modeling questions for this record.",
-    "objectiveVerifiedAt": "2026-07-18",
+    "objectiveNote": "Current feed and platform metadata cover the archive-modeling questions for this record. Episode and runtime fields were refreshed from the publisher RSS feed on 2026-12-01, preserving its full-versus-bonus counts.",
+    "objectiveVerifiedAt": "2026-12-01",
     "reviewFile": "reviews/desert-skies.json",
     "researchGaps": [],
     "awards": [],

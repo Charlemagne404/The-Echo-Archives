@@ -44,6 +44,34 @@ test("Fool & Scholar preserves both individual creators and the production compa
   assert.match(renderEntityFacts(byId.get("borrasca")), /Rebecca Klingel/);
 });
 
+test("partial creator entity links preserve the remaining names in grouped credits and structured data", () => {
+  const source = byId.get("hubris-a-24-hour-podcast-project");
+  const talMinear = { id: "tal-minear", name: "Tal Minear", type: "person", aliases: [], role: "creator" };
+  const groupedCredits = [
+    "Caroline Mincks, Anne Baird, and Tal Minear.",
+    "Caroline Mincks | Anne Baird | Tal Minear",
+    "Caroline Mincks / Anne Baird / Tal Minear",
+  ];
+
+  for (const creatorName of groupedCredits) {
+    const show = { ...source, credits: { ...source.credits, creatorName }, resolvedEntities: [talMinear] };
+    const facts = renderEntityFacts(show);
+    const markup = createShowPageMarkup(show, new Map([[show.id, show]]));
+    const structured = showEntityStructuredData(show, "https://example.com");
+
+    for (const name of ["Caroline Mincks", "Anne Baird", "Tal Minear"]) {
+      assert.equal((facts.match(new RegExp(name, "g")) || []).length, 1);
+      assert.equal((markup.match(new RegExp(name, "g")) || []).length, 1);
+    }
+    assert.deepEqual(structured.creator.map((creator) => typeof creator === "string" ? creator : creator.name), [
+      "Caroline Mincks",
+      "Anne Baird",
+      "Tal Minear",
+    ]);
+    assert.equal(structured.creator[2].identifier, "tal-minear");
+  }
+});
+
 test("unmigrated show retains legacy facts and gets no inferred More from section", () => {
   const show = shows.find((candidate) => candidate.status === "published" && !candidate.resolvedEntities?.length && !candidate.creatorId && !candidate.networkId);
   assert.ok(show, "the catalog should retain at least one intentionally unmigrated show");
@@ -219,9 +247,9 @@ test("creator SEO exposes unique intent, rich catalogue lists, social images, an
   const directory = buildEntityPageData({ entities, shows, siteUrl: "https://example.com" });
   const directoryEntities = getPublicDirectoryEntities(entities, shows);
   const connectedShowCount = shows.filter((show) => show.status === "published" && (show.entityLinks || []).some((link) => directoryEntities.some((entity) => entity.id === link.entityId))).length;
-  assert.equal(directory.metadata.title, "Audio Drama Creators & Production Companies | The Echo Archives");
-  assert.match(directory.metadata.description, new RegExp(`These ${directoryEntities.length} production companies, studios, and networks have source-backed links to shows in the archive`, "i"));
-  assert.match(directory.metadata.description, /Individual creators stay linked from their show pages/i);
+  assert.equal(directory.metadata.title, "Audio Drama Production Companies, Studios & Networks | The Echo Archives");
+  assert.match(directory.metadata.description, new RegExp(`These ${directoryEntities.length} production companies, studios, and networks connect to archive shows`, "i"));
+  assert.match(directory.metadata.description, /credited writers, actors, and narrators in search and show credits/i);
   assert.match(directory.metadata.imageUrl, /\/images\/generated\/social\/default\.png$/);
 
   const directoryList = directory.structuredData["@graph"].find((entry) => entry["@type"] === "ItemList");

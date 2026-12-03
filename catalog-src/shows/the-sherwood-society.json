@@ -25,7 +25,9 @@
     "sci-fi"
   ],
   "tones": [],
-  "formats": [],
+  "formats": [
+    "full-cast"
+  ],
   "tags": [],
   "aliases": [
     "The Sherwood Society"
@@ -556,6 +558,13 @@
           "confidence": 0,
           "method": "unknown",
           "sources": []
+        },
+        "formats": {
+          "confidence": 0.95,
+          "method": "official-feed-format-review",
+          "sources": [
+            "https://feeds.acast.com/public/shows/69a3f34347697ac803ecf5d7"
+          ]
         }
       },
       "importedAt": "2026-08-15T20:38:19.372Z",
@@ -587,7 +596,7 @@
         "officialLinks": "52497fd2ccd4c6eb3dbdbffc0be4eca68ffd57d4e0f2e07bbcfe6bd62218ab34",
         "genres": "54b64656959d327c4ed1684ee817dcd15faa2b613a81ba887f8254860650d9c6",
         "tags": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-        "formats": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "formats": "8c16b0ea11ff9275c17b2650348886a48e1dd3736bfd836b64fd7ef615f11844",
         "aliases": "5ea62aaa96dfa71ed53604e054661414167574920c08e7d423099b5326097782",
         "languages": "3a8d42ad01e01492ef4f7a44baf50bbaa34184e82870e129a3bcdb499224e246",
         "transcriptLanguages": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -597,7 +606,8 @@
         "creators": "7fd1e378eb87536a3d7fa2e4c0ac991636158b627ab225a04db4d3f229700dbc",
         "cast": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "availability": "4a026402c0761d5d1890d0b441d1216ac6b09aebd37753c585d4932564a0f4c5",
-        "verification": "46aa5b92d46d8211653e40a3f87e20932023c4f0ec7054d539e49efbb29d8f7d"
+        "verification": "46aa5b92d46d8211653e40a3f87e20932023c4f0ec7054d539e49efbb29d8f7d",
+        "provenance": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
       },
       "optionalGaps": [
         "Structured creator/cast/production credits were not exposed by the sources.",
@@ -613,6 +623,6 @@
   },
   "featured": false,
   "createdAt": "2026-08-15",
-  "updatedAt": "2026-08-15",
+  "updatedAt": "2026-12-01",
   "creatorId": "ashlee-craft"
 }

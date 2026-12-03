@@ -80,7 +80,7 @@ selection and existing rating signals; including those exposures would let the
 rail reinforce its own choices. Its events remain in the raw first-party
 analytics stream for product diagnostics.
 
-### Listen and Library intent rates
+### Listen and legacy Library intent rates
 
 Listen-link evidence uses show page views as opportunities. It smooths the
 rate with a 3% prior over 100 page views, then maps 3% to zero evidence and
@@ -91,10 +91,14 @@ listen_rate = (listen_link_clicks + 0.03 * 100) / (show_page_views + 100)
 listen_evidence = clamp((listen_rate - 0.03) / (0.20 - 0.03), 0, 1)
 ```
 
-Library intent uses a 0.5% prior over 200 show page views. Its numerator is
-`Show Saved + 0.75 * Listening state + 0.5 * Finished state`; 5% or higher
-smoothed intent reaches full evidence. All rates are clamped to 0–1, so
-repeated actions cannot create an unbounded conversion rate.
+Previously collected Library intent used a 0.5% prior over 200 show page
+views. Its numerator was `Show Saved + 0.75 * Listening state + 0.5 * Finished
+state`; 5% or higher smoothed intent reaches full evidence. The public client
+no longer emits Library save/status events and the ingestion endpoint no
+longer accepts them. Existing historical rows have not been edited or deleted
+and may continue to contribute while retained data is used for ranking. All
+rates are clamped to 0–1, so repeated actions cannot create an unbounded
+conversion rate.
 
 ### Weighted engagement volume
 
@@ -106,9 +110,9 @@ log-saturated:
 | Unique show-card open | 0.10 |
 | Show page view | 0.05 |
 | External listen-link click | 1.70 |
-| Save to Library / Save for Later | 1.90 |
-| Library state changed to Listening | 1.60 |
-| Library state changed to Finished | 1.10 |
+| Legacy Library save / state events, while retained | 1.90 |
+| Legacy Library state changed to Listening, while retained | 1.60 |
+| Legacy Library state changed to Finished, while retained | 1.10 |
 | Rating submitted or changed | 0.80 |
 | Listener Review published | 1.10 |
 | Helpful vote on a published review | 0.25 |
@@ -164,22 +168,25 @@ The model consumes:
 - `Show Card Impression` and `Show Opened`, with surface and position bucket;
 - show `Page Viewed` events;
 - `Listen Link Opened` events (outbound listening-platform clicks);
-- `Show Saved` and eligible `Library State Changed` events;
+- previously collected `Show Saved` and eligible `Library State Changed`
+  events, while those historical records remain retained;
 - `Rating Submitted` and `Rating Changed` events;
 - current active quick-rating counts and sums;
 - currently published Listener Review count, star sum, publication dates, and
   helpful-vote totals.
 
 Existing show-open, page-view, listen-link, rating-submitted, and helpful-vote
-events are reused. New client event contracts are `Show Card Impression`,
-`Show Saved`, and `Library State Changed`; successful rating edits now record
-the server event `Rating Changed` in addition to the existing
+events are reused. Current client event contracts include `Show Card
+Impression`; Library save and status events are no longer emitted or accepted.
+Historical Library events remain untouched and may continue to influence
+ranking until removed by the existing retention process. Successful rating edits now record the server event `Rating Changed` in addition to the existing
 `Rating Submitted`. Published Listener Reviews are read from their canonical
 moderated table instead of emitting a second analytics event, so publication
 and unpublication remain reflected accurately. Only `listening` and
-`finished` Library states are sent. Saved state is represented by the explicit
-save event. Private notes, hidden/dropped/removal state, rating values, review
-text, and listening history are not sent.
+`finished` Library states were previously sent. Current private Library
+statuses, ratings, My Shows searches, filters, impressions, and show opens are
+not sent. Private notes, rating values, review text, and listening history are
+not sent.
 
 Impression events are batched after a 250 ms debounce, at most 50 per browser
 request; the same-origin endpoint accepts at most 100. Events are validated
@@ -206,15 +213,14 @@ and signal group:
 | Card impressions | 1 per visitor/show/discovery context per 24 hours |
 | Show opens | 1 per visitor/show/discovery context per 24 hours |
 | Listen-link opens | 1 per visitor/show per 24 hours |
-| Saves and Listening/Finished state changes | 1 combined Library-intent action per visitor/show per 30 days |
+| Legacy saves and Listening/Finished state changes | 1 combined Library-intent action per visitor/show per 30 days while retained |
 | Rating submitted/changed activity | 1 combined rating-activity event per visitor/show per 30 days |
 | Helpful-vote activity | 1 per visitor/show per 30 days |
 | Published Listener Reviews | Current moderated review rows only; one row per submission, with existing saturated review weights |
 
 The cooldown is measured from the last ranking-effective contribution, so an
-action after the full gap can contribute again. Local Library removals are not
-sent as analytics events; later saves are still covered by the shared
-Library-intent cooldown. `Rating Removed` and `Helpful Vote Removed` server
+action after the full gap can contribute again. No Library changes are
+currently sent as analytics events. `Rating Removed` and `Helpful Vote Removed` server
 events remain raw diagnostic events and do not add ranking weight. Archive
 Picks impressions and opens remain raw-only. Repeated accepted actions
 therefore remain visible in raw diagnostics while their ranking contribution
@@ -289,7 +295,8 @@ composite score, behavioral/lifetime/90-day/28-day points, community and
 cold-start contributions, Archive Rating and freshness points, and
 position-adjusted open evidence. Per-window details include raw and
 ranking-effective event totals, reductions, impression/open evidence by
-position, surface breakdowns, page views, listen-link actions, Library intent,
+position, surface breakdowns, page views, listen-link actions, retained
+historical Library intent,
 engagement volume, and rating/review activity. It also includes each show's
 rank and movement when ranked by an individual time window.
 

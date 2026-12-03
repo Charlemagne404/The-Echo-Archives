@@ -10,12 +10,48 @@
   background: rgba(5, 8, 11, 0.42);
 }
 
+.entity-catalogue-filter-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 0.8fr);
+  align-items: end;
+  gap: 12px;
+}
+
 .entity-catalogue-search-label {
   color: rgba(247, 247, 243, 0.66);
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.entity-catalogue-role-label {
+  display: grid;
+  gap: 6px;
+  color: rgba(247, 247, 243, 0.66);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.entity-catalogue-role-label select {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.82rem;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.entity-catalogue-role-label select:focus-visible {
+  outline: 2px solid rgba(255, 143, 119, 0.72);
+  outline-offset: 2px;
 }
 
 .entity-catalogue-search-control {
@@ -175,11 +211,11 @@
 
 @media (max-width: 780px) {
   .entity-catalogue-controls {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .entity-catalogue-search-label {
-    grid-column: 1 / -1;
+  .entity-catalogue-filter-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

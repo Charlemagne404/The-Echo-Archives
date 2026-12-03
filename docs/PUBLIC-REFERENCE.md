@@ -30,6 +30,12 @@ The resource links are:
 - `/data/search-index.json` — a search projection; use `shows.json` for
   complete reference data.
 
+The reference manifest also points to the read-only `/api/v1` API and its
+OpenAPI contract, the `/mcp` read-only tool server, RSS update feeds, OPML
+exports, and iframe embed templates. Human-facing setup instructions live at
+`/developers`; current archive-only counts and credit-graph exploration live at
+`/research`.
+
 The records use stable archive IDs. Canonical public pages remain the
 authoritative human-readable references: `/shows/{id}`,
 `/collections/{id}`, and `/creators/{id}`. `href` values in show records,
@@ -68,3 +74,6 @@ machine-consumption paths without changing the listener-first product.
 Listener Library entries, private ratings, and the Personal Discovery setting
 are origin-scoped browser data. They do not appear in these JSON resources,
 generated catalogue output, or server endpoints.
+
+Public access does not grant permission to reproduce or redistribute catalog
+contents. The Echo Archives project license remains all rights reserved.

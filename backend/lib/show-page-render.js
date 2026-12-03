@@ -7,6 +7,7 @@ const {
   formatCount,
   formatRouteExpansion,
   getLatestFactsCheckedAt,
+  getMissingObjectiveFields,
   getPublicVerificationLabel,
   getShowContinuationRoutes,
   toPublicLabel,
@@ -242,7 +243,7 @@ function getSummaryDescriptor(show) {
   const officialText = String(official.text || "").trim();
   if (officialText) {
     const sourceLabel = String(official.sourceLabel || "Official source").trim();
-    return { title: "Official description", description: `From ${sourceLabel}.`, text: officialText, sourceUrl: String(official.sourceUrl || "").trim() };
+    return { title: "Official description", description: `From ${sourceLabel}.`, text: officialText, sourceUrl: String(official.sourceUrl || "").trim(), verifiedAt: String(official.verifiedAt || "").trim() };
   }
 
   const importedSummary = String(show?.metadata?.importOfficialSummary || "").trim();
@@ -312,6 +313,32 @@ function getPrimaryListenActionLabel(provider, label) {
   return `Open ${label}`;
 }
 
+function renderHeroListenAlternates(show, primaryLink) {
+  if (!primaryLink) return "";
+
+  const links = show.listenLinks || {};
+  const labels = { start: "Start listening", apple: "Apple", spotify: "Spotify", website: "Website", rss: "RSS" };
+  const accessibleLabels = {
+    apple: "Listen on Apple Podcasts",
+    spotify: "Listen on Spotify",
+    website: "Open the official website",
+    rss: "Open the RSS feed",
+  };
+  const seenHrefs = new Set([String(primaryLink.href || "").trim()]);
+  const alternates = ["start", "apple", "spotify", "website", "rss"]
+    .filter((key) => key !== primaryLink.key)
+    .map((key) => ({ key, href: String(links[key] || "").trim() }))
+    .filter(({ href }) => {
+      if (!href || seenHrefs.has(href)) return false;
+      seenHrefs.add(href);
+      return true;
+    });
+
+  if (alternates.length === 0) return "";
+
+  return `<div class="detail-listen-alternates" role="group" aria-label="More ways to listen"><span class="detail-listen-alternates-label">Also available</span><div class="detail-link-chip-row">${alternates.map(({ key, href }) => `<a class="detail-link-chip detail-listen-alternate" href="${escapeHtml(href)}" aria-label="${escapeHtml(accessibleLabels[key] || `Open ${labels[key]}`)}" ${renderListenDiscoveryAttributes(show, key, "alternate", "show_page_hero")} target="_blank" rel="noreferrer">${escapeHtml(labels[key])}</a>`).join("")}</div></div>`;
+}
+
 function getArchiveTarget(show) {
   if (show.reviewStatus === "full-review") {
     return "#review-notes";
@@ -379,6 +406,7 @@ function renderDetailHero(show, reviewData = {}) {
                   ? `<a class="detail-primary-action detail-listen-action" href="${escapeHtml(primaryLink.href)}" ${renderListenDiscoveryAttributes(show, primaryLink.key, "primary", "show_page_hero")} target="_blank" rel="noreferrer">${getPrimaryListenActionLabel(primaryLink.key, escapeHtml(primaryLink.label))}</a>`
                   : hasListenLinks ? '<a class="detail-primary-action detail-listen-action" href="#facts-links" data-detail-anchor>Find listen links</a>' : ""
               }
+              ${renderHeroListenAlternates(show, primaryLink)}
               <div class="detail-action-secondary-group">
                 ${archiveTarget ? `<a class="detail-secondary-action" href="${archiveTarget}" data-detail-anchor>${show.reviewStatus === "full-review" ? "Archive review" : "Archive note"}</a>` : ""}
                 ${hasListenLinks ? '<a class="detail-secondary-action" href="#facts-links" data-detail-anchor>Facts &amp; links</a>' : ""}
@@ -488,13 +516,10 @@ function renderOfficialSummarySection(show) {
   if (!summary) {
     return "";
   }
-  const sourceHref = safeExternalHref(summary.sourceUrl);
+  const checkedAt = summary.verifiedAt ? ` <span class="detail-source-checked">Source checked ${escapeHtml(formatDate(summary.verifiedAt))}</span>` : "";
   const attribution = summary.title === "Official description" && summary.description
-    ? `<p class="detail-summary-attribution">${escapeHtml(summary.description)}</p>`
+    ? `<p class="detail-summary-attribution">${escapeHtml(summary.description)}${checkedAt}</p>`
     : summary.title === "About this show" ? `<p>${escapeHtml(summary.description)}</p>` : "";
-  const sourceLink = sourceHref
-    ? `<a class="detail-link-chip" href="${escapeHtml(sourceHref)}" target="_blank" rel="noreferrer">View source</a>`
-    : "";
 
   return `
     <section class="detail-section detail-official-summary-section">
@@ -504,7 +529,6 @@ function renderOfficialSummarySection(show) {
           <div id="detail-official-summary-${escapeHtml(show.id)}" data-mobile-expandable-content><p>${escapeHtml(summary.text)}</p></div>
           <button class="detail-mobile-expand-toggle" data-mobile-expand-toggle type="button" aria-expanded="true" aria-controls="detail-official-summary-${escapeHtml(show.id)}" hidden>Read full description</button>
         </div>
-        ${sourceLink ? `<div class="detail-link-chip-row">${sourceLink}</div>` : ""}
       </article>
     </section>
   `;
@@ -682,13 +706,10 @@ function renderFactsLinksCard(show, { inline = false } = {}) {
     typeof show.length?.episodes === "number" && show.length.episodes > 0 ? formatCount(show.length.episodes, "episode") : "",
   ].filter(Boolean).join(" • ");
   const creatorNetwork = getCreatorNetworkLabel(show);
-  const factsCheckedAt = getLatestFactsCheckedAt(show);
-  const factsCheckedMarkup = factsCheckedAt
-    ? `<time datetime="${escapeHtml(factsCheckedAt)}">${escapeHtml(formatDate(factsCheckedAt))}</time>`
-    : "<span>Date not recorded</span>";
   const verificationLabel = getPublicVerificationLabel(show.verification);
+  const verificationCheckedAt = String(show.verification?.verifiedAt || "").trim();
   const factCheck = verificationLabel
-    ? `<div class="detail-fact-row"><dt>Fact check</dt><dd class="detail-fact-value"><div class="detail-verification-value"><span>${escapeHtml(verificationLabel)}</span><small>Factual metadata only</small></div></dd></div>`
+    ? `<div class="detail-fact-row"><dt>Fact check</dt><dd class="detail-fact-value"><div class="detail-verification-value"><span>${escapeHtml(verificationLabel)}</span><small>Factual metadata only; not editorial approval${verificationCheckedAt ? ` · checked ${escapeHtml(formatDate(verificationCheckedAt))}` : ""}</small></div></dd></div>`
     : "";
   const linkLabels = { start: "Start listening", website: "Website", apple: "Apple", spotify: "Spotify", rss: "RSS" };
   const linkChips = ["start", "apple", "spotify", "website", "rss"]
@@ -721,13 +742,16 @@ function renderFactsLinksCard(show, { inline = false } = {}) {
     transcriptRow,
     show.length?.label ? `<div class="detail-fact-row is-wide"><dt>Runtime note</dt><dd class="detail-fact-value">${escapeHtml(show.length.label)}</dd></div>` : "",
   ].filter(Boolean);
-  if (rows.length === 0) return "";
+  const missingFields = getMissingObjectiveFields(show);
+  const missingMarkup = missingFields.length
+    ? `<p class="detail-facts-gap-note">Some archive details are not listed yet: ${escapeHtml(missingFields.join(", "))}. Have a reliable source? <a href="${escapeHtml(createSubmissionHref("correction", show.id))}">Suggest a factual correction</a>.</p>`
+    : "";
+  if (rows.length === 0 && !missingMarkup) return "";
   return `
     <section class="${inline ? "detail-section detail-facts-links-card detail-facts-links-card--inline" : "detail-side-card detail-facts-links-card"}" id="facts-links" tabindex="-1">
-      <div class="detail-side-card-header detail-side-card-header--checked"><h2>Facts &amp; links</h2><p class="detail-last-checked"><span>Last checked</span>${factsCheckedMarkup}</p></div>
-      <dl class="detail-fact-list">
-        ${rows.join("")}
-      </dl>
+      <div class="detail-side-card-header detail-side-card-header--checked"><h2>Facts &amp; links</h2><a class="detail-correction-quick-link" href="${escapeHtml(createSubmissionHref("correction", show.id))}">Suggest a correction</a></div>
+      ${rows.length ? `<dl class="detail-fact-list">${rows.join("")}</dl>` : ""}
+      ${missingMarkup}
     </section>
   `;
 }
@@ -901,7 +925,7 @@ function getCollectionAccent(coverShows) {
   return String(accent || "");
 }
 
-function renderShowContinuationSection(show, relationshipState = null) {
+function renderShowContinuationSection(show, relationshipState = null, catalog = []) {
   if (!relationshipState) return "";
   if (
     relationshipState.authoredNeighbors.length > 0 ||
@@ -913,14 +937,14 @@ function renderShowContinuationSection(show, relationshipState = null) {
     return "";
   }
 
-  const routes = getShowContinuationRoutes(show);
+  const routes = getShowContinuationRoutes(show, catalog);
   return `
     <section class="detail-section detail-continuation-section" aria-labelledby="detail-continuation-title">
       <div class="detail-section-header">
         <div>
           <p class="detail-continuation-kicker">Archive navigation</p>
           <h2 id="detail-continuation-title">Continue exploring</h2>
-          <p>The archive does not have enough relationship data to make a “Try next” recommendation for this show yet. These links browse verified catalogue routes; they are not recommendations.</p>
+          <p>No related shows are linked yet. These archive routes are not recommendations; they lead to published entries that share a catalogued detail, or back to the wider archive.</p>
         </div>
       </div>
       <nav class="detail-continuation-links" aria-label="Continue exploring the archive">
@@ -999,7 +1023,7 @@ function createShowPageMarkup(show, showMap, collections = [], reviewData = {}, 
         }))}
         ${renderSimilarSection(show, showMap, collections, similarityIndex, relationshipState)}
         ${renderCollectionsSection(show, collections, showMap, relationshipState)}
-        ${renderShowContinuationSection(show, relationshipState)}
+        ${renderShowContinuationSection(show, relationshipState, getShowRecords(showMap))}
         ${renderCorrectionSection(show)}
       </div>
     </section>

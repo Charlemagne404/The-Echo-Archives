@@ -17,20 +17,30 @@ function defaultFixturePath(siteRoot) {
 }
 
 function parseArguments(argv) {
-  const options = { json: false, strict: false, captureBaseline: false, fixturePath: "" };
+  const options = { json: false, strict: false, allowCatalogueDrift: false, captureBaseline: false, fixturePath: "" };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--json") options.json = true;
     else if (argument === "--strict") options.strict = true;
+    else if (argument === "--allow-catalogue-drift") options.allowCatalogueDrift = true;
     else if (argument === "--capture-baseline") options.captureBaseline = true;
     else if (argument === "--fixture") options.fixturePath = argv[++index] || "";
     else if (argument.startsWith("--fixture=")) options.fixturePath = argument.slice("--fixture=".length);
     else if (argument.startsWith("--target=")) options.targetPath = argument.slice("--target=".length);
     else if (argument === "--target") options.targetPath = argv[++index] || "";
-    else throw new Error("Unknown argument. Use --json, --strict, --fixture PATH, --target PATH, or --capture-baseline.");
+    else throw new Error("Unknown argument. Use --json, --strict, --allow-catalogue-drift, --fixture PATH, --target PATH, or --capture-baseline.");
   }
-  if (options.captureBaseline && (options.json || options.strict)) throw new Error("--capture-baseline cannot be combined with --json or --strict.");
+  if (options.allowCatalogueDrift && !options.strict) throw new Error("--allow-catalogue-drift requires --strict.");
+  if (options.captureBaseline && (options.json || options.strict || options.allowCatalogueDrift)) {
+    throw new Error("--capture-baseline cannot be combined with --json, --strict, or --allow-catalogue-drift.");
+  }
   return options;
+}
+
+function getBenchmarkExitCode({ catalogueDrift, supportedFailures, strict, allowCatalogueDrift }) {
+  if (catalogueDrift && !allowCatalogueDrift) return 2;
+  if (strict && supportedFailures > 0) return 1;
+  return 0;
 }
 
 function assertTargetContractAbsentForCapture(targetPath) {
@@ -63,8 +73,12 @@ function main(argv = process.argv.slice(2)) {
   process.stdout.write(options.json
     ? `${JSON.stringify(report, null, 2)}\n`
     : `${formatDiscoveryBenchmarkReport(report)}\n`);
-  if (report.current.catalogueDrift) process.exitCode = 2;
-  else if (options.strict && report.summary.supportedFailures > 0) process.exitCode = 1;
+  process.exitCode = getBenchmarkExitCode({
+    catalogueDrift: report.current.catalogueDrift,
+    supportedFailures: report.summary.supportedFailures,
+    strict: options.strict,
+    allowCatalogueDrift: options.allowCatalogueDrift,
+  });
   return report;
 }
 
@@ -80,6 +94,7 @@ if (require.main === module) {
 module.exports = {
   assertTargetContractAbsentForCapture,
   defaultFixturePath,
+  getBenchmarkExitCode,
   main,
   parseArguments,
   resolveSiteRoot,

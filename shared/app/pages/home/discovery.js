@@ -14,9 +14,9 @@ const RICH_QUERY_PATTERNS = [
   /\b(?:not|without|except)\b/i,
   /\b(?:like|similar\s+to)\b/i,
   /\b(?:darker|brighter|less|more|one\s+season\s+long)\b/i,
-  /\b(?:shows?\s+ive\s+finished|shows?\s+i\s+have\s+finished|my\s+finished\s+shows?)\b/i,
   /\b(?:tag|theme):[^\s,;]+/i,
 ];
+const LOCAL_LIBRARY_STATUS_QUERY_SHAPE = /^(?:shows? ive finished|shows? i have finished|my finished shows?)$/;
 
 function normalizeText(archiveSearch, value) {
   return String(archiveSearch.normalizeText(value) || "").trim();
@@ -129,6 +129,12 @@ export function createHomeDiscoveryAdapter({
   );
   const queryResults = new Map();
   let engine = null;
+  let activeSimilarityIndex = similarityIndex;
+
+  function invalidateEngine() {
+    engine = null;
+    queryResults.clear();
+  }
 
   function setRuntimeEvidence(entries = []) {
     runtimeEvidenceById = new Map((Array.isArray(entries) ? entries : []).map((entry) => [entry.id, entry]));
@@ -138,7 +144,7 @@ export function createHomeDiscoveryAdapter({
       if (evidence?.runtimeGap === true) show.runtimeGap = true;
       else delete show.runtimeGap;
     });
-    queryResults.clear();
+    invalidateEngine();
   }
   setRuntimeEvidence(runtimeEvidence);
 
@@ -157,6 +163,10 @@ export function createHomeDiscoveryAdapter({
   function needsDiscovery(query) {
     const normalized = normalize(query);
     if (!normalized || exactShowNames.has(normalized)) return false;
+    if (LOCAL_LIBRARY_STATUS_QUERY_SHAPE.test(normalized)) {
+      const intent = getIntent(query);
+      if (intent?.kind === "personal-library-status" || intent?.personalIntent?.scope === "local-only") return true;
+    }
     if (isCollectionQuery(normalized) || entityNames.has(normalized)) return true;
     if (RICH_QUERY_PATTERNS.some((pattern) => pattern.test(query))) return true;
 
@@ -175,7 +185,7 @@ export function createHomeDiscoveryAdapter({
         searchCatalog: discoveryShows,
         collections,
         entities,
-        similarityIndex,
+        similarityIndex: activeSimilarityIndex,
         catalogueRevision: catalogueRevision || "home-page-lifecycle",
       });
     }
@@ -225,15 +235,27 @@ export function createHomeDiscoveryAdapter({
       .map((entry) => collections.find((collection) => collection.id === entry.id) || null)
       .filter(Boolean);
     const search = { intent, result, collections: resolvedCollections };
-    queryResults.set(cacheKey, search);
-    if (queryResults.size > 12) queryResults.delete(queryResults.keys().next().value);
+    const isLocalLibraryIntent = intent?.kind === "personal-library-status"
+      || intent?.personalIntent?.scope === "local-only";
+    if (!isLocalLibraryIntent) {
+      queryResults.set(cacheKey, search);
+      if (queryResults.size > 12) queryResults.delete(queryResults.keys().next().value);
+    }
     return search;
   }
 
   return {
     getSearch,
     getIntent,
-    setRuntimeEvidence,
+    setRuntimeEvidence(entries = [], nextSimilarityIndex = activeSimilarityIndex) {
+      if (nextSimilarityIndex !== activeSimilarityIndex) activeSimilarityIndex = nextSimilarityIndex;
+      setRuntimeEvidence(entries);
+    },
+    setSimilarityIndex(nextSimilarityIndex) {
+      if (nextSimilarityIndex === activeSimilarityIndex) return;
+      activeSimilarityIndex = nextSimilarityIndex;
+      invalidateEngine();
+    },
     getEntityById(id) {
       return entities.find((entity) => entity.id === id) || null;
     },

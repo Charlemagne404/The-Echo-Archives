@@ -1,4 +1,5 @@
 const { randomUUID } = require("node:crypto");
+const { createSubmissionEventStore } = require("./submission-event-store");
 
 const CATEGORY_SCORE_COLUMNS = {
   voiceActing: "voice_acting_score",
@@ -58,6 +59,7 @@ function hydrateReview(row) {
 }
 
 function createPublishedListenerReviewStore({ db }) {
+  const submissionEvents = createSubmissionEventStore({ db });
   const bySubmission = db.prepare("SELECT * FROM published_listener_reviews WHERE submission_id = ?");
   const byId = db.prepare("SELECT * FROM published_listener_reviews WHERE id = ?");
   const publishedById = db.prepare("SELECT * FROM published_listener_reviews WHERE id = ? AND is_published = 1");
@@ -205,67 +207,78 @@ function createPublishedListenerReviewStore({ db }) {
     bestFor,
     workedBest,
     publish = false,
+    actorLabel = "",
   }) {
-    const existing = getBySubmissionId(submissionId);
-    const now = new Date().toISOString();
-    const publishedAt = publish
-      ? existing?.published && existing.publishedAt ? existing.publishedAt : now
-      : existing?.publishedAt || null;
-    const isPublished = publish || existing?.published ? 1 : 0;
-    const scoreValues = Object.fromEntries(
-      Object.entries(CATEGORY_SCORE_COLUMNS).map(([key, column]) => [
-        column,
-        normalizeScore(categoryScores[key]),
-      ]),
-    );
-    const values = {
-      id: existing?.id || randomUUID(),
-      submissionId,
-      showId,
-      authorName,
-      title,
-      body,
-      ratingStars,
-      ...scoreValues,
-      spoilerLevel,
-      bestForJson: JSON.stringify(bestFor),
-      workedBestJson: JSON.stringify(workedBest),
-      isPublished,
-      publishedAt,
-      updatedAt: now,
-    };
+    const save = db.transaction(() => {
+      const existing = getBySubmissionId(submissionId);
+      const now = new Date().toISOString();
+      const publishedAt = publish
+        ? existing?.published && existing.publishedAt ? existing.publishedAt : now
+        : existing?.publishedAt || null;
+      const isPublished = publish || existing?.published ? 1 : 0;
+      const scoreValues = Object.fromEntries(
+        Object.entries(CATEGORY_SCORE_COLUMNS).map(([key, column]) => [
+          column,
+          normalizeScore(categoryScores[key]),
+        ]),
+      );
+      const values = {
+        id: existing?.id || randomUUID(),
+        submissionId,
+        showId,
+        authorName,
+        title,
+        body,
+        ratingStars,
+        ...scoreValues,
+        spoilerLevel,
+        bestForJson: JSON.stringify(bestFor),
+        workedBestJson: JSON.stringify(workedBest),
+        isPublished,
+        publishedAt,
+        updatedAt: now,
+      };
 
-    db.prepare(`
-      INSERT INTO published_listener_reviews (
-        id, submission_id, show_id, author_name, title, body, rating_stars,
-        voice_acting_score, sound_design_score, story_score, characters_score, ads_score, length_score,
-        spoiler_level, best_for_json, worked_best_json, is_published, published_at, updated_at
-      ) VALUES (
-        @id, @submissionId, @showId, @authorName, @title, @body, @ratingStars,
-        @voice_acting_score, @sound_design_score, @story_score, @characters_score, @ads_score, @length_score,
-        @spoilerLevel, @bestForJson, @workedBestJson, @isPublished, @publishedAt, @updatedAt
-      )
-      ON CONFLICT(submission_id) DO UPDATE SET
-        show_id = excluded.show_id,
-        author_name = excluded.author_name,
-        title = excluded.title,
-        body = excluded.body,
-        rating_stars = excluded.rating_stars,
-        voice_acting_score = excluded.voice_acting_score,
-        sound_design_score = excluded.sound_design_score,
-        story_score = excluded.story_score,
-        characters_score = excluded.characters_score,
-        ads_score = excluded.ads_score,
-        length_score = excluded.length_score,
-        spoiler_level = excluded.spoiler_level,
-        best_for_json = excluded.best_for_json,
-        worked_best_json = excluded.worked_best_json,
-        is_published = excluded.is_published,
-        published_at = excluded.published_at,
-        updated_at = excluded.updated_at
-    `).run(values);
+      db.prepare(`
+        INSERT INTO published_listener_reviews (
+          id, submission_id, show_id, author_name, title, body, rating_stars,
+          voice_acting_score, sound_design_score, story_score, characters_score, ads_score, length_score,
+          spoiler_level, best_for_json, worked_best_json, is_published, published_at, updated_at
+        ) VALUES (
+          @id, @submissionId, @showId, @authorName, @title, @body, @ratingStars,
+          @voice_acting_score, @sound_design_score, @story_score, @characters_score, @ads_score, @length_score,
+          @spoilerLevel, @bestForJson, @workedBestJson, @isPublished, @publishedAt, @updatedAt
+        )
+        ON CONFLICT(submission_id) DO UPDATE SET
+          show_id = excluded.show_id,
+          author_name = excluded.author_name,
+          title = excluded.title,
+          body = excluded.body,
+          rating_stars = excluded.rating_stars,
+          voice_acting_score = excluded.voice_acting_score,
+          sound_design_score = excluded.sound_design_score,
+          story_score = excluded.story_score,
+          characters_score = excluded.characters_score,
+          ads_score = excluded.ads_score,
+          length_score = excluded.length_score,
+          spoiler_level = excluded.spoiler_level,
+          best_for_json = excluded.best_for_json,
+          worked_best_json = excluded.worked_best_json,
+          is_published = excluded.is_published,
+          published_at = excluded.published_at,
+          updated_at = excluded.updated_at
+      `).run(values);
 
-    return getBySubmissionId(submissionId);
+      submissionEvents.record({
+        submissionId,
+        eventType: publish ? "listener-review-published" : "listener-review-saved",
+        actorKind: "maintainer-session",
+        actorLabel,
+      });
+      return getBySubmissionId(submissionId);
+    });
+
+    return save.immediate();
   }
 
   function markHelpful(reviewId, profileId) {
@@ -283,12 +296,24 @@ function createPublishedListenerReviewStore({ db }) {
   }
 
   function unpublish(submissionId) {
-    const result = db.prepare(`
-      UPDATE published_listener_reviews
-      SET is_published = 0, updated_at = ?
-      WHERE submission_id = ?
-    `).run(new Date().toISOString(), submissionId);
-    return result.changes ? getBySubmissionId(submissionId) : null;
+    const update = db.transaction(() => {
+      const existing = getBySubmissionId(submissionId);
+      if (!existing) return null;
+      const result = db.prepare(`
+        UPDATE published_listener_reviews
+        SET is_published = 0, updated_at = ?
+        WHERE submission_id = ?
+      `).run(new Date().toISOString(), submissionId);
+      if (result.changes && existing.published) {
+        submissionEvents.record({
+          submissionId,
+          eventType: "listener-review-unpublished",
+          actorKind: "maintainer-session",
+        });
+      }
+      return getBySubmissionId(submissionId);
+    });
+    return update.immediate();
   }
 
   return {

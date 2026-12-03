@@ -1,7 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 
 const { createAppleAdapter } = require("../import/adapters/apple");
 const { createAmazonMusicAdapter, isVerifiedAmazonMusicIdentity, parseAmazonMusicIdentityUrl } = require("../import/adapters/amazon-music");
@@ -32,6 +32,7 @@ const { readShowsFile, validateSiteData } = require("../../scripts/review-helper
 const { buildCatalog } = require("../../../tools/build-catalog");
 const { writeShowRecordsAtomically } = require("../../../tools/lib/catalog-source");
 const { completeCatalogPublicationRecovery, runWithCatalogPublication } = require("../../../tools/lib/catalog-publication-transaction");
+const { resolveRuntimeRoots } = require("../runtime-roots");
 
 const PIPELINE_VERSION = "2.0";
 const IDENTITY_FIELDS = [
@@ -140,6 +141,31 @@ function buildInitialCandidatePayload(seed = {}) {
     dedupe: {},
     pipelineVersion: PIPELINE_VERSION,
   };
+}
+
+function buildSubmissionOriginEvidence(objective = {}, sourceSubmissionId = "") {
+  return [
+    ["title", objective.title],
+    ["creatorName", objective.creatorName],
+    ["description", objective.description],
+    ["rssUrl", objective.rssUrl],
+    ["websiteUrl", objective.websiteUrl],
+    ["tagHints", objective.tagHints],
+    ["suggestedDescriptors", objective.suggestedDescriptors],
+  ].filter(([, value]) => value !== undefined
+    && value !== null
+    && value !== ""
+    && (!Array.isArray(value) || value.length > 0))
+    .map(([fieldName, value]) => ({
+      fieldName,
+      value,
+      sourceType: "submission",
+      confidence: 0,
+      method: "listener-submission",
+      status: "candidate",
+      selected: false,
+      sourceSubmissionId,
+    }));
 }
 
 function discoveryItemKey(result = {}) {
@@ -332,6 +358,15 @@ function normalizeEditableDetails(raw = {}) {
   };
 }
 
+const EDITABLE_DETAIL_INPUT_FIELDS = new Set([
+  "title", "subtitle", "creatorName", "networkName", "description", "categories", "tags",
+  "taxonomyExceptionRationale", "language", "rssUrl", "websiteUrl", "appleUrl", "spotifyUrl",
+  "startUrl", "episodeCount", "seasonCount", "avgEpisodeMinutes", "firstPublicationDate",
+  "latestPublicationDate", "completionStatus", "formats", "tones", "themes", "contentNotes",
+  "credits", "patreonUrl", "koFiUrl", "discordUrl", "youtubeUrl", "socialUrls", "cadenceLabel",
+  "externalVerification",
+]);
+
 function createLimitedFetch(fetchImpl, { perHost = 2, applePerMinute = 15 } = {}) {
   const active = new Map();
   const waiters = new Map();
@@ -385,7 +420,10 @@ function rollbackPublicationOrThrow(transaction, cause) {
   }
 }
 
-function createImportService({ store, staticRoot, config = {}, fetchImpl = globalThis.fetch, onPublished = null }) {
+function createImportService({ store, staticRoot: configuredStaticRoot, config = {}, fetchImpl = globalThis.fetch, onPublished = null }) {
+  const configuredStagingRoot = config.IMPORT_STAGING_ROOT
+    || path.join(config.DATA_ROOT || path.dirname(config.DB_PATH || path.join(configuredStaticRoot, "backend-data", "imports.sqlite")), "import-staging");
+  const { staticRoot, stagingRoot } = resolveRuntimeRoots(configuredStaticRoot, configuredStagingRoot);
   const userAgent = trimText(config.PODCAST_INDEX_USER_AGENT || DEFAULT_IMPORT_USER_AGENT, 240) || DEFAULT_IMPORT_USER_AGENT;
   const workerConcurrency = Math.min(16, Math.max(1, Number(config.IMPORT_WORKER_CONCURRENCY) || 4));
   const limitedFetch = createLimitedFetch(fetchImpl, {
@@ -404,7 +442,7 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
     userAgent,
     ...limits,
   });
-  const stagingRoot = config.IMPORT_STAGING_ROOT || path.join(config.DATA_ROOT || path.dirname(config.DB_PATH || path.join(staticRoot, "backend-data", "imports.sqlite")), "import-staging");
+  const stagedCoverExtensions = new Set([".jpg", ".png", ".webp", ".gif", ".avif"]);
   const workerId = `${process.pid}-${randomUUID()}`;
   let catalogCache = null;
   let workTimer = null;
@@ -413,6 +451,154 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
   let discoveryProcessing = false;
   const discoveryConcurrency = Math.min(8, Math.max(1, Number(config.IMPORT_DISCOVERY_CONCURRENCY) || 2));
   store.compactPublishedSnapshots?.(90);
+  store.compactExpiredSourceCache?.({ retentionDays: 90 });
+
+  function privateStagePath(stage) {
+    if (!stage || typeof stage !== "object" || !Object.hasOwn(stage, "stagedPath")) return stage;
+    const { stagedPath: _stagedPath, ...evidence } = stage;
+    return evidence;
+  }
+
+  async function cleanupUnreferencedCoverStage(candidateId, stage, {
+    expectedLeaseStageId = "",
+    ignoreLeaseOwner = "",
+    publishLockHeld = false,
+    expectedCanonicalStagingRoot = "",
+  } = {}) {
+    const stagedPath = String(stage?.stagedPath || "");
+    if (!stage?.ready || !stagedPath || (publishLockHeld && !expectedCanonicalStagingRoot) || !/^[a-f0-9]{64}$/.test(String(stage.sha256 || ""))) return false;
+    let releasePublishLock = null;
+    try {
+      if (!publishLockHeld) {
+        try {
+          releasePublishLock = await acquirePublishLock();
+        } catch (_lockError) {
+          return false;
+        }
+      }
+      if (typeof store.withImmediateTransaction !== "function") return false;
+      const canonicalStagingRoot = expectedCanonicalStagingRoot
+        || releasePublishLock?.canonicalStagingRoot
+        || fs.realpathSync(stagingRoot);
+      return store.withImmediateTransaction(() => {
+        const resolvedPath = path.resolve(stagedPath);
+        const stagedDirectory = path.dirname(resolvedPath);
+        const directoryName = path.basename(stagedDirectory);
+        const directoryPrefix = `${candidateId}-`;
+        const leaseHash = directoryName.startsWith(directoryPrefix) ? directoryName.slice(directoryPrefix.length) : "";
+        const fileName = path.basename(resolvedPath);
+        const canonicalCoversRoot = path.join(canonicalStagingRoot, "covers");
+        const expectedCanonicalStageDirectory = path.join(canonicalCoversRoot, directoryName);
+        const expectedCanonicalStagedFile = path.join(expectedCanonicalStageDirectory, fileName);
+        const isOwnedDirectory = /^[a-f0-9]{64}$/.test(leaseHash)
+          && (!expectedLeaseStageId || directoryName === expectedLeaseStageId)
+          && stagedCoverExtensions.has(String(stage.extension || ""))
+          && fileName === `${stage.sha256}${stage.extension}`;
+        if (!isOwnedDirectory || store.isCoverStageInUseByWorker(stagedPath, ignoreLeaseOwner)) return false;
+
+        const currentCanonicalStagingRoot = fs.realpathSync(stagingRoot);
+        const canonicalCoversRootPath = fs.realpathSync(canonicalCoversRoot);
+        const canonicalStagedDirectory = fs.realpathSync(stagedDirectory);
+        const canonicalStagedFile = fs.realpathSync(resolvedPath);
+        const stagingRootStats = fs.lstatSync(canonicalStagingRoot);
+        const coversRootStats = fs.lstatSync(canonicalCoversRoot);
+        const stagedDirectoryStats = fs.lstatSync(expectedCanonicalStageDirectory);
+        const stagedFileStats = fs.lstatSync(expectedCanonicalStagedFile);
+        if (coversRootStats.isSymbolicLink()
+          || stagingRootStats.isSymbolicLink()
+          || !stagingRootStats.isDirectory()
+          || stagedDirectoryStats.isSymbolicLink()
+          || stagedFileStats.isSymbolicLink()
+          || !coversRootStats.isDirectory()
+          || !stagedDirectoryStats.isDirectory()
+          || !stagedFileStats.isFile()
+          || currentCanonicalStagingRoot !== canonicalStagingRoot
+          || canonicalCoversRootPath !== canonicalCoversRoot
+          || canonicalStagedDirectory !== expectedCanonicalStageDirectory
+          || canonicalStagedFile !== expectedCanonicalStagedFile
+          || store.isCoverStageReferenced(stagedPath)
+          || store.isCoverStageReferenced(resolvedPath)
+          || store.isCoverStageReferenced(expectedCanonicalStagedFile)) return false;
+
+        if (fs.realpathSync(stagingRoot) !== canonicalStagingRoot) return false;
+        fs.rmSync(expectedCanonicalStageDirectory, { recursive: true, force: true });
+        return true;
+      });
+    } catch (_cleanupError) {
+      return false;
+    } finally {
+      if (releasePublishLock) {
+        try { await releasePublishLock(); } catch (_releaseError) { /* cleanup is best effort */ }
+      }
+    }
+  }
+
+  async function cleanupOrphanedCoverStages({ publishLockHeld = false, expectedCanonicalStagingRoot = "" } = {}) {
+    if (publishLockHeld && !expectedCanonicalStagingRoot) return 0;
+    let releasePublishLock = null;
+    let canonicalStagingRoot = expectedCanonicalStagingRoot;
+    try {
+      if (!publishLockHeld) {
+        try {
+          releasePublishLock = await acquirePublishLock();
+          canonicalStagingRoot = releasePublishLock.canonicalStagingRoot;
+        } catch (_lockError) {
+          return 0;
+        }
+      }
+      if (!canonicalStagingRoot || fs.realpathSync(stagingRoot) !== canonicalStagingRoot) return 0;
+
+      const coversRoot = path.join(canonicalStagingRoot, "covers");
+      let coversRootStats;
+      try {
+        coversRootStats = fs.lstatSync(coversRoot);
+      } catch (_error) {
+        return 0;
+      }
+      if (coversRootStats.isSymbolicLink() || !coversRootStats.isDirectory()) return 0;
+
+      const canonicalCoversRoot = fs.realpathSync(coversRoot);
+      if (canonicalCoversRoot !== path.join(canonicalStagingRoot, "covers")) return 0;
+
+      let cleaned = 0;
+      for (const entry of fs.readdirSync(coversRoot, { withFileTypes: true })) {
+        if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+        const directoryName = entry.name;
+        const separatorIndex = directoryName.length - 65;
+        const candidateId = directoryName.slice(0, separatorIndex);
+        const leaseHash = directoryName.slice(-64);
+        if (separatorIndex <= 0
+          || directoryName[separatorIndex] !== "-"
+          || !/^[a-f0-9]{64}$/.test(leaseHash)) continue;
+
+        const directoryPath = path.join(coversRoot, directoryName);
+        const files = fs.readdirSync(directoryPath, { withFileTypes: true });
+        if (files.length !== 1 || !files[0].isFile() || files[0].isSymbolicLink()) continue;
+        const fileName = files[0].name;
+        const match = /^([a-f0-9]{64})(\.[a-z0-9]+)$/.exec(fileName);
+        if (!match || !stagedCoverExtensions.has(match[2])) continue;
+
+        const stage = {
+          ready: true,
+          sha256: match[1],
+          extension: match[2],
+          stagedPath: path.join(stagingRoot, "covers", directoryName, fileName),
+        };
+        if (await cleanupUnreferencedCoverStage(candidateId, stage, {
+          expectedLeaseStageId: directoryName,
+          publishLockHeld: true,
+          expectedCanonicalStagingRoot: canonicalStagingRoot,
+        })) cleaned += 1;
+      }
+      return cleaned;
+    } catch (_cleanupError) {
+      return 0;
+    } finally {
+      if (releasePublishLock) {
+        try { await releasePublishLock(); } catch (_releaseError) { /* cleanup is best effort */ }
+      }
+    }
+  }
 
   function readCatalogRecords(force = false) {
     if (!catalogCache || force) catalogCache = readShowsFile(staticRoot);
@@ -454,6 +640,18 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
     }).items.find((candidate) => (
       SUPPRESSED_CANDIDATE_STATUSES.has(candidate.status) && candidate.canonicalId === canonicalId
     )) || null;
+  }
+
+  function appendSubmissionOriginEvidence(candidate, objective, sourceSubmissionId) {
+    const evidence = buildSubmissionOriginEvidence(objective, sourceSubmissionId);
+    const evidenceKey = (item) => `${item.sourceSubmissionId || ""}\u0000${item.fieldName}\u0000${JSON.stringify(item.value)}`;
+    const knownEvidence = new Set((candidate.fieldEvidence || [])
+      .filter((item) => item.sourceType === "submission")
+      .map(evidenceKey));
+    const additions = evidence.filter((item) => !knownEvidence.has(evidenceKey(item)));
+    if (additions.length === 0) return candidate;
+    store.appendFieldEvidence(candidate.id, additions);
+    return store.getCandidate(candidate.id);
   }
 
   function buildDedupe(candidate) {
@@ -559,37 +757,42 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
 
   function refreshDiscoveryRun(runId) {
     if (!runId) return null;
-    const run = store.getDiscoveryRun(runId);
-    if (!run) return null;
-    const done = run.progress.completed + run.progress.failed;
-    const status = run.progress.total === 0
-      ? "completed"
-      : done === run.progress.total
-        ? run.progress.failed > 0 ? "failed" : "completed"
-        : run.progress.processing > 0 || done > 0 ? "processing" : "queued";
-    return store.updateDiscoveryRun(runId, {
-      status,
-      summary: { ...run.summary, ...run.progress },
+    return store.withImmediateTransaction(() => {
+      const run = store.getDiscoveryRun(runId);
+      if (!run) return null;
+      const done = run.progress.completed + run.progress.failed;
+      const status = run.progress.total === 0
+        ? "completed"
+        : done === run.progress.total
+          ? run.progress.failed > 0 ? "failed" : "completed"
+          : run.progress.processing > 0 || done > 0 ? "processing" : "queued";
+      return store.updateDiscoveryRun(runId, {
+        status,
+        summary: { ...run.summary, ...run.progress },
+      });
     });
   }
 
   function enqueueDiscoverySource(sourceId, { actor = "", force = false } = {}) {
-    const source = store.getDiscoverySource(sourceId);
-    if (!source) {
-      const error = new Error("Discovery source not found.");
-      error.statusCode = 404;
-      throw error;
-    }
-    if (!source.enabled && !force) {
-      const error = new Error("Enable this discovery source before scheduling it.");
-      error.statusCode = 409;
-      throw error;
-    }
-    const run = store.createDiscoveryRun({ sourceId, status: "queued", summary: { sourceName: source.name, actor } });
-    store.enqueueDiscoveryJob({ sourceId, runId: run.id, payload: { actor, force } });
-    store.updateDiscoverySource(sourceId, { ...source, lastStatus: "queued", lastError: "" });
+    const queued = store.withImmediateTransaction(() => {
+      const source = store.getDiscoverySource(sourceId);
+      if (!source) {
+        const error = new Error("Discovery source not found.");
+        error.statusCode = 404;
+        throw error;
+      }
+      if (!source.enabled && !force) {
+        const error = new Error("Enable this discovery source before scheduling it.");
+        error.statusCode = 409;
+        throw error;
+      }
+      const run = store.createDiscoveryRun({ sourceId, status: "queued", summary: { sourceName: source.name, actor } });
+      const job = store.enqueueDiscoveryJob({ sourceId, runId: run.id, payload: { actor, force } });
+      const updatedSource = store.updateDiscoverySource(sourceId, { lastStatus: "queued", lastError: "" });
+      return { run, job, source: updatedSource };
+    });
     scheduleDiscoveryWork();
-    return { runId: run.id, source: store.getDiscoverySource(sourceId) };
+    return { runId: queued.run.id, source: queued.source };
   }
 
   async function discoveryResultsForSource(source) {
@@ -610,7 +813,8 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
     throw error;
   }
 
-  async function ingestDiscoveryResult({ source, runId, result }) {
+  async function ingestDiscoveryResult({ source, runId, result, job }) {
+    const withLease = (callback) => store.withDiscoveryJobLease(job.id, job.leaseOwner, callback);
     const sourceItemKey = discoveryItemKey(result);
     if (!sourceItemKey) return { disposition: "invalid" };
     const identity = discoveryIdentity(result);
@@ -623,29 +827,33 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
     };
     const prior = store.getDiscoveryItem(source.id, sourceItemKey);
     if (prior) {
-      store.upsertDiscoveryItem({ ...itemPayload, candidateId: prior.candidateId, existingShowId: prior.existingShowId, disposition: prior.disposition });
+      withLease(() => store.upsertDiscoveryItem({ ...itemPayload, candidateId: prior.candidateId, existingShowId: prior.existingShowId, disposition: prior.disposition }));
       return { disposition: "seen", candidateId: prior.candidateId, existingShowId: prior.existingShowId };
     }
     const scopeStatus = inferScopeStatus(result.objective || {});
     if (scopeStatus !== "in-scope" && !(scopeStatus === "borderline" && source.config?.includeBorderline)) {
-      store.upsertDiscoveryItem({ ...itemPayload, disposition: scopeStatus });
+      withLease(() => store.upsertDiscoveryItem({ ...itemPayload, disposition: scopeStatus }));
       return { disposition: scopeStatus };
     }
-    const seeded = await seedCandidates({
-      searchResults: [result],
-      actor: "discovery-worker",
-      origin: "discovery",
-      discoveryContext: { sourceId: source.id, runId },
+    let seededPromise;
+    withLease(() => {
+      // autoHydrate is false here, so all candidate writes happen synchronously
+      // inside the lease transaction before seedCandidates returns its promise.
+      seededPromise = seedCandidates({
+        searchResults: [result], actor: "discovery-worker", origin: "discovery",
+        discoveryContext: { sourceId: source.id, runId },
+      });
     });
+    const seeded = await seededPromise;
     const candidate = seeded.candidates[0];
     const suppressed = seeded.suppressed[0];
     const disposition = candidate ? "queued" : suppressed?.reason || "seen";
-    store.upsertDiscoveryItem({
+    withLease(() => store.upsertDiscoveryItem({
       ...itemPayload,
       candidateId: candidate?.id || suppressed?.candidateId || "",
       existingShowId: suppressed?.existingShowId || "",
       disposition,
-    });
+    }));
     return { disposition, candidateId: candidate?.id || suppressed?.candidateId || "", existingShowId: suppressed?.existingShowId || "" };
   }
 
@@ -656,11 +864,11 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
       error.retryable = false;
       throw error;
     }
-    store.updateDiscoveryRun(job.runId, { status: "processing" });
     try {
+      store.withDiscoveryJobLease(job.id, job.leaseOwner, () => store.updateDiscoveryRun(job.runId, { status: "processing" }));
       const results = await discoveryResultsForSource(source);
       const outcomes = [];
-      for (const result of results) outcomes.push(await ingestDiscoveryResult({ source, runId: job.runId, result }));
+      for (const result of results) outcomes.push(await ingestDiscoveryResult({ source, runId: job.runId, result, job }));
       const dispositionCounts = outcomes.reduce((counts, outcome) => {
         counts[outcome.disposition] = (counts[outcome.disposition] || 0) + 1;
         return counts;
@@ -670,27 +878,34 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
         dispositions: dispositionCounts,
         candidateIds: outcomes.map((outcome) => outcome.candidateId).filter(Boolean),
       };
-      const currentRun = store.getDiscoveryRun(job.runId);
-      store.updateDiscoveryRun(job.runId, { status: "processing", summary: { ...currentRun?.summary, ...summary } });
-      store.completeDiscoveryJob(job.id, summary);
-      const nextRunAt = new Date(Date.now() + (source.intervalMinutes * 60_000)).toISOString();
-      store.updateDiscoverySource(source.id, {
-        ...source,
-        lastCheckedAt: new Date().toISOString(),
-        nextRunAt,
-        lastStatus: "completed",
-        lastError: "",
+      store.withDiscoveryJobLease(job.id, job.leaseOwner, () => {
+        const currentRun = store.getDiscoveryRun(job.runId);
+        store.updateDiscoveryRun(job.runId, { status: "processing", summary: { ...currentRun?.summary, ...summary } });
+        const currentSource = store.getDiscoverySource(source.id);
+        if (!currentSource) {
+          const error = new Error("Discovery source no longer exists.");
+          error.retryable = false;
+          throw error;
+        }
+        const checkedAt = new Date();
+        const nextRunAt = new Date(checkedAt.getTime() + currentSource.intervalMinutes * 60_000).toISOString();
+        store.updateDiscoverySource(source.id, {
+          lastCheckedAt: checkedAt.toISOString(),
+          nextRunAt,
+          lastStatus: "completed",
+          lastError: "",
+        });
+        if (!store.completeDiscoveryJob(job.id, job.leaseOwner, summary)) {
+          const error = new Error("Discovery job lease is no longer current.");
+          error.code = "STALE_DISCOVERY_JOB_LEASE";
+          throw error;
+        }
       });
       return summary;
     } catch (error) {
-      const failed = store.failDiscoveryJob(job.id, error, { retryable: error.retryable !== false, retryAfterMs: error.retryAfterMs || 0 });
-      store.updateDiscoverySource(source.id, {
-        ...source,
-        lastCheckedAt: new Date().toISOString(),
-        nextRunAt: failed.nextAttemptAt || new Date(Date.now() + (source.intervalMinutes * 60_000)).toISOString(),
-        lastStatus: failed.status,
-        lastError: trimText(error.message || error, 4_000),
-      });
+      if (error.code !== "STALE_DISCOVERY_JOB_LEASE") {
+        store.failDiscoveryJob(job.id, job.leaseOwner, error, { retryable: error.retryable !== false, retryAfterMs: error.retryAfterMs || 0 });
+      }
       throw error;
     } finally {
       refreshDiscoveryRun(job.runId);
@@ -703,7 +918,9 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
     try {
       const jobs = [];
       for (let index = 0; index < Math.min(discoveryConcurrency, Math.max(1, limit)); index += 1) {
-        const job = store.claimNextDiscoveryJob({ workerId, leaseMs: 120_000 });
+        const claim = store.claimNextDiscoveryJob({ workerId, leaseMs: 120_000 });
+        for (const expired of claim.terminalized) refreshDiscoveryRun(expired.runId);
+        const job = claim.job;
         if (!job) break;
         jobs.push(job);
       }
@@ -754,130 +971,150 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
 
   function refreshRun(runId) {
     if (!runId) return null;
-    const run = store.getRun(runId);
-    if (!run) return null;
-    const done = run.progress.completed + run.progress.failed;
-    const status = run.progress.total === 0
-      ? "completed"
-      : done === run.progress.total
-        ? run.progress.failed > 0 ? "failed" : "completed"
-        : run.progress.processing > 0 || done > 0 ? "processing" : "queued";
-    return store.updateRun(runId, {
-      status,
-      summary: { ...run.summary, ...run.progress, candidateIds: run.jobs.map((job) => job.candidateId) },
+    return store.withImmediateTransaction(() => {
+      const run = store.getRun(runId);
+      if (!run) return null;
+      const done = run.progress.completed + run.progress.failed;
+      const status = run.progress.total === 0
+        ? "completed"
+        : done === run.progress.total
+          ? run.progress.failed > 0 ? "failed" : "completed"
+          : run.progress.processing > 0 || done > 0 ? "processing" : "queued";
+      return store.updateRun(runId, {
+        status,
+        summary: { ...run.summary, ...run.progress, candidateIds: run.jobs.map((job) => job.candidateId) },
+      });
     });
   }
 
   function enqueueCandidate(candidateId, { actor = "", runType = "prepare", incrementRevision = true, reopen = false } = {}) {
-    const candidate = getCandidate(candidateId);
-    if (SUPPRESSED_CANDIDATE_STATUSES.has(candidate.status) && !reopen) {
-      const error = new Error("This closed import candidate must be explicitly reopened before it can be prepared again.");
-      error.statusCode = 409;
-      throw error;
-    }
-    const revision = incrementRevision ? candidate.inputRevision + 1 : candidate.inputRevision;
-    const run = store.createRun({ runType, status: "queued", input: { candidateIds: [candidateId], actor }, summary: { candidateCount: 1 } });
-    store.updateCandidate(candidateId, { status: "queued", inputRevision: revision, lastRunId: run.id, lastError: "" });
-    store.enqueueJob({ candidateId, runId: run.id, inputRevision: revision, payload: { actor } });
-    store.recordEvent(candidateId, "prepare-enqueued", actor, { runId: run.id, inputRevision: revision });
+    const queued = store.withImmediateTransaction(() => {
+      const candidate = getCandidate(candidateId);
+      if (SUPPRESSED_CANDIDATE_STATUSES.has(candidate.status) && !reopen) {
+        const error = new Error("This closed import candidate must be explicitly reopened before it can be prepared again.");
+        error.statusCode = 409;
+        throw error;
+      }
+      const revision = incrementRevision ? candidate.inputRevision + 1 : candidate.inputRevision;
+      const run = store.createRun({ runType, status: "queued", input: { candidateIds: [candidateId], actor }, summary: { candidateCount: 1 } });
+      store.updateCandidate(candidateId, { status: "queued", inputRevision: revision, lastRunId: run.id, lastError: "" });
+      store.enqueueJob({ candidateId, runId: run.id, inputRevision: revision, payload: { actor } });
+      store.recordEvent(candidateId, "prepare-enqueued", actor, { runId: run.id, inputRevision: revision });
+      return { runId: run.id, candidateIds: [candidateId], candidate: getCandidate(candidateId) };
+    });
     scheduleWork();
-    return { runId: run.id, candidateIds: [candidateId], candidate: getCandidate(candidateId) };
+    return queued;
   }
 
-  async function seedCandidates({ entries = [], searchResults = [], actor = "", autoHydrate = false, origin = "manual", discoveryContext = null } = {}) {
-    registerCatalogIdentities();
-    const seeds = [
-      ...(Array.isArray(entries) ? entries.map(detectSeedEntry).filter(Boolean) : []),
-      ...(Array.isArray(searchResults) ? searchResults.map((entry) => ({ ...entry, sourceType: trimText(entry.sourceType, 80) })) : []),
-    ];
-    const run = store.createRun({ runType: "seed", status: "queued", input: { entries, searchResults }, summary: { candidateCount: seeds.length } });
-    const candidates = [];
-    const suppressed = [];
-    for (const seed of seeds) {
-      const payload = buildInitialCandidatePayload(seed);
-      const mapping = findExactMapping(payload.objective);
-      let candidate = mapping?.candidateId ? store.getCandidate(mapping.candidateId) : null;
-      if (!candidate) candidate = findSuppressedTitleCandidate(payload.objective);
-      if (candidate && SUPPRESSED_CANDIDATE_STATUSES.has(candidate.status)) {
-        suppressed.push({ candidateId: candidate.id, reason: candidate.status, existingShowId: candidate.existingShowId || "" });
-        continue;
-      }
-      if (origin === "discovery" && candidate) {
-        suppressed.push({ candidateId: candidate.id, reason: candidate.status === "published" ? "published" : "already-open", existingShowId: candidate.existingShowId || "" });
-        continue;
-      }
-      if (origin === "discovery" && mapping?.existingShowId) {
-        suppressed.push({ candidateId: "", reason: "existing-show", existingShowId: mapping.existingShowId });
-        continue;
-      }
-      if (candidate?.status === "published") {
-        const sourceSubmissionIds = mergeUniqueStrings(
-          candidate.objective?.sourceSubmissionIds || [],
-          payload.objective?.sourceSubmissionIds || [],
+  async function seedCandidates({ entries = [], searchResults = [], actor = "", autoHydrate = false, deferWork = false, origin = "manual", discoveryContext = null } = {}) {
+    const seeded = store.withImmediateTransaction(() => {
+      registerCatalogIdentities();
+      const seeds = [
+        ...(Array.isArray(entries) ? entries.map(detectSeedEntry).filter(Boolean) : []),
+        ...(Array.isArray(searchResults) ? searchResults.map((entry) => ({ ...entry, sourceType: trimText(entry.sourceType, 80) })) : []),
+      ];
+      const runInput = origin === "submission"
+        ? { source: "show-submission-handoff", seedCount: seeds.length }
+        : { entries, searchResults };
+      const run = store.createRun({ runType: "seed", status: "queued", input: runInput, summary: { candidateCount: seeds.length } });
+      const candidates = [];
+      const suppressed = [];
+      for (const seed of seeds) {
+        const payload = buildInitialCandidatePayload(seed);
+        const sourceSubmissionId = trimText(
+          seed.sourceKey || payload.objective?.sourceSubmissionIds?.[0] || "",
+          80,
         );
-        if (sourceSubmissionIds.length !== (candidate.objective?.sourceSubmissionIds || []).length) {
-          store.updateCandidate(candidate.id, {
+        const mapping = findExactMapping(payload.objective);
+        let candidate = mapping?.candidateId ? store.getCandidate(mapping.candidateId) : null;
+        if (!candidate) candidate = findSuppressedTitleCandidate(payload.objective);
+        if (candidate && SUPPRESSED_CANDIDATE_STATUSES.has(candidate.status)) {
+          suppressed.push({ candidateId: candidate.id, reason: candidate.status, existingShowId: candidate.existingShowId || "" });
+          continue;
+        }
+        if (origin === "discovery" && candidate) {
+          suppressed.push({ candidateId: candidate.id, reason: candidate.status === "published" ? "published" : "already-open", existingShowId: candidate.existingShowId || "" });
+          continue;
+        }
+        if (origin === "discovery" && mapping?.existingShowId) {
+          suppressed.push({ candidateId: "", reason: "existing-show", existingShowId: mapping.existingShowId });
+          continue;
+        }
+        if (candidate?.status === "published") {
+          const sourceSubmissionIds = mergeUniqueStrings(
+            candidate.objective?.sourceSubmissionIds || [],
+            payload.objective?.sourceSubmissionIds || [],
+          );
+          if (sourceSubmissionIds.length !== (candidate.objective?.sourceSubmissionIds || []).length) {
+            store.updateCandidate(candidate.id, {
+              objective: { ...candidate.objective, sourceSubmissionIds },
+            });
+            store.recordEvent(candidate.id, "submission-identities-reconciled", actor, { sourceSubmissionIds });
+          }
+          suppressed.push({ candidateId: candidate.id, reason: "published", existingShowId: candidate.publishedShowId || candidate.existingShowId || "" });
+          continue;
+        }
+        if (!candidate) {
+          if (mapping?.existingShowId) {
+            payload.mode = "update";
+            payload.existingShowId = mapping.existingShowId;
+          }
+          payload.lastRunId = run.id;
+          if (discoveryContext) {
+            payload.discoverySourceId = discoveryContext.sourceId || "";
+            payload.discoveryRunId = discoveryContext.runId || "";
+          }
+          candidate = store.createCandidate(payload);
+          identityPairs(payload.objective).forEach(([type, value]) => store.claimIdentity(type, value, { candidateId: candidate.id, existingShowId: payload.existingShowId || "" }));
+        } else {
+          const sourceSubmissionIds = mergeUniqueStrings(
+            candidate.objective?.sourceSubmissionIds || [],
+            payload.objective?.sourceSubmissionIds || [],
+          );
+          candidate = store.updateCandidate(candidate.id, {
+            status: "queued",
+            inputRevision: candidate.inputRevision + 1,
+            lastRunId: run.id,
+            lastError: "",
             objective: { ...candidate.objective, sourceSubmissionIds },
           });
-          store.recordEvent(candidate.id, "submission-identities-reconciled", actor, { sourceSubmissionIds });
         }
-        suppressed.push({ candidateId: candidate.id, reason: "published", existingShowId: candidate.publishedShowId || candidate.existingShowId || "" });
-        continue;
-      }
-      if (!candidate) {
-        if (mapping?.existingShowId) {
-          payload.mode = "update";
-          payload.existingShowId = mapping.existingShowId;
+        if (origin === "submission") {
+          candidate = appendSubmissionOriginEvidence(candidate, payload.objective, sourceSubmissionId);
         }
-        payload.lastRunId = run.id;
-        if (discoveryContext) {
-          payload.discoverySourceId = discoveryContext.sourceId || "";
-          payload.discoveryRunId = discoveryContext.runId || "";
+        const dedupe = buildDedupe(candidate);
+        candidate = store.updateCandidate(candidate.id, { hasDuplicateMatch: dedupe.hasDuplicateMatch, dedupe });
+        if (origin === "discovery" && dedupe.hasDuplicateMatch) {
+          candidate = store.updateCandidate(candidate.id, {
+            status: "duplicate",
+            reviewedAt: new Date().toISOString(),
+            reviewedBy: "discovery-worker",
+            reviewNotes: candidate.reviewNotes || "Automatically held because discovery matched an existing show or candidate.",
+          });
+          store.recordEvent(candidate.id, "discovery-suppressed", actor || "discovery-worker", { reason: "duplicate-match", discoveryContext });
+          suppressed.push({ candidateId: candidate.id, reason: "duplicate-match", existingShowId: candidate.existingShowId || "" });
+          continue;
         }
-        candidate = store.createCandidate(payload);
-        identityPairs(payload.objective).forEach(([type, value]) => store.claimIdentity(type, value, { candidateId: candidate.id, existingShowId: payload.existingShowId || "" }));
-      } else {
-        const sourceSubmissionIds = mergeUniqueStrings(
-          candidate.objective?.sourceSubmissionIds || [],
-          payload.objective?.sourceSubmissionIds || [],
-        );
-        candidate = store.updateCandidate(candidate.id, {
-          status: "queued",
-          inputRevision: candidate.inputRevision + 1,
-          lastRunId: run.id,
-          lastError: "",
-          objective: { ...candidate.objective, sourceSubmissionIds },
-        });
+        store.enqueueJob({ candidateId: candidate.id, runId: run.id, inputRevision: candidate.inputRevision, payload: { actor } });
+        store.recordEvent(candidate.id, mapping?.candidateId ? "reseeded" : "seeded", actor, { runId: run.id, reused: Boolean(mapping?.candidateId), mode: candidate.mode });
+        candidates.push(candidate);
       }
-      const dedupe = buildDedupe(candidate);
-      candidate = store.updateCandidate(candidate.id, { hasDuplicateMatch: dedupe.hasDuplicateMatch, dedupe });
-      if (origin === "discovery" && dedupe.hasDuplicateMatch) {
-        candidate = store.updateCandidate(candidate.id, {
-          status: "duplicate",
-          reviewedAt: new Date().toISOString(),
-          reviewedBy: "discovery-worker",
-          reviewNotes: candidate.reviewNotes || "Automatically held because discovery matched an existing show or candidate.",
-        });
-        store.recordEvent(candidate.id, "discovery-suppressed", actor || "discovery-worker", { reason: "duplicate-match", discoveryContext });
-        suppressed.push({ candidateId: candidate.id, reason: "duplicate-match", existingShowId: candidate.existingShowId || "" });
-        continue;
-      }
-      store.enqueueJob({ candidateId: candidate.id, runId: run.id, inputRevision: candidate.inputRevision, payload: { actor } });
-      store.recordEvent(candidate.id, mapping?.candidateId ? "reseeded" : "seeded", actor, { runId: run.id, reused: Boolean(mapping?.candidateId), mode: candidate.mode });
-      candidates.push(candidate);
-    }
-    refreshRun(run.id);
-    scheduleWork();
+      return {
+        runId: run.id,
+        candidateIds: candidates.map((candidate) => candidate.id),
+        suppressed,
+      };
+    });
+    refreshRun(seeded.runId);
+    if (!deferWork) scheduleWork();
     if (autoHydrate) {
       await processPendingJobs({ limit: 4 });
-      await waitForRun(run.id, 30_000);
+      await waitForRun(seeded.runId, 30_000);
     }
     return {
-      runId: run.id,
-      candidateIds: candidates.map((candidate) => candidate.id),
-      candidates: candidates.map((candidate) => getCandidate(candidate.id)),
-      suppressed,
-      hydratedCount: autoHydrate ? candidates.length : 0,
+      ...seeded,
+      candidates: seeded.candidateIds.map((candidateId) => getCandidate(candidateId)),
+      hydratedCount: autoHydrate ? seeded.candidateIds.length : 0,
     };
   }
 
@@ -890,7 +1127,8 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
     };
   }
 
-  async function prepareCandidate(candidateId) {
+  async function prepareCandidate(candidateId, job) {
+    const withLease = (callback) => store.withJobLease(job.id, job.leaseOwner, callback, job);
     let candidate = getCandidate(candidateId);
     const sources = [];
     const failures = [];
@@ -902,13 +1140,13 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
       seen.add(key);
       sources.push({ ...result, fetchStatus: result.fetchStatus || "fetched", fetchedAt: new Date().toISOString() });
       const rawBody = typeof result.raw === "string" ? result.raw : result.raw?.text || JSON.stringify(result.raw || {});
-      store.putSourceCache({
+      withLease(() => store.putSourceCache({
         sourceType: cacheIdentity.sourceType || result.sourceType,
         sourceKey: cacheIdentity.sourceKey || result.sourceKey || result.sourceUrl,
         sourceUrl: result.sourceUrl,
         fetchStatus: result.fetchStatus || "fetched", httpStatus: result.httpStatus,
         etag: result.etag, lastModified: result.lastModified, rawBody, normalized: result.normalized,
-      });
+      }));
     };
     const capture = async (sourceType, sourceKey, loader, ttlMs = 0, resultSourceType = sourceType) => {
       try {
@@ -916,6 +1154,7 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
         const result = cached || await loader(store.getSourceCache(sourceType, sourceKey));
         addResult(result ? { ...result, sourceType: resultSourceType } : result, { sourceType, sourceKey });
       } catch (error) {
+        if (error.code === "STALE_IMPORT_JOB_LEASE") throw error;
         failures.push({ sourceType, sourceKey, code: error.code || "", error: trimText(error.message || error, 1_000), retryable: error.retryable !== false, retryAfterMs: error.retryAfterMs || 0 });
       }
     };
@@ -950,6 +1189,7 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
         addResult({ ...confirmed, sourceType: "apple" }, { sourceType: "apple", sourceKey: appleSource.normalized.appleCollectionId });
         appleSource = sources.find((source) => source.sourceType === "apple");
       } catch (error) {
+        if (error.code === "STALE_IMPORT_JOB_LEASE") throw error;
         failures.push({
           sourceType: "apple",
           sourceKey: appleSource.normalized.appleCollectionId,
@@ -975,6 +1215,7 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
         const crawl = await website.crawlByUrl(effectiveWebsite);
         crawl.results.forEach(addResult);
       } catch (error) {
+        if (error.code === "STALE_IMPORT_JOB_LEASE") throw error;
         failures.push({ sourceType: "website", sourceKey: effectiveWebsite, error: trimText(error.message || error, 1_000), retryable: error.retryable !== false, retryAfterMs: error.retryAfterMs || 0 });
       }
     }
@@ -1005,10 +1246,15 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
       sourceType: failure.sourceType, sourceKey: failure.sourceKey, sourceUrl: normalizeUrl(failure.sourceKey),
       fetchStatus: "failed", payload: { code: failure.code, error: failure.error, retryable: failure.retryable }, normalized: {}, fetchedAt: new Date().toISOString(),
     }));
-    const appended = store.appendCandidateSources(candidateId, [...sources, ...failureSources]);
-    const successful = appended.filter((source) => source.fetchStatus !== "failed");
-    const resolved = resolveSourceFacts(successful, candidate.fieldEvidence || []);
-    store.appendFieldEvidence(candidateId, resolved.evidence.filter((item) => !item.selected));
+    const appended = withLease(() => {
+      const persistedSources = store.appendCandidateSources(candidateId, [...sources, ...failureSources]);
+      const successfulSources = persistedSources.filter((source) => source.fetchStatus !== "failed");
+      const resolvedFacts = resolveSourceFacts(successfulSources, candidate.fieldEvidence || []);
+      store.appendFieldEvidence(candidateId, resolvedFacts.evidence.filter((item) => !item.selected));
+      return { persistedSources, successfulSources, resolvedFacts };
+    });
+    const successful = appended.successfulSources;
+    const resolved = appended.resolvedFacts;
     const objective = {
       ...original,
       ...resolved.objective,
@@ -1054,7 +1300,7 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
     let mode = candidate.mode;
     let existingShowId = candidate.existingShowId;
     identityPairs(objective).forEach(([type, value]) => {
-      const mapping = store.claimIdentity(type, value, { candidateId, existingShowId });
+      const mapping = withLease(() => store.claimIdentity(type, value, { candidateId, existingShowId }));
       if (mapping?.collision) identityConflicts.push({ fieldName: type, blocking: true, message: `Identity ${type} is already assigned to another import candidate.`, options: [mapping] });
       if (mapping?.existingShowId && !existingShowId) {
         existingShowId = mapping.existingShowId;
@@ -1063,26 +1309,26 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
     });
     const conflicts = [...resolved.conflicts, ...identityConflicts];
     const inferredScope = candidate.lockedFields.includes("scopeStatus") ? candidate.scopeStatus : inferScopeStatus(objective);
-    candidate = store.updateCandidate(candidateId, {
-      mode,
-      existingShowId,
-      scopeStatus: inferredScope,
-      title: objective.title || candidate.title,
-      creatorName: objective.creatorName || candidate.creatorName,
-      canonicalId: normalizeTitleCreatorKey(objective.title || candidate.title, objective.creatorName || candidate.creatorName),
-      objective,
-      conflicts,
-      sourceHealth: {
-        healthy: successful.length,
-        failed: failures.length,
-        lastSuccessfulFetch: successful.length ? new Date().toISOString() : candidate.sourceHealth?.lastSuccessfulFetch || "",
-        sources: successful.map((source) => ({ sourceType: source.sourceType, sourceUrl: source.sourceUrl, status: source.fetchStatus })),
-        errors: failures,
-      },
-      provenance: { fields: resolved.fieldSummary, sourceErrors: failures },
-    });
+    candidate = withLease(() => store.updateCandidate(candidateId, {
+        mode,
+        existingShowId,
+        scopeStatus: inferredScope,
+        title: objective.title || candidate.title,
+        creatorName: objective.creatorName || candidate.creatorName,
+        canonicalId: normalizeTitleCreatorKey(objective.title || candidate.title, objective.creatorName || candidate.creatorName),
+        objective,
+        conflicts,
+        sourceHealth: {
+          healthy: successful.length,
+          failed: failures.length,
+          lastSuccessfulFetch: successful.length ? new Date().toISOString() : candidate.sourceHealth?.lastSuccessfulFetch || "",
+          sources: successful.map((source) => ({ sourceType: source.sourceType, sourceUrl: source.sourceUrl, status: source.fetchStatus })),
+          errors: failures,
+        },
+        provenance: { fields: resolved.fieldSummary, sourceErrors: failures },
+    }));
     const dedupe = buildDedupe(candidate);
-    candidate = store.updateCandidate(candidateId, { hasDuplicateMatch: dedupe.hasDuplicateMatch, dedupe });
+    candidate = withLease(() => store.updateCandidate(candidateId, { hasDuplicateMatch: dedupe.hasDuplicateMatch, dedupe }));
 
     let coverStage = null;
     const existing = existingShowId ? readCatalogRecords().find((show) => show.id === existingShowId) : null;
@@ -1105,11 +1351,15 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
         coverStage = null;
       }
     }
+    const previousCoverStage = candidate.coverStage;
+    let leaseStageId = "";
     if (!coverStage) {
       const priority = { rss: 0, website: 1, apple: 2, "podcast-index": 3 };
       const coverSources = successful.filter((source) => source.normalized?.artworkUrl).sort((left, right) => (priority[left.sourceType] ?? 9) - (priority[right.sourceType] ?? 9)).map((source) => ({ url: source.normalized.artworkUrl, sourceType: source.sourceType }));
+      withLease(() => true);
+      leaseStageId = `${candidateId}-${createHash("sha256").update(job.leaseOwner).digest("hex")}`;
       coverStage = await stageCover({
-        candidateId, coverSources, stagingRoot, fetchImpl: limitedFetch, userAgent,
+        candidateId: leaseStageId, coverSources, stagingRoot, fetchImpl: limitedFetch, userAgent,
         timeoutMs: config.IMPORT_FETCH_TIMEOUT_MS, maxBytes: config.IMPORT_COVER_MAX_BYTES,
       });
       if (!coverStage.ready) {
@@ -1120,40 +1370,58 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
         };
       }
     }
-    candidate = store.updateCandidate(candidateId, { coverStage });
+    try {
+      candidate = withLease(() => store.updateCandidate(candidateId, { coverStage }));
+      if (previousCoverStage?.stagedPath && previousCoverStage.stagedPath !== coverStage?.stagedPath) {
+        await cleanupUnreferencedCoverStage(candidateId, previousCoverStage);
+      }
+    } catch (error) {
+      if (error.code === "STALE_IMPORT_JOB_LEASE" && coverStage?.ready && coverStage.stagedPath) {
+        await cleanupUnreferencedCoverStage(candidateId, coverStage, { expectedLeaseStageId: leaseStageId, ignoreLeaseOwner: job.leaseOwner });
+      }
+      throw error;
+    }
     let preparedRecord = buildPreparedShowRecord({ candidate, shows: readCatalogRecords() });
     let updateDiff = [];
     if (existing) {
       const explicitPreservationLocks = (Array.isArray(objective.preserveExistingFields) ? objective.preserveExistingFields : [])
         .filter((field) => ["credits", "creators"].includes(field));
       if (explicitPreservationLocks.length) {
-        candidate = store.updateCandidate(candidateId, {
+        candidate = withLease(() => store.updateCandidate(candidateId, {
           lockedFields: mergeUniqueStrings(candidate.lockedFields || [], explicitPreservationLocks),
-        });
+        }));
       }
       const merged = mergePreparedWithExisting(preparedRecord, existing, { reviewerLocks: candidate.lockedFields });
       preparedRecord = merged.record;
       updateDiff = merged.diff;
-      candidate = store.updateCandidate(candidateId, { lockedFields: merged.lockedFields });
+      candidate = withLease(() => store.updateCandidate(candidateId, { lockedFields: merged.lockedFields }));
     }
     const readiness = evaluateReadiness({ candidate: { ...candidate, coverStage, conflicts }, preparedRecord });
     readiness.updateDiff = updateDiff;
     const status = readiness.ready ? "ready" : "needs-review";
-    candidate = store.updateCandidate(candidateId, { status, preparedRecord, readiness, lastError: "" });
-    store.recordEvent(candidateId, "prepared", "worker", { status, blockers: readiness.blockers, warnings: readiness.warnings, sourceTypes: successful.map((source) => source.sourceType) });
+    candidate = withLease(() => {
+      const updated = store.updateCandidate(candidateId, { status, preparedRecord, readiness, lastError: "" });
+      store.recordEvent(candidateId, "prepared", "worker", { status, blockers: readiness.blockers, warnings: readiness.warnings, sourceTypes: successful.map((source) => source.sourceType) });
+      return updated;
+    });
     return candidate;
   }
 
   async function processJob(job) {
-    store.updateCandidate(job.candidateId, { status: "processing", lastRunId: job.runId });
+    const withLease = (callback) => store.withJobLease(job.id, job.leaseOwner, callback, job);
     try {
-      const candidate = await prepareCandidate(job.candidateId);
-      store.completeJob(job.id, { status: candidate.status, readiness: candidate.readiness });
+      withLease(() => store.updateCandidate(job.candidateId, { status: "processing", lastRunId: job.runId }));
+      const candidate = await prepareCandidate(job.candidateId, job);
+      withLease(() => store.completeJob(job.id, job.leaseOwner, { status: candidate.status, readiness: candidate.readiness }));
     } catch (error) {
-      const failedJob = store.failJob(job.id, error, { retryable: error.retryable !== false, retryAfterMs: error.retryAfterMs || 0 });
-      store.updateCandidate(job.candidateId, { status: failedJob.status === "failed" ? "failed" : "queued", lastError: trimText(error.message || error, 4_000) });
-      store.recordEvent(job.candidateId, failedJob.status === "failed" ? "prepare-failed" : "prepare-retry-scheduled", "worker", { error: error.message || String(error), nextAttemptAt: failedJob.nextAttemptAt });
-      if (failedJob.nextAttemptAt) scheduleWork(Math.min(60_000, Math.max(1, Date.parse(failedJob.nextAttemptAt) - Date.now())));
+      if (error.code !== "STALE_IMPORT_JOB_LEASE") {
+        try {
+          const failedJob = withLease(() => store.failJob(job.id, job.leaseOwner, error, { retryable: error.retryable !== false, retryAfterMs: error.retryAfterMs || 0 }));
+          if (failedJob?.nextAttemptAt) scheduleWork(Math.min(60_000, Math.max(1, Date.parse(failedJob.nextAttemptAt) - Date.now())));
+        } catch (leaseError) {
+          if (leaseError.code !== "STALE_IMPORT_JOB_LEASE") throw leaseError;
+        }
+      }
     } finally {
       refreshRun(job.runId);
     }
@@ -1165,7 +1433,9 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
     try {
       const jobs = [];
       for (let index = 0; index < Math.min(workerConcurrency, Math.max(1, limit)); index += 1) {
-        const job = store.claimNextJob({ workerId, leaseMs: 120_000, jobType: "prepare" });
+        const claim = store.claimNextJob({ workerId, leaseMs: 120_000, jobType: "prepare" });
+        for (const expired of claim.terminalized) refreshRun(expired.runId);
+        const job = claim.job;
         if (!job) break;
         jobs.push(job);
       }
@@ -1210,28 +1480,31 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
   }
 
   function rerunAllForMaintainer(actor = "") {
-    const candidateIds = store.listCandidateIdsByStatuses(BATCH_PREPARATION_STATUSES);
-    if (candidateIds.length === 0) {
-      const error = new Error("There are no ready, needs-review, or failed candidates to prepare again.");
-      error.statusCode = 400;
-      throw error;
-    }
+    const queued = store.withImmediateTransaction(() => {
+      const candidateIds = store.listCandidateIdsByStatuses(BATCH_PREPARATION_STATUSES);
+      if (candidateIds.length === 0) {
+        const error = new Error("There are no ready, needs-review, or failed candidates to prepare again.");
+        error.statusCode = 400;
+        throw error;
+      }
 
-    const run = store.createRun({
-      runType: "batch-prepare",
-      status: "queued",
-      input: { candidateIds, actor },
-      summary: { candidateCount: candidateIds.length },
-    });
-    candidateIds.forEach((candidateId) => {
-      const candidate = getCandidate(candidateId);
-      const revision = candidate.inputRevision + 1;
-      store.updateCandidate(candidateId, { status: "queued", inputRevision: revision, lastRunId: run.id, lastError: "" });
-      store.enqueueJob({ candidateId, runId: run.id, inputRevision: revision, payload: { actor, batch: true } });
-      store.recordEvent(candidateId, "batch-prepare-enqueued", actor, { runId: run.id, inputRevision: revision });
+      const run = store.createRun({
+        runType: "batch-prepare",
+        status: "queued",
+        input: { candidateIds, actor },
+        summary: { candidateCount: candidateIds.length },
+      });
+      candidateIds.forEach((candidateId) => {
+        const candidate = getCandidate(candidateId);
+        const revision = candidate.inputRevision + 1;
+        store.updateCandidate(candidateId, { status: "queued", inputRevision: revision, lastRunId: run.id, lastError: "" });
+        store.enqueueJob({ candidateId, runId: run.id, inputRevision: revision, payload: { actor, batch: true } });
+        store.recordEvent(candidateId, "batch-prepare-enqueued", actor, { runId: run.id, inputRevision: revision });
+      });
+      return { runId: run.id, candidateIds };
     });
     scheduleWork();
-    return { runId: run.id, candidateIds };
+    return queued;
   }
 
   function reopenForMaintainer(id, actor = "") {
@@ -1245,7 +1518,10 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
     return enqueueCandidate(id, { actor, runType: "reopen", incrementRevision: true, reopen: true });
   }
 
-  async function seedSubmissionForMaintainer(submission = {}, actor = "") {
+  async function seedSubmissionForMaintainer(submission = {}, _actor = "") {
+    // The request's reviewer label is self-entered, not an authenticated identity.
+    // Persist only the shared-session actor class in importer events and job payloads.
+    const auditActor = "authenticated-maintainer";
     if (submission.submissionType !== "show") {
       const error = new Error("Only new-show submissions can enter the import preparation lane.");
       error.statusCode = 400;
@@ -1313,7 +1589,7 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
     const payload = submission.payload || {};
     try {
       const result = await seedCandidates({
-        actor: actor || "authenticated-maintainer",
+        actor: auditActor,
         origin: "submission",
         searchResults: [{
           sourceType: "submission",
@@ -1329,13 +1605,14 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
             websiteUrl: submission.officialSite || "",
             tagHints: payload.selectedTags || [],
             suggestedDescriptors: payload.suggestedDescriptors || "",
+            sourceSubmissionIds: [submission.id].filter(Boolean),
             objectiveSources: [submission.rssOrListenLink, submission.officialSite].filter(Boolean),
           },
         }],
       });
       const candidateId = result.candidateIds?.[0] || result.suppressed?.find((item) => item.candidateId)?.candidateId || "";
       if (persisted && candidateId) {
-        if (!store.linkSubmissionToCandidate(submission.id, candidateId)) {
+        if (!store.linkSubmissionToCandidate(submission.id, candidateId, { actor: auditActor })) {
           const latest = store.getSubmissionHandoff(submission.id);
           const error = new Error(latest?.status === "rejected"
             ? "The submission was rejected before import preparation could finish."
@@ -1347,7 +1624,7 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
         store.releaseSubmissionHandoff(submission.id);
       }
       if (candidateId) {
-        store.recordEvent(candidateId, "submission-handed-off", actor || "authenticated-maintainer", { submissionId: submission.id });
+        store.recordEvent(candidateId, "submission-handed-off", auditActor);
       }
       return result;
     } catch (error) {
@@ -1357,118 +1634,144 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
   }
 
   function retryRunForMaintainer(runId, actor = "") {
-    const prior = store.getRun(runId);
-    if (!prior) {
-      const error = new Error("Import run not found.");
-      error.statusCode = 404;
-      throw error;
-    }
-    const candidateIds = mergeUniqueStrings(prior.jobs.filter((job) => job.status === "failed").map((job) => job.candidateId));
-    if (candidateIds.length === 0) {
-      const error = new Error("This run has no exhausted failed jobs to retry.");
-      error.statusCode = 400;
-      throw error;
-    }
-    const run = store.createRun({ runType: "retry-run", status: "queued", input: { priorRunId: runId, candidateIds, actor }, summary: { candidateCount: candidateIds.length } });
-    candidateIds.forEach((candidateId) => {
-      const candidate = getCandidate(candidateId);
-      const revision = candidate.inputRevision + 1;
-      store.updateCandidate(candidateId, { status: "queued", inputRevision: revision, lastRunId: run.id, lastError: "" });
-      store.enqueueJob({ candidateId, runId: run.id, inputRevision: revision, payload: { actor, priorRunId: runId } });
-    });
-    scheduleWork();
-    return { runId: run.id, candidateIds };
-  }
-
-  function reviewForMaintainer(id, rawUpdates = {}, actor = "") {
-    const candidate = getCandidate(id);
-    const updates = normalizeReviewUpdates(rawUpdates);
-    const nextInputRevision = rawUpdates.details ? candidate.inputRevision + 1 : candidate.inputRevision;
-    const locks = new Set(candidate.lockedFields || []);
-    if (updates.scopeStatus) locks.add("scopeStatus");
-    let updated = store.updateCandidate(id, {
-      ...updates,
-      inputRevision: nextInputRevision,
-      lockedFields: [...locks],
-      reviewedAt: new Date().toISOString(),
-      reviewedBy: updates.reviewedBy || actor || candidate.reviewedBy,
-    });
-    if (rawUpdates.details) {
-      if (candidate.status === "published") {
-        const error = new Error("Published shows must be updated through a new import candidate.");
-        error.statusCode = 409;
+    const queued = store.withImmediateTransaction(() => {
+      const prior = store.getRun(runId);
+      if (!prior) {
+        const error = new Error("Import run not found.");
+        error.statusCode = 404;
         throw error;
       }
-      const details = normalizeEditableDetails(rawUpdates.details);
-      const { tags, subtitle, manualEnrichment, externalResearch, ...objectiveDetails } = details;
-      const objective = {
-        ...candidate.objective,
-        ...objectiveDetails,
-        manualSubtitle: subtitle,
-        manualTags: tags,
-        manualEnrichment,
-        ...(externalResearch ? { externalResearch } : {}),
-      };
-      const appleCollectionId = extractAppleCollectionId(objective.appleUrl);
-      if (appleCollectionId) objective.appleCollectionId = appleCollectionId;
-      delete objective.complete;
-      ["episodeCount", "seasonCount", "avgEpisodeMinutes"].forEach((field) => {
-        if (details[field] === undefined) delete objective[field];
-      });
-      const provenance = { ...(candidate.provenance || {}), fields: { ...(candidate.provenance?.fields || {}) } };
-      const editedFields = {
-        title: "title", creatorName: "creatorName", networkName: "networkName", description: "description",
-        categories: "genres", tags: "tags", language: "languages", rssUrl: "listenLinks", websiteUrl: "officialLinks",
-        appleUrl: "listenLinks", spotifyUrl: "listenLinks", startUrl: "listenLinks", episodeCount: "length", seasonCount: "length",
-        avgEpisodeMinutes: "length", firstPublicationDate: "releaseDates", latestPublicationDate: "releaseDates",
-        manualReleaseState: "releaseStatus", subtitle: "subtitle", manualEnrichment: "catalogEnrichment",
-      };
-      Object.entries(editedFields).forEach(([field, recordField]) => {
-        provenance.fields[field] = { confidence: 1, method: "maintainer-edit", sources: [] };
-        if (recordField === "genres") {
-          provenance.fields.genres = { confidence: 1, method: "maintainer-edit", sources: [] };
-        }
-        locks.add(recordField);
-      });
-      const nextCandidate = {
-        ...candidate,
-        ...updates,
-        title: details.title,
-        creatorName: details.creatorName,
-        canonicalId: normalizeTitleCreatorKey(details.title, details.creatorName),
-        objective,
-        provenance,
-        lockedFields: [...locks],
-        inputRevision: nextInputRevision,
-      };
-      let preparedRecord = buildPreparedShowRecord({ candidate: nextCandidate, shows: readCatalogRecords() });
-      let updateDiff = [];
-      const existing = candidate.existingShowId ? readCatalogRecords().find((show) => show.id === candidate.existingShowId) : null;
-      if (existing) {
-        const merged = mergePreparedWithExisting(preparedRecord, existing, { reviewerLocks: nextCandidate.lockedFields });
-        preparedRecord = merged.record;
-        updateDiff = merged.diff;
-        nextCandidate.lockedFields = merged.lockedFields;
+      const failedIds = mergeUniqueStrings(prior.jobs.filter((job) => job.status === "failed").map((job) => job.candidateId));
+      const candidateIds = failedIds.filter((candidateId) => getCandidate(candidateId).status === "failed");
+      if (candidateIds.length === 0) {
+        const error = new Error("This run has no failed candidates that are still open for retry.");
+        error.statusCode = 400;
+        throw error;
       }
-      const readiness = evaluateReadiness({ candidate: nextCandidate, preparedRecord });
-      readiness.updateDiff = updateDiff;
-      updated = store.updateCandidate(id, {
+      const run = store.createRun({ runType: "retry-run", status: "queued", input: { priorRunId: runId, candidateIds, actor }, summary: { candidateCount: candidateIds.length } });
+      candidateIds.forEach((candidateId) => {
+        const candidate = getCandidate(candidateId);
+        const revision = candidate.inputRevision + 1;
+        store.updateCandidate(candidateId, { status: "queued", inputRevision: revision, lastRunId: run.id, lastError: "" });
+        store.enqueueJob({ candidateId, runId: run.id, inputRevision: revision, payload: { actor, priorRunId: runId } });
+      });
+      return { runId: run.id, candidateIds };
+    });
+    scheduleWork();
+    return queued;
+  }
+
+  async function reviewForMaintainer(id, rawUpdates = {}, actor = "") {
+    let stageToCleanup = null;
+    let eventEditedFields = [];
+    const updated = store.withImmediateTransaction(() => {
+      const candidate = getCandidate(id);
+      const updates = normalizeReviewUpdates(rawUpdates);
+      const closingCandidate = !rawUpdates.details && SUPPRESSED_CANDIDATE_STATUSES.has(updates.status);
+      const cancelledJobs = closingCandidate
+        ? store.cancelActiveJobsForCandidate(id, "Preparation cancelled because the candidate was closed by a maintainer.")
+        : [];
+      const nextInputRevision = candidate.inputRevision + (rawUpdates.details || cancelledJobs.length > 0 ? 1 : 0);
+      const locks = new Set(candidate.lockedFields || []);
+      if (updates.scopeStatus) locks.add("scopeStatus");
+      if (closingCandidate) stageToCleanup = candidate.coverStage;
+      let updated = store.updateCandidate(id, {
         ...updates,
-        title: nextCandidate.title,
-        creatorName: nextCandidate.creatorName,
-        canonicalId: nextCandidate.canonicalId,
-        objective,
-        provenance,
-        lockedFields: nextCandidate.lockedFields,
         inputRevision: nextInputRevision,
-        preparedRecord,
-        readiness,
-        status: readiness.ready ? "ready" : "needs-review",
+        lockedFields: [...locks],
         reviewedAt: new Date().toISOString(),
         reviewedBy: updates.reviewedBy || actor || candidate.reviewedBy,
+        ...(closingCandidate ? { coverStage: privateStagePath(candidate.coverStage) } : {}),
       });
-    }
-    store.recordEvent(id, rawUpdates.details ? "details-edited" : "reviewed", actor || updates.reviewedBy || "", updates);
+      if (rawUpdates.details) {
+        if (candidate.status === "published") {
+          const error = new Error("Published shows must be updated through a new import candidate.");
+          error.statusCode = 409;
+          throw error;
+        }
+        const details = normalizeEditableDetails(rawUpdates.details);
+        eventEditedFields = Object.keys(rawUpdates.details).filter((field) => EDITABLE_DETAIL_INPUT_FIELDS.has(field));
+        const { tags, subtitle, manualEnrichment, externalResearch, ...objectiveDetails } = details;
+        const objective = {
+          ...candidate.objective,
+          ...objectiveDetails,
+          manualSubtitle: subtitle,
+          manualTags: tags,
+          manualEnrichment,
+          ...(externalResearch ? { externalResearch } : {}),
+        };
+        const appleCollectionId = extractAppleCollectionId(objective.appleUrl);
+        if (appleCollectionId) objective.appleCollectionId = appleCollectionId;
+        delete objective.complete;
+        ["episodeCount", "seasonCount", "avgEpisodeMinutes"].forEach((field) => {
+          if (details[field] === undefined) delete objective[field];
+        });
+        const provenance = { ...(candidate.provenance || {}), fields: { ...(candidate.provenance?.fields || {}) } };
+        const editedFields = {
+          title: "title", creatorName: "creatorName", networkName: "networkName", description: "description",
+          categories: "genres", tags: "tags", language: "languages", rssUrl: "listenLinks", websiteUrl: "officialLinks",
+          appleUrl: "listenLinks", spotifyUrl: "listenLinks", startUrl: "listenLinks", episodeCount: "length", seasonCount: "length",
+          avgEpisodeMinutes: "length", firstPublicationDate: "releaseDates", latestPublicationDate: "releaseDates",
+          manualReleaseState: "releaseStatus", subtitle: "subtitle", manualEnrichment: "catalogEnrichment",
+        };
+        Object.entries(editedFields).forEach(([field, recordField]) => {
+          provenance.fields[field] = { confidence: 1, method: "maintainer-edit", sources: [] };
+          if (recordField === "genres") {
+            provenance.fields.genres = { confidence: 1, method: "maintainer-edit", sources: [] };
+          }
+          locks.add(recordField);
+        });
+        const nextCandidate = {
+          ...candidate,
+          ...updates,
+          title: details.title,
+          creatorName: details.creatorName,
+          canonicalId: normalizeTitleCreatorKey(details.title, details.creatorName),
+          objective,
+          provenance,
+          lockedFields: [...locks],
+          inputRevision: nextInputRevision,
+        };
+        let preparedRecord = buildPreparedShowRecord({ candidate: nextCandidate, shows: readCatalogRecords() });
+        let updateDiff = [];
+        const existing = candidate.existingShowId ? readCatalogRecords().find((show) => show.id === candidate.existingShowId) : null;
+        if (existing) {
+          const merged = mergePreparedWithExisting(preparedRecord, existing, { reviewerLocks: nextCandidate.lockedFields });
+          preparedRecord = merged.record;
+          updateDiff = merged.diff;
+          nextCandidate.lockedFields = merged.lockedFields;
+        }
+        const readiness = evaluateReadiness({ candidate: nextCandidate, preparedRecord });
+        readiness.updateDiff = updateDiff;
+        updated = store.updateCandidate(id, {
+          ...updates,
+          title: nextCandidate.title,
+          creatorName: nextCandidate.creatorName,
+          canonicalId: nextCandidate.canonicalId,
+          objective,
+          provenance,
+          lockedFields: nextCandidate.lockedFields,
+          inputRevision: nextInputRevision,
+          preparedRecord,
+          readiness,
+          status: readiness.ready ? "ready" : "needs-review",
+          reviewedAt: new Date().toISOString(),
+          reviewedBy: updates.reviewedBy || actor || candidate.reviewedBy,
+        });
+      }
+      const eventPayload = {};
+      ["status", "scopeStatus"].forEach((field) => {
+        if (Object.hasOwn(updates, field)) eventPayload[field] = updates[field];
+      });
+      if (eventEditedFields.length) eventPayload.editedFields = eventEditedFields;
+      if (Object.hasOwn(updates, "duplicateOfShowId")) eventPayload.duplicateOfShowIdUpdated = true;
+      if (Object.hasOwn(updates, "duplicateOfCandidateId")) eventPayload.duplicateOfCandidateIdUpdated = true;
+      if (cancelledJobs.length) eventPayload.cancelledJobIds = cancelledJobs.map((job) => job.id);
+      store.recordEvent(id, rawUpdates.details ? "details-edited" : "reviewed", actor || updates.reviewedBy || "", eventPayload);
+      return updated;
+    });
+
+    if (stageToCleanup?.stagedPath) await cleanupUnreferencedCoverStage(id, stageToCleanup);
     return updated;
   }
 
@@ -1716,7 +2019,20 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
 
   function acquirePublishLock() {
     fs.mkdirSync(stagingRoot, { recursive: true });
-    const lockPath = path.join(stagingRoot, "publish.lock");
+    let canonicalStagingRoot;
+    try {
+      canonicalStagingRoot = fs.realpathSync(stagingRoot);
+      const stagingRootStats = fs.lstatSync(canonicalStagingRoot);
+      if (!stagingRootStats.isDirectory() || stagingRootStats.isSymbolicLink() || fs.realpathSync(stagingRoot) !== canonicalStagingRoot) {
+        const unsafe = new Error("The import staging root changed during lock acquisition.");
+        unsafe.statusCode = 503;
+        throw unsafe;
+      }
+    } catch (error) {
+      error.statusCode ||= 503;
+      throw error;
+    }
+    const lockPath = path.join(canonicalStagingRoot, "publish.lock");
     try {
       const descriptor = fs.openSync(lockPath, "wx", 0o600);
       fs.closeSync(descriptor);
@@ -1768,8 +2084,17 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
         if (!settled && output.includes(readyMessage)) {
           settled = true;
           clearTimeout(timer);
+          let currentCanonicalStagingRoot = "";
+          try { currentCanonicalStagingRoot = fs.realpathSync(stagingRoot); } catch (_error) { /* fail closed below */ }
+          if (currentCanonicalStagingRoot !== canonicalStagingRoot) {
+            child.stdin.end();
+            const error = new Error("The import staging root changed during lock acquisition.");
+            error.statusCode = 503;
+            reject(error);
+            return;
+          }
           let releasePromise = null;
-          resolve(async () => {
+          const release = async () => {
             if (releasePromise) return releasePromise;
             releasePromise = new Promise((finish) => {
               if (child.exitCode !== null || child.signalCode !== null) {
@@ -1780,7 +2105,9 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
               child.stdin.end();
             });
             await releasePromise;
-          });
+          };
+          release.canonicalStagingRoot = canonicalStagingRoot;
+          resolve(release);
         }
       });
       child.stderr.on("data", (chunk) => { stderr = `${stderr}${chunk}`.slice(-1_000); });
@@ -1805,6 +2132,16 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
     });
   }
 
+  async function withPublisherLock(callback) {
+    if (typeof callback !== "function") throw new TypeError("Publisher lock requires a callback.");
+    const releaseLock = await acquirePublishLock();
+    try {
+      return await callback({ canonicalStagingRoot: releaseLock.canonicalStagingRoot });
+    } finally {
+      await releaseLock();
+    }
+  }
+
   async function publishCandidates(ids, actor = "", {
     batch = false,
     publicationTier = "",
@@ -1822,6 +2159,7 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
       throw error;
     }
     const releaseLock = await acquirePublishLock();
+    const canonicalStagingRoot = releaseLock.canonicalStagingRoot;
     let candidates = [];
     const hadSplitCatalog = fs.existsSync(path.join(staticRoot, "catalog-src"));
     const coverBackups = [];
@@ -1931,7 +2269,7 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
         if (candidate.coverStage?.ready && !candidate.coverStage.existing && record.cover === candidate.preparedRecord.cover) {
           const targetPath = path.join(staticRoot, record.cover);
           coverBackups.push({ targetPath, content: fs.existsSync(targetPath) ? fs.readFileSync(targetPath) : null });
-          stagedCoverChanges.push({ stage: candidate.coverStage, record });
+          stagedCoverChanges.push({ candidateId: candidate.id, stage: candidate.coverStage, record });
         }
         return record;
       });
@@ -1954,7 +2292,9 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
         candidates.forEach((candidate) => {
           const current = getCandidate(candidate.id);
           const expectedRevision = Number(expectedRevisions[candidate.id]);
-          if ((Object.keys(expectedRevisions).length && (!Number.isInteger(expectedRevision) || Number(current.inputRevision) !== expectedRevision)) ||
+          if (Number(current.inputRevision) !== Number(candidate.inputRevision) ||
+            candidateContentHash(current) !== candidateContentHash(candidate) ||
+            (Object.keys(expectedRevisions).length && (!Number.isInteger(expectedRevision) || Number(current.inputRevision) !== expectedRevision)) ||
             (expectedCandidateHashes[candidate.id] && candidateContentHash(current) !== expectedCandidateHashes[candidate.id]) ||
             (requireCurrentFactsReview && (!current.factsReviewedAt || Number(current.factsReviewedRevision) !== Number(current.inputRevision)))) {
             const error = new Error("Import candidate " + candidate.id + " changed while its publication transaction was being committed.");
@@ -1971,6 +2311,7 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
             status: "published", publishedShowId: showId, reviewedAt,
             reviewedBy: actor || candidate.reviewedBy || "authenticated-maintainer", lastError: "",
             preparedRecord: records.find((record) => record.id === showId) || candidate.preparedRecord,
+            coverStage: privateStagePath(candidate.coverStage),
           });
           const submissionIds = store.resolveSubmissionLinksForCandidate(candidate.id, showId, actor, reviewedAt);
           if (submissionIds.length > 0) store.recordEvent(candidate.id, "submission-resolved", actor || "authenticated-maintainer", { submissionIds, showId });
@@ -1986,6 +2327,9 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
       });
       databasePublicationCommitted = true;
       catalogTransaction.commit();
+      for (const { candidateId, stage } of stagedCoverChanges) {
+        await cleanupUnreferencedCoverStage(candidateId, stage, { publishLockHeld: true, expectedCanonicalStagingRoot: canonicalStagingRoot });
+      }
       return { candidates: published, showIds: records.map((record) => record.id), candidate: published[0], showId: records[0]?.id || "", buildCount: 1 };
     } catch (error) {
       if (!catalogTransaction) throw error;
@@ -2001,6 +2345,11 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
         }
       });
       await buildCatalog(staticRoot).catch(() => {});
+      if (error.code === "IMPORT_PUBLISHER_STALE_CANDIDATE" && !databasePublicationCommitted) {
+        for (const { candidateId, stage } of stagedCoverChanges) {
+          await cleanupUnreferencedCoverStage(candidateId, stage, { publishLockHeld: true, expectedCanonicalStagingRoot: canonicalStagingRoot });
+        }
+      }
       if (publicationStarted) {
         candidates.forEach((candidate) => {
           const current = getCandidate(candidate.id);
@@ -2011,6 +2360,8 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
       }
       throw error;
     } finally {
+      // Reclaim stages left unreferenced by overlapping preparations, including early precheck failures.
+      await cleanupOrphanedCoverStages({ publishLockHeld: true, expectedCanonicalStagingRoot: canonicalStagingRoot });
       await releaseLock();
     }
   }
@@ -2308,6 +2659,7 @@ function createImportService({ store, staticRoot, config = {}, fetchImpl = globa
     verifyExternalIdentityForMaintainer,
     waitForDiscoveryRun,
     waitForRun,
+    withPublisherLock,
   };
 }
 

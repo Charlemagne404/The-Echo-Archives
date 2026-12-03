@@ -570,6 +570,10 @@ test("isolated crawl test covers shared caching, concurrent catalogue reads, and
     assert.equal(bodyTooLarge.status, 413);
     await bodyTooLarge.arrayBuffer();
 
+    const guardWindowRemainingMs = 60_000 - (Date.now() % 60_000);
+    if (guardWindowRemainingMs < 10_000) {
+      await new Promise((resolve) => setTimeout(resolve, guardWindowRemainingMs + 1_000));
+    }
     const scrapeStarted = Date.now();
     for (let index = 0; index < 240; index += 1) {
       const showId = traversalIds[index % traversalIds.length];
@@ -578,7 +582,13 @@ test("isolated crawl test covers shared caching, concurrent catalogue reads, and
       const response = await postAnalytics(server.baseUrl, event, { ip: sourceIp });
       assert.equal(response.status, 204, `distributed source event ${index}`);
     }
-    const distributedScrapeElapsedMs = Date.now() - scrapeStarted;
+    const scrapeFinished = Date.now();
+    assert.equal(
+      Math.floor(scrapeFinished / 60_000),
+      Math.floor(scrapeStarted / 60_000),
+      "the integration sweep must stay within one analytics minute bucket",
+    );
+    const distributedScrapeElapsedMs = scrapeFinished - scrapeStarted;
 
     const googlebotEvent = makePageView({ id: "googlebot", showId: traversalIds.at(-1) });
     const googlebot = await postAnalytics(server.baseUrl, googlebotEvent, {

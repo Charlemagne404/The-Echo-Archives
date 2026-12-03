@@ -29,16 +29,28 @@ export function createMostPopularController({
   }
 
   function hasRenderedShowOrder() {
+    const visibleShows = getVisibleMostPopularShows();
     const renderedIds = Array.from(popularGrid.querySelectorAll(":scope > [data-podcast-id]"))
       .map((card) => card.dataset.podcastId || "");
     return (
-      renderedIds.length === mostPopularShows.length &&
-      renderedIds.every((showId, index) => showId === mostPopularShows[index]?.id)
+      renderedIds.length === visibleShows.length &&
+      renderedIds.every((showId, index) => showId === visibleShows[index]?.id)
     );
   }
 
+  function getVisibleMostPopularShows() {
+    if (state.homeViewMode !== "my-shows") return mostPopularShows;
+    const entriesById = state.libraryRuntimeState?.entriesById;
+    const allowedStatuses = state.libraryStatusFilters;
+    return mostPopularShows.filter((show) => {
+      const status = entriesById?.get(show.id)?.state;
+      return ["saved", "listening", "finished", "dropped"].includes(status) && allowedStatuses?.has(status);
+    });
+  }
+
   function renderMostPopularSection() {
-    if (mostPopularShows.length === 0) {
+    const visibleShows = getVisibleMostPopularShows();
+    if (visibleShows.length === 0) {
       popularGrid.textContent = "";
       if (onVisibilityChange(false, popularSection) !== true) {
         popularSection.hidden = true;
@@ -48,7 +60,7 @@ export function createMostPopularController({
 
     if (!hasRenderedShowOrder()) {
       popularGrid.textContent = "";
-      mostPopularShows.forEach((show, index) => {
+      visibleShows.forEach((show, index) => {
         popularGrid.appendChild(
           createMostPopularCard(show, {
             resultPositionBucket: index === 0 ? "1" : index < 4 ? "2-4" : "5-9",
@@ -57,16 +69,18 @@ export function createMostPopularController({
       });
     }
     syncMostPopularSectionVisibility();
-    void syncCommunityCardBadges(popularGrid, mostPopularShows);
+    void syncCommunityCardBadges(popularGrid, visibleShows);
   }
 
   function shouldShowMostPopularSection() {
     return (
-      mostPopularShows.length > 0 &&
+      getVisibleMostPopularShows().length > 0 &&
       !state.query &&
       getActiveFilterCount(state.filters) === 0 &&
       !state.selectedCollectionId &&
-      state.sortMode === "popular"
+      (state.homeViewMode === "my-shows"
+        ? state.librarySortMode === "recently-saved" || state.librarySortMode === "popular"
+        : state.sortMode === "popular")
     );
   }
 

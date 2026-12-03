@@ -186,28 +186,10 @@ test("complete launch maintenance is fail-fast, locked, pinned, and staged", () 
   assert.match(script, /CURRENT_ROLLBACK/);
   assert.match(script, /execute_current_rollback/);
 
-  const orderedStages = [
-    "run_stage preserve-baseline",
-    "run_stage fresh-database-backup",
-    "run_stage backup-unit-transition",
-    "run_stage caddy-origin-gate",
-    "run_stage caddy-upgrade",
-    "run_stage runtime-account",
-    "run_stage live-application",
-    "run_stage better-stack-heartbeat",
-    "run_stage offsite-restore-and-backup",
-    "run_stage ollama-upgrade",
-    "run_stage firewall-evidence",
-    "run_stage storage-evidence",
-    "run_stage deployment-rollback-invariant",
-    "run_stage final-verification",
-  ];
-  let previous = -1;
-  for (const stage of orderedStages) {
-    const index = script.indexOf(stage);
-    assert.ok(index > previous, `${stage} must follow the previous stage`);
-    previous = index;
-  }
+  const applyFunction = script.slice(script.indexOf("run_apply() {"), script.indexOf("main() {"));
+  assert.match(applyFunction, /Bundled host maintenance apply is disabled/);
+  assert.doesNotMatch(applyFunction, /run_stage /);
+  assert.doesNotMatch(applyFunction, /systemctl (?:start|enable|stop|restart)/);
 });
 
 test("complete launch maintenance validates artifacts and preserves rollback sources", () => {
@@ -239,7 +221,6 @@ test("complete launch maintenance validates artifacts and preserves rollback sou
   assert.match(script, /rollback_caddy_configuration/);
   assert.match(script, /rollback_caddy_upgrade/);
   assert.match(script, /validate-caddy-origin-semantics\.js/);
-  assert.match(script, /rollback_backup_automation/);
   assert.match(
     script,
     /systemctl reset-failed[\s\S]*echo-archives-offsite-backup\.service[\s\S]*echo-archives-local-monitor\.service/,
@@ -278,10 +259,6 @@ test("complete launch maintenance validates artifacts and preserves rollback sou
   assert.match(script, /rollback_backup_unit_transition/);
   assert.match(
     script,
-    /run_stage backup-unit-transition stage_backup_unit_transition/,
-  );
-  assert.match(
-    script,
     /systemctl reset-failed \\\s*echo-archives-offsite-backup\.service \\\s*echo-archives-local-monitor\.service/,
   );
   assert.match(
@@ -293,39 +270,16 @@ test("complete launch maintenance validates artifacts and preserves rollback sou
   assert.match(script, /resume_local_monitor_timer/);
   assert.match(script, /systemctl stop echo-archives-local-monitor\.timer/);
   assert.match(script, /systemctl start echo-archives-local-monitor\.timer/);
-  assert.match(
-    script,
-    /if \[\[ "\$\{BACKUP_MONITOR_FRESHNESS_DEFERRED\}" == "yes" \]\]; then\s*BACKUP_MONITOR_FRESHNESS_RECOVERED="yes"/,
-  );
-  assert.match(
-    script,
-    /local monitor did not pass after the verified off-site backup/,
-  );
-  assert.match(script, /off-site backup service did not finish successfully/);
-  assert.match(script, /off-site backup service retained a nonzero exit status/);
-  assert.match(script, /select-restic-success-snapshot\.js/);
-  assert.match(script, /--marker "\$\{OFFSITE_SUCCESS_MARKER\}"/);
-  assert.match(script, /restore_and_verify_snapshot_inventory/);
-  assert.match(script, /"\$\{snapshot_id\}:\$\{source_root\}"/);
-  assert.doesNotMatch(script, /\$\{restore_target\}\$\{source_root\}/);
-  assert.match(script, /expanded recovery verification will be established by the new backup/);
+  assert.doesNotMatch(script, /select-restic-success-snapshot\.js/);
+  assert.doesNotMatch(script, /restic restore/);
   assert.doesNotMatch(script, /restic (?:ls|dump)/);
   assert.match(script, /preserving the healthy running Echo process idempotently/);
   assert.doesNotMatch(
     script.slice(script.indexOf("stage_runtime_migration()"), script.indexOf("validate_live_health_file()")),
     /systemctl restart echo-archives\.service/,
   );
-  assertOrdered(script.slice(script.indexOf("stage_backup_restore()")), [
-    "systemctl stop echo-archives-offsite-backup.timer",
-    "off-site backup service is already active",
-    'complete-pi-backup-setup.sh" --apply',
-    "Pi backup readiness record was not refreshed by the verified backup",
-    "service_result=success",
-  ]);
-  assert.match(
-    script,
-    /local monitor remains pending because this failed stage did not publish a fresh off-site success marker/,
-  );
+  assert.doesNotMatch(script, /stage_backup_restore/);
+  assert.doesNotMatch(script, /rollback_backup_automation/);
   assert.match(
     script,
     /--output "\$\{homepage\}" https:\/\/echoarchives\.net\//,
@@ -595,7 +549,6 @@ test("complete launch maintenance does not mutate UFW or expose monitoring secre
   assert.doesNotMatch(script, /source \/etc\/echo-archives\/better-stack\.env/);
   assert.match(script, /parseHeartbeatUrl/);
   assert.match(script, /secret is absent; no drop-in was installed/);
-  assert.match(script, /No DNS, Cloudflare account, TLS policy, UFW rule/);
   assert.match(script, /run_remaining_stage_preflight/);
   assert.match(script, /Protocol version: TLSv1\.2/);
   assert.match(script, /Protocol version: TLSv1\.3/);

@@ -158,6 +158,19 @@ test("public catalogue artifacts retain Imported trust state without maintainer 
     metadata: {
       import: {
         pipelineVersion: "2",
+        identifiers: {
+          amazonMusicId: "amazon-public-id",
+          podcastGuid: "public-guid",
+          podcastIndexGuid: "legacy-public-guid",
+          rssUrl: "https://example.test/public-feed.xml",
+          appleCollectionId: "public-apple-id",
+          podcastIndexFeedId: "public-index-id",
+          feedRedirects: ["https://example.test/old-feed.xml", 42],
+          candidateId: "PRIVATE_IMPORT_CANDIDATE_ID",
+          sourceSubmissionId: "PRIVATE_SOURCE_SUBMISSION_ID",
+          sourceSubmissionIds: ["PRIVATE_SOURCE_SUBMISSION_ID"],
+          contactEmail: "PRIVATE_IMPORT_EMAIL@example.invalid",
+        },
         publication: { tier: "imported", publishedAt: "2026-08-13T10:00:00.000Z" },
         factualReview: { reviewedAt: "2026-08-13T11:00:00.000Z", reviewedBy: "Private Maintainer", inputRevision: 2 },
       },
@@ -184,9 +197,26 @@ test("public catalogue artifacts retain Imported trust state without maintainer 
   assert.equal(runtime.reviewStatus, "imported");
   assert.equal(runtime.metadata.import.publication.tier, "imported");
   assert.equal(runtime.metadata.import.factualReview.reviewedBy, undefined);
+  assert.deepEqual(runtime.metadata.import.identifiers, {
+    amazonMusicId: "amazon-public-id",
+    podcastGuid: "public-guid",
+    podcastIndexGuid: "legacy-public-guid",
+    rssUrl: "https://example.test/public-feed.xml",
+    appleCollectionId: "public-apple-id",
+    podcastIndexFeedId: "public-index-id",
+    feedRedirects: ["https://example.test/old-feed.xml"],
+  });
   assert.deepEqual(curatedRuntime.discovery, curated.discovery);
   assert.deepEqual(createSearchIndexRecord(curated).discovery, curated.discovery);
   assert.equal(snapshot.metrics.imported, 1);
+
+  for (const invalidIdentifiers of ["PRIVATE_IDENTIFIER_SENTINEL", ["PRIVATE_IDENTIFIER_SENTINEL"]]) {
+    const malformedIdentifiers = serializeRuntimeShow(createShowRecord({
+      metadata: { import: { identifiers: invalidIdentifiers } },
+    }));
+    assert.equal(malformedIdentifiers.metadata.import.identifiers, undefined);
+    assert.doesNotMatch(JSON.stringify(malformedIdentifiers), /PRIVATE_IDENTIFIER_SENTINEL/);
+  }
 });
 
 test("runtime evidence stays in its compact projection and keeps estimate qualifiers", () => {

@@ -264,18 +264,18 @@ test(`real ${browserName} Library API persists entries, ratings, preferences, im
     assert.deepEqual(preview.value.statusCounts, { saved: 0, listening: 0, finished: 1, dropped: 1, hidden: 1 });
     assert.deepEqual(preview.value.unknownCatalogueIds, ["arrived-between-preview-and-commit", "retired-show"]);
     assert.deepEqual(preview.value.sameIdConflicts, ["retired-show", "show-alpha"]);
-    assert.equal(preview.value.conflictRule, "imported-entry-replaces-local-entry");
+    assert.equal(preview.value.conflictRule, "existing-local-entry-wins");
     assert.equal(preview.value.operationMode, "merge");
     assert.equal(Object.hasOwn(preview.value, "personalDiscovery"), false);
     await call(second, "setState", "arrived-between-preview-and-commit", "saved");
     const merged = await call(first, "commitImport", preview.value.previewId);
     assert.equal(merged.ok, true);
     assert.deepEqual(merged.value.sameIdConflicts, ["arrived-between-preview-and-commit", "retired-show", "show-alpha"]);
-    assert.equal((await call(first, "getEntry", "show-alpha")).value.state, "finished");
-    assert.equal((await call(first, "getEntry", "show-alpha")).value.rating, 3);
-    assert.equal((await call(first, "getEntry", "retired-show")).value.titleSnapshot, "Earlier Title");
+    assert.equal((await call(first, "getEntry", "show-alpha")).value.state, "saved");
+    assert.equal((await call(first, "getEntry", "show-alpha")).value.rating, 4);
+    assert.equal((await call(first, "getEntry", "retired-show")).value.titleSnapshot, "Retired Signal");
     assert.equal((await call(first, "getEntry", "local-only")).value.state, "listening");
-    assert.equal((await call(first, "getEntry", "arrived-between-preview-and-commit")).value.state, "dropped");
+    assert.equal((await call(first, "getEntry", "arrived-between-preview-and-commit")).value.state, "saved", "an entry added locally after preview wins an ID conflict at commit");
     assert.equal((await call(first, "getPersonalDiscoveryEnabled")).value, true);
 
     const roundtrip = await call(first, "exportLibrary");

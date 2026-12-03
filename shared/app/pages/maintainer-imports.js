@@ -20,6 +20,7 @@ import {
   initializeAuthFlow,
   isAbortError,
   readImportFilters,
+  revealMaintainerDetail,
   renderSelectOptions,
   runMaintainerAction,
   setMaintainerViewState,
@@ -37,7 +38,7 @@ import { bindDiscoveryWorkspace } from "../maintainer-import/discovery-workspace
 import { bindImportBatchActions } from "../maintainer-import/batch-actions.js";
 import { bindImportCandidateActions } from "../maintainer-import/detail-actions.js";
 import { candidateApi } from "../maintainer-import/candidate-api.js";
-import { buildReviewPayload, collectSeedEntries, revealCompactDetail, waitForManagedImportRun } from "../maintainer-import/workflow.js";
+import { buildReviewPayload, collectSeedEntries, waitForManagedImportRun } from "../maintainer-import/workflow.js";
 import { bindElevationDesk } from "../maintainer-import/elevation.js";
 import { initializeMaintainerImportsReportPage } from "./maintainer-import-report.js";
 
@@ -248,7 +249,7 @@ export async function initializeMaintainerImportsPage() {
         api: candidateApi,
       });
 
-      if (focusDetail) revealCompactDetail(elements);
+      if (focusDetail) revealMaintainerDetail(elements);
     } catch (error) {
       if (isAbortError(error)) return;
       if (error instanceof MaintainerAuthError) {

@@ -4,13 +4,13 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const express = require("express");
 const { createBoundedHttpServer } = require("./lib/http-server");
+const { RuntimePageCache } = require("./lib/runtime-page-cache");
 const { recoverCatalogPublication, completeCatalogPublicationRecovery } = require("../tools/lib/catalog-publication-transaction");
 
 const config = require("./lib/config");
 const { createAccessObservability } = require("./lib/access-observability");
 const { loadArchiveContext } = require("./lib/ai/archive-context");
 const { loadCatalog, loadCollections } = require("./lib/catalog");
-const { hasRichReviewContent } = require("./lib/reviews");
 const { buildEntityGraphData } = require("./lib/entity-graph");
 const { createMaintainerAuth } = require("./lib/maintainer-auth");
 const { renderEntityPage } = require("./lib/entity-page-render");
@@ -32,6 +32,7 @@ const { createPopularityService } = require("./lib/popularity");
 const { createCommunityService } = require("./lib/services/community-service");
 const { createDataRetentionService } = require("./lib/services/data-retention-service");
 const { createImportService } = require("./lib/services/import-service");
+const { resolveRuntimeRoots } = require("./lib/runtime-roots");
 const { createEchoPublisher } = require("./lib/services/echo-publisher");
 const { createEchoPublisherControlServer } = require("./lib/services/echo-publisher-control");
 const { createCollectionService } = require("./lib/services/collection-service");
@@ -47,9 +48,16 @@ const { createCommunityRouter } = require("./lib/routes/community-routes");
 const { createMaintainerRouter } = require("./lib/routes/maintainer-routes");
 const { createSubmissionRouter } = require("./lib/routes/submission-routes");
 const { createPublishedListenerReviewRouter } = require("./lib/routes/published-listener-review-routes");
+const { createPublicDiscoveryService } = require("./lib/public-discovery-service");
+const { createPublicRateLimiter } = require("./lib/public-rate-limiter");
+const { createPublicApiRouter } = require("./lib/routes/public-api-routes");
+const { createPublicDistributionRouter } = require("./lib/routes/public-distribution-routes");
+const { createEmbedRouter } = require("./lib/routes/embed-routes");
+const { createMcpRouter } = require("./lib/routes/mcp-routes");
+const { buildArchiveResearchSnapshot, injectGrowthSnapshots } = require("./lib/archive-research");
+const { createPublicCatalogRouter } = require("./lib/routes/public-catalog-routes");
 const { loadSiteHelpContext } = require("./lib/ai/site-help");
 const { loadPublicPageKnowledge } = require("./lib/ai/archive-knowledge");
-const { buildRobotsTxt } = require("./lib/robots");
 const {
   markNegotiatedResponse,
   prefersMarkdown,
@@ -75,6 +83,7 @@ const {
   buildShowStructuredData,
   injectCollectionSummary,
   injectCollectionShowCards,
+  injectArchiveStats,
   injectJsonBootstrap,
   injectNoIndex,
   injectRuntimeSiteConfig,
@@ -101,6 +110,7 @@ const PUBLIC_ROOT_ASSETS = new Set([
   "submit.css",
   "maintainer.css",
   "detail.css",
+  "growth.css",
   "chat.css",
   "script.js",
   "sw.js",
@@ -133,6 +143,9 @@ const PUBLIC_ROUTE_REDIRECTS = new Map([
   ["/terms.html", "/terms"],
   ["/cookies.html", "/cookies"],
   ["/copyright.html", "/copyright"],
+  ["/developers.html", "/developers"],
+  ["/research.html", "/research"],
+  ["/press.html", "/press"],
 ]);
 
 const PUBLIC_PAGE_FILES = new Map([
@@ -151,12 +164,24 @@ const PUBLIC_PAGE_FILES = new Map([
   ["/terms", "terms.html"],
   ["/cookies", "cookies.html"],
   ["/copyright", "copyright.html"],
+  ["/developers", "developers.html"],
+  ["/research", "research.html"],
+  ["/press", "press.html"],
   ["/maintainer/submissions.html", "maintainer/submissions.html"],
   ["/maintainer/submissions/report.html", "maintainer/submissions/report.html"],
   ["/maintainer/imports.html", "maintainer/imports.html"],
   ["/maintainer/imports/report.html", "maintainer/imports/report.html"],
   ["/maintainer/collections.html", "maintainer/collections.html"],
   ["/maintainer/analytics.html", "maintainer/analytics.html"],
+]);
+
+const PUBLIC_DEVELOPER_DOC_FILES = new Map([
+  ["/docs/developers/API.md", "docs/developers/API.md"],
+  ["/docs/developers/FEEDS.md", "docs/developers/FEEDS.md"],
+  ["/docs/developers/EMBEDS.md", "docs/developers/EMBEDS.md"],
+  ["/docs/developers/MCP.md", "docs/developers/MCP.md"],
+  ["/docs/developers/DATA-REFERENCE.md", "docs/developers/DATA-REFERENCE.md"],
+  ["/docs/developers/openapi.json", "docs/developers/openapi.json"],
 ]);
 
 function normalizeSiteUrl(value = "") {
@@ -302,8 +327,12 @@ function buildStaticPageMetadata({ routePath, requestSiteUrl, manifestEntry }) {
 }
 
 async function startServer() {
-  const publicationRecovery = recoverCatalogPublication(config.STATIC_ROOT);
   config.validateConfig(config);
+  const publisherTargetConfig = { ...config };
+  const runtimeRoots = resolveRuntimeRoots(config.STATIC_ROOT, config.IMPORT_STAGING_ROOT);
+  config.STATIC_ROOT = runtimeRoots.staticRoot;
+  config.IMPORT_STAGING_ROOT = runtimeRoots.stagingRoot;
+  const publicationRecovery = recoverCatalogPublication(config.STATIC_ROOT);
   const { validateDiscoveryProps } = await import("../shared/app/discovery-analytics.js");
   const homePageConfig = await import("../shared/app/home-config.js");
   const publicPageManifest = config.SERVE_STATIC
@@ -450,6 +479,25 @@ async function startServer() {
   }
 
   await reloadState();
+  const publicDiscovery = createPublicDiscoveryService({
+    siteUrl: config.SITE_URL,
+    getShows: () => state.publicCatalog,
+    getPublicShows: () => state.publicRuntimeCatalog,
+    getCollections: () => state.collections,
+    getEntities: () => state.entities,
+    getEntityGraph: () => state.entityGraph,
+    getArchiveStats: () => state.archiveStats,
+    getSimilarityIndex: () => state.similarityIndex,
+  });
+  const publicApiRateLimiter = createPublicRateLimiter({ limit: 120, windowMs: 60000, apiVersion: "1" });
+  const publicMcpRateLimiter = createPublicRateLimiter({ limit: 60, windowMs: 60000 });
+  let openApiSpec = null;
+  try {
+    openApiSpec = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "docs", "developers", "openapi.json"), "utf8"));
+    openApiSpec.servers = [{ url: new URL(config.SITE_URL).origin }];
+  } catch (error) {
+    console.error(JSON.stringify({ level: "error", event: "public_openapi_unavailable", message: error.message || String(error) }));
+  }
   const database = openDatabase(config.DB_PATH);
   const analyticsStore = createAnalyticsStore({
     db: database,
@@ -549,17 +597,25 @@ async function startServer() {
     maxSummaryIds: config.COMMUNITY_SUMMARY_MAX_IDS,
     knownShowIds: new Set(state.publicCatalog.map((show) => show.id)),
   });
+  let publisherLockProvider = null;
   const dataRetentionService = createDataRetentionService({
     communityStore,
     rateLimitStore,
     submissionStore,
     analyticsStore,
+    importStore,
+    importRuntimeRoot: config.STATIC_ROOT,
+    withPublisherLock: (callback) => {
+      if (typeof publisherLockProvider !== "function") throw new Error("The importer publication lock is not available yet.");
+      return publisherLockProvider(callback);
+    },
     policy: {
       communityAbuseRetentionDays: config.COMMUNITY_ABUSE_RETENTION_DAYS,
       communityProfileMetadataRetentionDays: config.COMMUNITY_PROFILE_METADATA_RETENTION_DAYS,
       communityOrphanProfileRetentionDays: config.COMMUNITY_ORPHAN_PROFILE_RETENTION_DAYS,
       submissionNetworkDataRetentionDays: config.SUBMISSION_NETWORK_DATA_RETENTION_DAYS,
       submissionPersonalDataRetentionDays: config.SUBMISSION_PERSONAL_DATA_RETENTION_DAYS,
+      importSubmissionCopyRetentionEnabled: config.IMPORT_SUBMISSION_COPY_RETENTION_ENABLED,
       analyticsRetentionDays: config.ANALYTICS_RETENTION_DAYS,
       rateLimitWindows: {
         chat: config.CHAT_RATE_LIMIT_WINDOW_MS,
@@ -569,9 +625,12 @@ async function startServer() {
       },
     },
   });
-  function runDataRetention() {
+  let dataRetentionRunInProgress = false;
+  async function runDataRetention() {
+    if (dataRetentionRunInProgress) return;
+    dataRetentionRunInProgress = true;
     try {
-      const result = dataRetentionService.run();
+      const result = await dataRetentionService.run();
       const rateLimitRows = Object.values(result.rateLimitRowsPruned).reduce((sum, count) => sum + count, 0);
       const totalRows = rateLimitRows +
         result.community.abuseRowsPruned +
@@ -582,9 +641,14 @@ async function startServer() {
         result.submissions.networkRowsRedacted +
         result.submissions.submissionsDeleted +
         result.submissions.publishedSubmissionRowsRedacted +
+        result.submissions.idempotencyRowsExpired +
+        result.submissions.idempotencyRowsRedacted +
+        result.importCopies.redactedCandidates +
         result.analytics.eventsDeleted +
         result.analytics.visitorsDeleted;
-      if (totalRows > 0) {
+      const importerCleanupDeferred = result.importCopies.skippedReason
+        && result.importCopies.skippedReason !== "disabled";
+      if (totalRows > 0 || importerCleanupDeferred) {
         console.log(JSON.stringify({ level: "info", event: "privacy_retention_cleanup", result }));
       }
     } catch (error) {
@@ -593,11 +657,10 @@ async function startServer() {
         event: "privacy_retention_cleanup_failed",
         error: error.message || String(error),
       }));
+    } finally {
+      dataRetentionRunInProgress = false;
     }
   }
-  runDataRetention();
-  const dataRetentionTimer = setInterval(runDataRetention, config.DATA_RETENTION_CLEANUP_INTERVAL_MS);
-  dataRetentionTimer.unref();
   async function syncLiveCatalogState() {
     await reloadState();
     analyticsStore.setCollections(state.collections);
@@ -621,13 +684,17 @@ async function startServer() {
     config,
     onPublished: refreshCollectionsForCatalogChange,
   });
+  publisherLockProvider = importService.withPublisherLock;
+  runDataRetention();
+  const dataRetentionTimer = setInterval(runDataRetention, config.DATA_RETENTION_CLEANUP_INTERVAL_MS);
+  dataRetentionTimer.unref();
   const echoPublisher = createEchoPublisher({
     service: importService,
     store: importStore,
-    staticRoot: config.STATIC_ROOT,
-    config,
+    staticRoot: publisherTargetConfig.STATIC_ROOT,
+    config: publisherTargetConfig,
     getLiveCatalog: () => state.publicCatalog,
-    enforceProductionTarget: config.DEPLOYMENT_ENV === "production",
+    enforceProductionTarget: publisherTargetConfig.DEPLOYMENT_ENV === "production",
   });
   const publisherControl = config.DEPLOYMENT_ENV === "production"
     ? createEchoPublisherControlServer({ publisher: echoPublisher })
@@ -817,6 +884,26 @@ async function startServer() {
     next();
   });
 
+  app.use("/api/v1", createPublicApiRouter({
+    discovery: publicDiscovery,
+    rateLimiter: publicApiRateLimiter,
+    openApiSpec,
+    siteUrl: config.SITE_URL,
+  }));
+  app.use(createPublicDistributionRouter({
+    discovery: publicDiscovery,
+    getShows: () => state.publicCatalog,
+    getCollections: () => state.collections,
+    siteUrl: config.SITE_URL,
+  }));
+  app.use("/embed", createEmbedRouter({ discovery: publicDiscovery, getCollections: () => state.collections, siteUrl: config.SITE_URL }));
+  app.use("/mcp", createMcpRouter({
+    discovery: publicDiscovery,
+    siteUrl: config.SITE_URL,
+    rateLimiter: publicMcpRateLimiter,
+    localDevelopment: ["development", "test"].includes(config.DEPLOYMENT_ENV),
+  }));
+
   app.get("/api/health", (_req, res) => {
     res.set("Cache-Control", "no-store");
     return sendHealth(res);
@@ -994,89 +1081,24 @@ async function startServer() {
     });
   }
 
-  app.get("/sitemap.xml", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=3600, stale-while-revalidate=3600");
-    res.type("application/xml").send(state.sitemapDocuments.get("sitemap.xml"));
-  });
-
-  app.get(/^\/sitemap-[1-9]\d*\.xml$/, (req, res) => {
-    const xml = state.sitemapDocuments.get(req.path.slice(1));
-    if (!xml) { res.set("Cache-Control", "no-store").status(404).end(); return; }
-    res.set("Cache-Control", "public, max-age=3600, stale-while-revalidate=3600");
-    res.type("application/xml").send(xml);
-  });
-
-  app.get("/robots.txt", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=3600, stale-while-revalidate=3600");
-    res.type("text/plain").send(buildRobotsTxt({ siteUrl: config.SITE_URL, isStaging: config.IS_STAGING }));
-  });
-
-  app.get("/data/shows.json", (_req, res) => {
-    res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-    setPublicCacheHeaders(_req, res, { version: state.showsVersion });
-    res.json(state.publicRuntimeCatalog);
-  });
-
-  app.get("/data/reviews/:showId.json", (req, res) => {
-    res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-    const show = state.showById.get(req.params.showId);
-    if (!show || show.reviewStatus !== "full-review" || !hasRichReviewContent(show)) {
-      res.set({ "Cache-Control": "no-store", "CDN-Cache-Control": "no-store" });
-      return res.status(404).json({ error: "Not found." });
-    }
-
-    const review = {
-      archiveTake: show.archiveTake,
-      ...(show.reviewPublishedAt ? { publishedAt: show.reviewPublishedAt } : {}),
-      spoilerFreeReview: show.spoilerFreeReviewParagraphs || [],
-      thoughts: show.thoughtsParagraphs || [],
-      quote: show.quote || { text: "", attribution: "" },
-    };
-    setPublicCacheHeaders(req, res, { version: hashPublicData(review) });
-    return res.json(review);
-  });
-
-  app.get("/data/archive-stats.json", (req, res) => {
-    res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-    setPublicCacheHeaders(req, res, { version: state.archiveStatsVersion });
-    res.json(state.archiveStats);
-  });
-
-  app.get("/data/archive.json", (req, res) => {
-    res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-    setPublicCacheHeaders(req, res);
-    res.json(state.publicReferenceManifest);
-  });
-
-  app.get("/data/collections.json", (req, res) => {
-    res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-    setPublicCacheHeaders(req, res, { version: state.collectionsVersion });
-    res.json(state.collections);
-  });
-
-  app.get("/data/entities.json", (req, res) => {
-    res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-    setPublicCacheHeaders(req, res);
-    res.json(state.entities);
-  });
-
-  app.get("/data/entity-graph.json", (req, res) => {
-    res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-    setPublicCacheHeaders(req, res);
-    res.json(state.entityGraph);
-  });
-
-  app.get("/data/search-index.json", (req, res) => {
-    res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-    setPublicCacheHeaders(req, res, { version: state.searchIndexVersion });
-    res.json(state.publicSearchIndex);
-  });
-
-  app.get("/data/runtime-evidence.json", (req, res) => {
-    res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-    setPublicCacheHeaders(req, res, { version: state.runtimeEvidenceVersion });
-    res.json(state.runtimeEvidence);
-  });
+  app.use(createPublicCatalogRouter({
+    catalog: {
+      getSitemapDocument: (name) => state.sitemapDocuments.get(name),
+      getShows: () => ({ payload: state.publicRuntimeCatalog, version: state.showsVersion }),
+      getShowById: (showId) => state.showById.get(showId),
+      getArchiveStats: () => ({ payload: state.archiveStats, version: state.archiveStatsVersion }),
+      getArchiveManifest: () => state.publicReferenceManifest,
+      getCollections: () => ({ payload: state.collections, version: state.collectionsVersion }),
+      getEntities: () => state.entities,
+      getEntityGraph: () => state.entityGraph,
+      getSearchIndex: () => ({ payload: state.publicSearchIndex, version: state.searchIndexVersion }),
+      getRuntimeEvidence: () => ({ payload: state.runtimeEvidence, version: state.runtimeEvidenceVersion }),
+    },
+    siteUrl: config.SITE_URL,
+    isStaging: config.IS_STAGING,
+    setPublicCacheHeaders,
+    hashPublicData,
+  }));
 
   app.use(
     "/api/chat",
@@ -1142,6 +1164,7 @@ async function startServer() {
 
   if (config.SERVE_STATIC) {
     const runtimePrerenderCache = new Map();
+    const publicPageRenderCache = new RuntimePageCache({ maxEntries: 160, maxBytes: 16 * 1024 * 1024 });
 
     function readPublicPageTemplate(fileName) {
       return fs.readFileSync(path.join(config.STATIC_ROOT, fileName), "utf8");
@@ -1279,10 +1302,16 @@ async function startServer() {
         return sendMarkdown(res, markdown);
       }
 
-      let rendered = renderEntityPage(readPublicPageTemplate("creators.html"), { entity, entities: state.entities, shows: state.publicCatalog, collections: state.collections, siteUrl: config.SITE_URL, query, entityType, sort });
+      publicPageRenderCache.retainRevision(state.publicDataRevision);
+      const renderKey = `${state.publicDataRevision}:${JSON.stringify(["entity", entity?.id || "directory", query, entityType, sort])}`;
+      let rendered = publicPageRenderCache.get(renderKey);
+      if (rendered === undefined) {
+        rendered = renderEntityPage(readPublicPageTemplate("creators.html"), { entity, entities: state.entities, shows: state.publicCatalog, collections: state.collections, siteUrl: config.SITE_URL, query, entityType, sort });
+        if (isNoIndex) rendered = injectNoIndex(rendered, { follow: true });
+        publicPageRenderCache.set(renderKey, rendered);
+      }
       if (isNoIndex) {
         res.set("X-Robots-Tag", "noindex, follow, noarchive");
-        rendered = injectNoIndex(rendered, { follow: true });
       }
       const shareCached = setPublicHtmlCacheHeaders(req, res, {
         eligible: entity ? isIndexableEntity(entity, state.publicCatalog) : !query && !entityType && !sort,
@@ -1502,28 +1531,23 @@ async function startServer() {
       }
 
       const template = readPublicPageTemplate("show.html");
-      let rendered = injectPageMetadata(
-        injectShowRootContent(
-          template,
-          createShowPageMarkup(
-            show,
-            showMap,
-            state.collections,
-            publishedListenerReviewService.getPublicReviewPage(show.id, { page: 1, pageSize: 1 }),
-            state.similarityIndex,
-          ),
-        ),
-        buildShowPageMetadata({
+      const reviewData = publishedListenerReviewService.getPublicReviewPage(show.id, { page: 1, pageSize: 1 });
+      publicPageRenderCache.retainRevision(state.publicDataRevision);
+      const renderKey = `${state.publicDataRevision}:show:${show.id}:${hashPublicData(reviewData)}`;
+      let rendered = publicPageRenderCache.get(renderKey);
+      if (rendered === undefined) {
+        rendered = injectPageMetadata(
+          injectShowRootContent(template, createShowPageMarkup(show, showMap, state.collections, reviewData, state.similarityIndex)),
+          buildShowPageMetadata({ siteUrl: config.SITE_URL, show }),
+        );
+        rendered = injectStructuredData(rendered, buildShowStructuredData({
           siteUrl: config.SITE_URL,
           show,
-        }),
-      );
-      rendered = injectStructuredData(rendered, buildShowStructuredData({
-        siteUrl: config.SITE_URL,
-        show,
-        collections: state.collections,
-      }));
-      rendered = injectJsonBootstrap(rendered, "showBootstrap", serializeRuntimeShow(show));
+          collections: state.collections,
+        }));
+        rendered = injectJsonBootstrap(rendered, "showBootstrap", serializeRuntimeShow(show));
+        publicPageRenderCache.set(renderKey, rendered);
+      }
 
       const shareCached = setPublicHtmlCacheHeaders(req, res, { negotiatedMarkdown: prefersMarkdown(req.get("accept")) });
       return res.type("html").send(applyRuntimeSiteConfig(rendered, shareCached ? "" : req.cspNonce));
@@ -1549,6 +1573,16 @@ async function startServer() {
       return res.redirect(301, buildShowPath(show.id));
     });
 
+    PUBLIC_DEVELOPER_DOC_FILES.forEach((fileName, routePath) => {
+      app.get(routePath, (_req, res) => {
+        res.set({
+          "Cache-Control": "public, max-age=300, stale-while-revalidate=900",
+          "X-Robots-Tag": "noindex, nofollow, noarchive",
+        });
+        return res.sendFile(fileName, { root: config.STATIC_ROOT });
+      });
+    });
+
     PUBLIC_PAGE_FILES.forEach((fileName, routePath) => {
       app.get(routePath, (req, res) => {
         if (routePath !== "/" && req.path !== routePath) {
@@ -1571,6 +1605,10 @@ async function startServer() {
         }
         if (manifestEntry.noIndex) {
           res.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+        }
+        if (routePath === "/developers") {
+          const policy = res.get("Content-Security-Policy") || "";
+          res.set("Content-Security-Policy", policy.replace("frame-src https://challenges.cloudflare.com", "frame-src 'self' https://challenges.cloudflare.com"));
         }
 
         const isFilteredDiscoveryPage = ["/", "/collections"].includes(routePath) && Object.keys(req.query).length > 0;
@@ -1634,6 +1672,16 @@ async function startServer() {
             shows: state.publicCatalog,
             collections: state.collections,
           }));
+        } else if (["/research", "/press"].includes(routePath)) {
+          const snapshot = buildArchiveResearchSnapshot({
+            shows: state.publicCatalog,
+            collections: state.collections,
+            entities: state.entities,
+            entityGraph: state.entityGraph,
+          });
+          rendered = injectGrowthSnapshots(rendered, snapshot);
+        } else if (routePath === "/for-creators") {
+          rendered = renderRuntimePrerender(fileName, rendered, (template) => injectArchiveStats(template, state.archiveStats));
         }
         if (isFilteredDiscoveryPage) {
           rendered = injectNoIndex(rendered, { follow: true });

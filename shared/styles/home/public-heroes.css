@@ -185,6 +185,23 @@
     padding: 18px 16px 14px;
   }
 
+  .home-page .collections-hero-panel,
+  .home-page .help-center-hero-panel,
+  .home-page .creators-hero-panel,
+  .home-page .submit-hero-panel {
+    padding: 22px 18px 14px;
+  }
+
+  .home-page .collections-hero-copy h1,
+  .home-page.help-center-page .help-center-hero-copy h1,
+  .home-page .creators-hero-copy h1,
+  .home-page .submit-hero-copy h1 {
+    max-width: 15ch;
+    font-size: clamp(2.18rem, 8.6vw, 2.8rem);
+    line-height: 1.02;
+    letter-spacing: -0.055em;
+  }
+
   .collections-hero-actions .collections-primary-action,
   .collections-hero-actions .collections-secondary-action,
   .creator-hero-actions .about-cta,
@@ -241,8 +258,8 @@
 
   .about-page .about-hero-panel .hero-copy h1 {
     max-width: 12ch;
-    font-size: clamp(2.8rem, 11vw, 3.9rem);
-    line-height: 0.98;
-    letter-spacing: -0.062em;
+    font-size: clamp(2.18rem, 8.6vw, 2.8rem);
+    line-height: 1.02;
+    letter-spacing: -0.055em;
   }
 }

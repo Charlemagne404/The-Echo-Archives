@@ -4,13 +4,13 @@
   "totalShows": 752,
   "publishedShows": 752,
   "draftShows": 0,
-  "fullReviews": 8,
+  "fullReviews": 9,
   "spotlightReviews": 0,
-  "indexedOnly": 227,
+  "indexedOnly": 226,
   "imported": 517,
   "plannedReviews": 0,
   "collections": 54,
-  "reviewCompanions": 8,
+  "reviewCompanions": 9,
   "creatorVerified": 0,
   "withRss": 746,
   "missingObjectiveSources": 0,
@@ -29,7 +29,7 @@
         "pass": true
       },
       "fullReviews": {
-        "actual": 8,
+        "actual": 9,
         "target": 7,
         "pass": true
       },
@@ -301,12 +301,13 @@
       "eligibleShows": [
         "impact-winter",
         "oz-9",
-        "ars-paradoxica",
         "the-white-vault",
         "midnight-burger",
         "derelict",
         "tower-4",
-        "welcome-to-night-vale"
+        "the-left-right-game",
+        "edict-zero-fis",
+        "dark-woods"
       ],
       "gaps": [],
       "blockingErrors": []

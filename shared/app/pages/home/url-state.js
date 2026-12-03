@@ -76,7 +76,8 @@ export function buildBrowseUrlState(state, location = window.location) {
     nextParams.delete(groupId);
   });
 
-  const currentDiscoveryIntent = state.discoveryIntent?.query === state.query ? state.discoveryIntent : null;
+  const includeSearchInUrl = state.homeViewMode !== "my-shows";
+  const currentDiscoveryIntent = includeSearchInUrl && state.discoveryIntent?.query === state.query ? state.discoveryIntent : null;
   if (currentDiscoveryIntent) {
     const discoveryUrl = discoveryUrlState.serializePublicUrlState(currentDiscoveryIntent, {
       pathname: location.pathname,
@@ -85,7 +86,7 @@ export function buildBrowseUrlState(state, location = window.location) {
     discoveryParams.forEach((value, name) => {
       if (!nextParams.getAll(name).includes(value)) nextParams.append(name, value);
     });
-  } else if (state.query) {
+  } else if (includeSearchInUrl && state.query) {
     nextParams.set("q", state.query);
   }
 
@@ -93,7 +94,7 @@ export function buildBrowseUrlState(state, location = window.location) {
     nextParams.set("collection", state.selectedCollectionId);
   }
 
-  if (state.query && !state.discoveryIntent && !nextParams.has("q")) {
+  if (includeSearchInUrl && state.query && !state.discoveryIntent && !nextParams.has("q")) {
     nextParams.set("q", state.query);
   }
 

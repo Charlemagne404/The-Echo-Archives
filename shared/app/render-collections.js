@@ -241,15 +241,7 @@ export function createCollectionDirectoryCard(collection, shows, { compact = fal
   meta.className = "collections-card-meta";
   meta.textContent = getCollectionMetaLabel(collection, shows);
 
-  const actions = document.createElement("div");
-  actions.className = "collection-directory-actions";
-
-  const collectionLink = document.createElement("span");
-  collectionLink.className = "collection-action";
-  collectionLink.textContent = "Open collection";
-
-  actions.append(collectionLink);
-  article.append(cover, label, title, description, meta, createCollectionIntentTagList(collection, compact ? 3 : 999), actions);
+  article.append(cover, label, title, description, meta, createCollectionIntentTagList(collection, compact ? 3 : 999));
   return article;
 }
 
