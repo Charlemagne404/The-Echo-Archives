@@ -69,6 +69,13 @@ other setting, refuses symlinks/non-regular files, and prints only the two
 disk thresholds:
 
 ```bash
+MONITOR_BACKUP_DIR="/var/backups/echo-archives/host-tools/monitor-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+sudo install -d -o root -g root -m 0700 "$MONITOR_BACKUP_DIR"
+sudo test -f /usr/local/lib/echo-archives/check-echo-archives-production.sh
+sudo test ! -L /usr/local/lib/echo-archives/check-echo-archives-production.sh
+sudo install -o root -g root -m 0600 \
+  /usr/local/lib/echo-archives/check-echo-archives-production.sh \
+  "$MONITOR_BACKUP_DIR/check-echo-archives-production.sh.before"
 sudo install -o root -g echo-archives -m 0750 \
   "$REPO/deploy/check-echo-archives-production.sh" \
   /usr/local/lib/echo-archives/check-echo-archives-production.sh
