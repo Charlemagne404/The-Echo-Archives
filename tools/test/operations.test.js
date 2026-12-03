@@ -1189,7 +1189,7 @@ test("release cleanup refuses to retain fewer than eight releases", () => {
       "bash",
       [
         "-c",
-        'set -Eeuo pipefail; export DEPLOY_ROOT="$2/deploy-root"; source "$1" help >/dev/null; cleanup_releases 7 false',
+        'set -Eeuo pipefail; export DEPLOY_ROOT="$2/deploy-root"; source "$1" help >/dev/null; require_common_commands() { :; }; cleanup_releases 7 false',
         "release-cleanup-floor-fixture",
         path.join(ROOT, "deploy/echo"),
         fixtureRoot,
