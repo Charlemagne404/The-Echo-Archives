@@ -6,7 +6,7 @@
 
 - Verified starting release: `62b57b9fc1d25c2557652d8799e87fc445897308`.
 - Remediation candidate SHA: `57686e860890112cd3daa8561215456a5671684b` (PR #14 merge commit; hosted verification passed).
-- Main at the latest merged checkpoint before this evidence update: `dcbf1b6f0b522a68cb330941cf0dfb5332126faf` (PR #18 merge). The cleanup retry code is operational tooling; it is not the application release SHA.
+- Main at the latest merged checkpoint: `55ea890931c5b1117ca245e55a16878060d821c6` (PR #19 host-evidence merge). The cleanup retry code is operational tooling; it is not the application release SHA.
 - The separate host staging deployment must use that merged SHA. Promotion to production is prohibited in this operation.
 
 ## Verified implementation
@@ -23,15 +23,17 @@
 
 These results verify source behavior in isolated local tests. They do not prove host installation, isolation, restoration, or production configuration.
 
+PR #20's fresh-staging installer and recovery changes have since passed the focused staging/isolation suite (**40/40**), page generation, shell parsing, and `git diff --check` in the isolated worktree. That follow-up commit is not yet hosted-verified or installed on the host.
+
 ## Open host gates
 
-1. Root filesystem remains 78% used (346 GiB used, 99 GiB available) after removing 22 obsolete release directories (about 13.85 GiB), npm/pip caches, and the reviewed root cleanup. The owner-run apply removed no further runtime directories because remaining candidates contain unique or unverifiable mutable data; apt cache is now 20 KiB. The unchanged monitor reports `Result=success`, `ExecMainStatus=0`, and public production health is healthy. Usage still misses the below-75% objective. The remaining large areas are `/home/charlie/.cache` (17 GiB, including Playwright 6.0 GiB, Midas reliability 5.3 GiB, Codex runtimes 1.9 GiB, and UV 1.5 GiB), `/tmp` (23 GiB, including Atlas recovery and distinct verification/work trees), and the system journal (2.0 GiB at its configured 2 GiB cap and 60-day retention). These caches, worktrees, journal, 4.4 GiB preflight material, and backups were preserved. No additional safe cleanup candidate is established.
+1. Root filesystem remains 78% used (346 GiB used, 99 GiB available) after removing 22 obsolete release directories (about 13.85 GiB), npm/pip caches, and the reviewed root cleanup. The owner-run apply removed no further runtime directories because remaining candidates contain unique or unverifiable mutable data; apt cache is now 20 KiB. The unchanged monitor reports `Result=success`, `ExecMainStatus=0`, and public production health is healthy. Usage still misses the below-75% objective by about 12.6 GiB. The remaining large areas are `/srv/echo-archives/runtime` (16 GiB), releases (7.1 GiB), protected preflight (4.4 GiB), `/tmp` (23 GiB), `~/.cache` (17 GiB), and `~/.codex` (6.0 GiB). These runtime trees, worktrees, project/Codex caches, journal (2.0 GiB per `journalctl`, 2.5 GiB allocated), and backups were preserved. Seven disabled Snap revision files total 432.2 MiB, but removal creates a retained data/config snapshot, so net reclamation is unknown; bypassing the snapshot was not authorized. None were removed; no other large source was verified safe. See [operational evidence](./OPERATIONAL-EVIDENCE.md) for the itemized storage sizes and risk notes.
 2. Production and staging still share the `echo-archives` account. Staging retains baseline `ProtectSystem=strict` and a read-only release mount, but has no production `InaccessiblePaths`, `PrivateNetwork`, or `PrivateIPC` boundary. Its five-minute `privacy_retention_cleanup` job runs; aggregate log summaries report 34 profile-metadata redactions and zero submission or analytics event/visitor deletions. Staging data provenance remains unverified. No host isolation test or exact-release staging deployment was run.
 3. No isolated local or offsite application restore drill was run. At the 16:28 CET monitor run, the local backup was 13.15 hours old, integrity `ok`, with zero FK violations. The 04:05 CET Restic job checked repository integrity and verified selected database and catalogue files, with retention disabled; this is not an application restore. Observed backup-point ages were 13.15h local and about 12.4h offsite, while application RTO remains unmeasured. Production detailed health reports Discord integration enabled and running; analytics, authentication, and retention flags still need redacted inspection.
 4. Effective production configuration remains unread. Its credential values must stay redacted. Analytics/popularity/integration flags and retention safeguards must be recorded before staging acceptance.
 5. Startup migration, transaction recovery, catalogue overlay preservation, memory/database growth, restart, and rollback have not been rehearsed on host staging.
 
-See the [OL-01–OL-14 remediation register](./REMEDIATION-REGISTER.md) for per-issue dispositions and the [privileged operator handoff](./PRIVILEGED-OPERATOR-HANDOFF.md) for the consolidated reviewed host batch.
+The operator explicitly directed this operation to stop after storage verification; no staging installation or deployment was run after that instruction. See the [OL-01–OL-14 remediation register](./REMEDIATION-REGISTER.md) for per-issue dispositions and the [privileged operator handoff](./PRIVILEGED-OPERATOR-HANDOFF.md) for the consolidated reviewed host batch.
 
 ## Decisions and recommendations
 
@@ -42,4 +44,4 @@ See the [OL-01–OL-14 remediation register](./REMEDIATION-REGISTER.md) for per-
 
 ## Deployment instruction
 
-Use the reviewed storage cleanup in [the operator handoff](./PRIVILEGED-OPERATOR-HANDOFF.md) to compare and prune only duplicate inactive runtime snapshots; require disk use below 75% and the unchanged monitor green before staging deployment. Then install staging isolation, deploy the exact application release SHA `57686e860890112cd3daa8561215456a5671684b` only to staging, perform the real local/offsite restore drills, and complete the staged rehearsal and rollback. Never run production promotion commands.
+After the owner resumes the operation, identify a verifiable source for the remaining disk headroom; the disabled-Snap files are not treated as net reclamation because removal snapshots data. Require disk use below 75% and the unchanged monitor green before staging deployment. Then install staging isolation, deploy the exact application release SHA `57686e860890112cd3daa8561215456a5671684b` only to staging, perform the real local/offsite restore drills, and complete the staged rehearsal and rollback. Never run production promotion commands.
