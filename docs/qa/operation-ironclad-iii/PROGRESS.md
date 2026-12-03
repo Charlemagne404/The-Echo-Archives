@@ -64,3 +64,10 @@ The repository remediations are merged and hosted verification passed. The opera
 - The sanitized backup monitor record now reports age 11.99 hours, integrity `ok`, and zero foreign-key violations. It is too old for the six-hour restore-drill freshness gate; no online backup was started while disk use remains above 75%.
 - Local detailed health reports production Discord integration enabled and running. The rest of the effective production configuration still needs protected, redacted inspection.
 - These were read-only checks. No production configuration, data, services, or release pointers changed. The owner-approved Library policy remains preserving historical aggregates, keeping new Library analytics disabled, and making no scoring or deletion change.
+
+## 2026-12-03 — Backup verification and host recheck
+
+- The 16:05:50 CET local monitor run passed at the unchanged threshold. Root usage remained 79% with 96 GiB available; `sudo -n` still requires an interactive password.
+- The monitor's redacted local-backup result reports source age 12.77h, integrity `ok`, zero FK violations, and 760 catalogue records. It is older than the six-hour restore-drill source gate.
+- The offsite backup service last completed at 04:05 CET. Its journal records a Restic repository integrity check and byte-for-byte restore verification of selected database and `publication/data/archive-stats.json` files. Retention was disabled. This is real selected-file verification, not the required isolated local/offsite application restore. The observed backup-point ages are about 12.77h local and 12h offsite; application RTO remains unmeasured.
+- Production remained healthy on PID 3859 and its existing release; staging remained healthy on PID 3863 and its old shared-account release. No services or live data/configuration changed.
