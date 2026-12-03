@@ -1117,7 +1117,10 @@ function migrate(db) {
   runMigrations();
 }
 
-function openDatabase(dbPath, { synchronous = process.env.SQLITE_SYNCHRONOUS } = {}) {
+function openDatabase(dbPath, {
+  synchronous = process.env.SQLITE_SYNCHRONOUS,
+  onMigrationsComplete,
+} = {}) {
   const synchronousMode = resolveSynchronousMode(synchronous);
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new Database(dbPath);
@@ -1126,7 +1129,10 @@ function openDatabase(dbPath, { synchronous = process.env.SQLITE_SYNCHRONOUS } =
   db.pragma(`synchronous = ${synchronousMode}`);
   db.pragma("busy_timeout = 5000");
   try {
+    const migrationStartedAt = process.hrtime.bigint();
     migrate(db);
+    const migrationLockDurationMs = Number(process.hrtime.bigint() - migrationStartedAt) / 1_000_000;
+    if (typeof onMigrationsComplete === "function") onMigrationsComplete(migrationLockDurationMs);
     // better-sqlite3 waits synchronously: a long competing maintenance writer
     // must not stall every public request on this process's event loop.
     // Startup migration retains the larger allowance above.

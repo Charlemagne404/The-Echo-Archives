@@ -374,6 +374,23 @@ function assertDatabaseIntegrity(db) {
   assert.deepEqual(db.pragma("foreign_key_check"), []);
 }
 
+test("database startup reports the duration of its migration transaction when requested", () => {
+  const root = createTempRoot("migration-duration");
+  const durations = [];
+  let db;
+  try {
+    db = openDatabase(path.join(root, "community.sqlite"), {
+      onMigrationsComplete: (durationMs) => durations.push(durationMs),
+    });
+    assert.equal(durations.length, 1);
+    assert.equal(Number.isFinite(durations[0]), true);
+    assert.ok(durations[0] >= 0);
+  } finally {
+    db?.close();
+    cleanupRoot(root);
+  }
+});
+
 function sqliteNames(db, type) {
   return new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = ?").pluck().all(type));
 }

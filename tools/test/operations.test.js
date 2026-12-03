@@ -4,6 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
 const test = require("node:test");
+const { summarizeEffectiveConfig } = require("../../deploy/effective-config-report");
 
 const ROOT = path.resolve(__dirname, "../..");
 const BACKEND_ROOT = path.join(ROOT, "backend");
@@ -351,14 +352,22 @@ test("deployment shell scripts parse and preserve the required safety order", (c
     "deploy/preflight.sh",
     "deploy/echo",
     "deploy/release-common.sh",
+    "deploy/install-staging-isolation.sh",
     "deploy/update-echo-archives.sh",
     "deploy/verify-deployment-rollback-invariants.sh",
     "deploy/verify-restored-application.sh",
+    "deploy/run-isolated-restored-application.sh",
     "update-echo-archives.sh",
   ]) {
     const result = spawnSync("bash", ["-n", path.join(ROOT, relativePath)], { encoding: "utf8" });
     assert.equal(result.status, 0, `${relativePath}: ${result.stderr}`);
   }
+  const isolationProbeCheck = spawnSync(process.execPath, ["--check", path.join(ROOT, "deploy/verify-staging-isolation.js")], { encoding: "utf8" });
+  assert.equal(isolationProbeCheck.status, 0, isolationProbeCheck.stderr);
+  const configReportCheck = spawnSync(process.execPath, ["--check", path.join(ROOT, "deploy/effective-config-report.js")], { encoding: "utf8" });
+  assert.equal(configReportCheck.status, 0, configReportCheck.stderr);
+  const runtimePruneCheck = spawnSync(process.execPath, ["--check", path.join(ROOT, "deploy/runtime-mutable-prune.js")], { encoding: "utf8" });
+  assert.equal(runtimePruneCheck.status, 0, runtimePruneCheck.stderr);
 
   const updateScript = read("deploy/update-echo-archives.sh");
   assert.match(updateScript, /CANONICAL_WORKFLOW=.*SCRIPT_ROOT.*echo/);
@@ -379,8 +388,16 @@ test("deployment shell scripts parse and preserve the required safety order", (c
   assertOrdered(stagingHealth, [
     "restart_service \"${STAGING_SERVICE}\"",
     "health_check \"staging\"",
-    "staging-smoke.sh",
+    "run_staging_smoke",
   ]);
+  const stagingSmokeBoundary = releaseWorkflow.slice(
+    releaseWorkflow.indexOf("run_staging_smoke() {"),
+    releaseWorkflow.indexOf("validate_release_build() {"),
+  );
+  assert.match(stagingSmokeBoundary, /link_release_id "\$\{STAGING_LINK\}"/);
+  assert.match(stagingSmokeBoundary, /release_path "\$\{staging_release\}"\)\/deploy\/staging-smoke\.js/);
+  assert.match(stagingSmokeBoundary, /run_staging_probe \/usr\/bin\/node "\$\{smoke_script\}"/);
+  assert.match(releaseWorkflow, /release_path "\$\{staging_release\}"\)\/deploy\/verify-staging-isolation\.js/);
   const fastRelease = releaseWorkflow.slice(
     releaseWorkflow.indexOf("deploy_release() {"),
     releaseWorkflow.indexOf("promote_staging() {"),
@@ -631,6 +648,15 @@ require_deployment_user() { :; }
 require_common_commands() { :; }
 validate_environment_file() { :; }
 assert_release_service() { :; }
+assert_staging_isolation() { :; }
+run_staging_probe() {
+  if [[ "$1" == /usr/bin/curl ]]; then
+    shift
+    curl --output "$output" "$@"
+  else
+    "$@"
+  fi
+}
 fetch_source() { :; }
 resolve_commit() { printf '%s\n' "$NEW_COMMIT"; }
 build_release() { :; }
@@ -824,7 +850,15 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   assert.match(stagingService, /Environment=STATIC_ROOT=\/srv\/echo-archives\/runtime\/staging\/current/);
   assert.match(stagingService, /Environment=IMPORT_STAGING_ROOT=\/srv\/echo-archives\/runtime\/staging\/current\/import-staging/);
   assert.match(stagingService, /EnvironmentFile=\/srv\/echo-archives\/shared\/env\/staging\.env/);
+  assert.match(stagingService, /^User=echo-archives-staging$/m);
+  assert.match(stagingService, /^Group=echo-archives-staging$/m);
+  assert.match(stagingService, /^PrivateNetwork=true$/m);
+  assert.match(stagingService, /^PrivateIPC=true$/m);
+  assert.match(stagingService, /^Environment=DATA_RETENTION_CLEANUP_ENABLED=false$/m);
   assert.match(stagingService, /DB_PATH=\/var\/lib\/echo-archives-staging\/community\.sqlite/);
+  assert.match(read("deploy/echo"), /smoke_script="\$\(release_path "\$\{staging_release\}"\)\/deploy\/staging-smoke\.js"/);
+  assert.match(read("deploy/echo"), /run_staging_probe \/usr\/bin\/node "\$\{smoke_script\}"/);
+  assert.match(read("deploy/echo"), /probe="\$\(release_path "\$\{staging_release\}"\)\/deploy\/verify-staging-isolation\.js"/);
   assert.match(releaseBackupService, /--source \/var\/lib\/echo-archives\/community\.sqlite/);
   assert.match(releaseBackupService, /BACKUP_DIR=\/var\/backups\/echo-archives/);
   assert.match(releaseBackupService, /current\/tools\/backup-database\.js/);
@@ -946,6 +980,10 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   const offsiteBackup = read("deploy/echo-archives-offsite-backup.sh");
   const offsiteWorkflow = read("deploy/offsite-backup-workflow.js");
   const offsiteRestore = read("deploy/verify-echo-archives-offsite-restore.sh");
+  assert.ok(
+    fs.statSync(path.join(ROOT, "deploy/verify-echo-archives-offsite-restore.sh")).mode & 0o111,
+    "off-site restore runner must be executable because setup and recovery invoke it directly",
+  );
   assert.match(offsiteBackup, /APP_RELEASE_ROOT="\$\{APP_RELEASE_ROOT:-\$\{DEPLOY_ROOT\}\/current\}"/);
   assert.doesNotMatch(offsiteBackup, /\bREPO_ROOT\b/);
   assert.match(
@@ -1037,6 +1075,24 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   assert.match(restoredApplication, /kill -TERM -- "-\$\{APP_PGID\}"/);
   assert.match(restoredApplication, /not listening only on 127\.0\.0\.1/);
   assert.match(restoredApplication, /listener remained after shutdown/);
+  assert.match(restoredApplication, /application_startup_ms="\$\(\(application_ready_ms - application_started_ms\)\)"/);
+  const isolatedRestoreRunner = read("deploy/run-isolated-restored-application.sh");
+  assert.match(isolatedRestoreRunner, /PrivateNetwork=yes/);
+  assert.match(isolatedRestoreRunner, /ProtectSystem=strict/);
+  assert.match(isolatedRestoreRunner, /InaccessiblePaths=.*\/var\/lib\/echo-archives/);
+  assert.match(isolatedRestoreRunner, /CAP_SETUID CAP_SETGID/);
+  const localRestore = read("deploy/verify-echo-archives-local-restore.sh");
+  assertOrdered(localRestore, [
+    '--file "${BACKUP_FILE}"',
+    '--max-age-hours "${MAX_BACKUP_AGE_HOURS}"',
+    'cp --preserve=mode,timestamps --no-preserve=ownership',
+    '--file "${RESTORE_DATABASE}"',
+    '"${source_check_output}" "${copy_check_output}"',
+    '/bin/bash "${APP_RELEASE_ROOT}/deploy/run-isolated-restored-application.sh"',
+  ]);
+  assert.match(localRestore, /source_signature=.*stat -c/);
+  assert.match(localRestore, /source\.bytes !== copy\.bytes/);
+  assert.match(localRestore, /JSON\.stringify\(source\.counts\) !== JSON\.stringify\(copy\.counts\)/);
   assert.match(offsiteBackup, /stage_private_configuration "\$\{BACKEND_ENV\}" "backend\.env"/);
   assert.match(offsiteBackup, /stage_private_configuration "\/etc\/caddy\/Caddyfile" "Caddyfile"/);
   assert.match(offsiteBackup, /stage_private_configuration "\/etc\/echo-archives\/monitoring\.env" "monitoring\.env"/);
@@ -1090,6 +1146,8 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   );
   assert.match(restoredApplicationCheck, /Ask the Archivist behavior mismatch/);
   assert.match(restoredApplicationCheck, /health\.durability\?\.synchronous !== "FULL"/);
+  assert.match(restoredApplicationCheck, /post_migration_integrity=ok/);
+  assert.match(restoredApplicationCheck, /foreign_key_violations=0/);
 
   const completeMaintenance = read("deploy/complete-launch-maintenance.sh");
   assert.match(completeMaintenance, /migrate-echo-archives-runtime-account\.sh" --repair-access/);
@@ -1124,6 +1182,195 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   assert.doesNotMatch(localReadiness, /systemctl (?:reboot|poweroff)|shutdown\s+-r/);
 });
 
+test("release cleanup refuses to retain fewer than eight releases", () => {
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "echo-release-cleanup-floor-"));
+  try {
+    const result = spawnSync(
+      "bash",
+      [
+        "-c",
+        'set -Eeuo pipefail; export DEPLOY_ROOT="$2/deploy-root"; source "$1" help >/dev/null; cleanup_releases 7 false',
+        "release-cleanup-floor-fixture",
+        path.join(ROOT, "deploy/echo"),
+        fixtureRoot,
+      ],
+      { cwd: ROOT, encoding: "utf8" },
+    );
+    assert.equal(result.status, 1, result.stderr + result.stdout);
+    assert.match(result.stderr, /cleanup must retain at least 8 releases/);
+  } finally {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
+test("release service checks accept the dedicated staging account and retain production identity", () => {
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "echo-release-service-identity-"));
+  const script = String.raw`
+set -Eeuo pipefail
+export DEPLOY_ROOT="$2/deploy-root"
+source "$1" help >/dev/null
+sudo() { "$@"; }
+systemctl() {
+  local service="$2"
+  if [[ "$1" == cat ]]; then
+    local link environment database user group port
+    if [[ "$service" == echo-archives-staging.service ]]; then
+      link="$DEPLOY_ROOT/staging"; environment=staging; database=/var/lib/echo-archives-staging/community.sqlite
+      user=echo-archives-staging; group=echo-archives-staging; port=3011
+    else
+      link="$DEPLOY_ROOT/current"; environment=production; database=/var/lib/echo-archives/community.sqlite
+      user=echo-archives; group=echo-archives; port=3010
+    fi
+    cat <<EOF
+WorkingDirectory=$link/backend
+ExecStart=/usr/bin/node $link/backend/server.js
+User=$user
+Group=$group
+EnvironmentFile=$DEPLOY_ROOT/shared/env/$environment.env
+Environment=PORT=$port
+Environment=STATIC_ROOT=$DEPLOY_ROOT/runtime/$environment/current
+Environment=IMPORT_STAGING_ROOT=$DEPLOY_ROOT/runtime/$environment/current/import-staging
+Environment=DB_PATH=$database
+EOF
+  elif [[ "$1" == show ]]; then
+    local property="$4"
+    if [[ "$service" == echo-archives-staging.service ]]; then
+      case "$property" in
+        WorkingDirectory) printf '%s\n' "$DEPLOY_ROOT/staging/backend" ;;
+        ExecStart) printf '%s\n' "/usr/bin/node $DEPLOY_ROOT/staging/backend/server.js" ;;
+        User|Group) printf 'echo-archives-staging\n' ;;
+      esac
+    else
+      case "$property" in
+        WorkingDirectory) printf '%s\n' "$DEPLOY_ROOT/current/backend" ;;
+        ExecStart) printf '%s\n' "/usr/bin/node $DEPLOY_ROOT/current/backend/server.js" ;;
+        User|Group) printf 'echo-archives\n' ;;
+      esac
+    fi
+  fi
+}
+assert_release_service echo-archives-staging.service "$DEPLOY_ROOT/staging" "$DEPLOY_ROOT/shared/env/staging.env" 3011 "$DEPLOY_ROOT/runtime/staging/current" "$DEPLOY_ROOT/runtime/staging/current/import-staging"
+assert_release_service echo-archives.service "$DEPLOY_ROOT/current" "$DEPLOY_ROOT/shared/env/production.env" 3010 "$DEPLOY_ROOT/runtime/production/current" "$DEPLOY_ROOT/runtime/production/current/import-staging"
+`;
+  try {
+    const result = spawnSync("bash", ["-c", script, "release-service-identity-fixture", path.join(ROOT, "deploy/release-common.sh"), fixtureRoot], {
+      cwd: ROOT,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
+  } finally {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
+test("release pruning removes obsolete code while retaining unique runtime mutable data", () => {
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "echo-release-prune-unique-runtime-"));
+  const cleanup = String.raw`
+set -Eeuo pipefail
+export DEPLOY_ROOT="$2/deploy-root"
+source "$1" help >/dev/null
+require_deployment_user() { :; }
+require_common_commands() { :; }
+acquire_deployment_lock() { :; }
+cleanup_stale_temporary_artifacts() { :; }
+runtime_mutable_prune_candidate() {
+  local environment="$1" candidate="$2" apply="$3"
+  local active_release
+  active_release="$(runtime_link_release_id "\${environment}")"
+  node - "\${environment}" "\${DEPLOY_ROOT}/runtime" "\${active_release}" "\${candidate}" "\${apply}" <<'NODE'
+const path = require("node:path");
+const { pruneRuntimeMutable } = require(process.env.RUNTIME_PRUNE_MODULE);
+const [environment, runtimeRoot, activeRelease, candidateRoot, applyText] = process.argv.slice(2);
+pruneRuntimeMutable({ environment, runtimeRoot, activeRoot: path.join(runtimeRoot, environment, activeRelease), candidateRoot, apply: applyText === "true" })
+  .then((result) => process.stdout.write(result.equivalent ? "redundant" : "unique"))
+  .catch((error) => { process.stderr.write(error.message); process.exitCode = 1; });
+NODE
+}
+ensure_layout
+for index in $(seq 1 11); do
+  release_id="$(printf '%040x' "$index")"
+  mkdir -p "$RELEASES_DIR/$release_id"
+  touch -d "@$index" "$RELEASES_DIR/$release_id"
+done
+current_release="$(printf '%040x' 1)"
+staging_release="$(printf '%040x' 2)"
+unique_release="$(printf '%040x' 3)"
+ln -s "releases/$current_release" "$CURRENT_LINK"
+ln -s "releases/$staging_release" "$STAGING_LINK"
+mkdir -p "$PRODUCTION_RUNTIME_DIR/$current_release" "$STAGING_RUNTIME_DIR/$staging_release"
+ln -s "$current_release" "$PRODUCTION_SITE_LINK"
+ln -s "$staging_release" "$STAGING_SITE_LINK"
+mkdir -p "$PRODUCTION_RUNTIME_DIR/$unique_release/import-staging"
+printf 'synthetic unique state\n' > "$PRODUCTION_RUNTIME_DIR/$unique_release/import-staging/unique.json"
+cleanup_releases 8 true
+[[ ! -e "$RELEASES_DIR/$unique_release" ]]
+[[ -f "$PRODUCTION_RUNTIME_DIR/$unique_release/import-staging/unique.json" ]]
+`;
+  try {
+    const result = spawnSync("bash", ["-c", cleanup, "release-prune-unique-fixture", path.join(ROOT, "deploy/echo"), fixtureRoot], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: { ...process.env, RUNTIME_PRUNE_MODULE: path.join(ROOT, "deploy/runtime-mutable-prune.js") },
+    });
+    assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
+    assert.match(result.stdout, /Removing unreferenced old release 0000000000000000000000000000000000000003/);
+    assert.match(result.stdout, /Preserving inactive production runtime content 0000000000000000000000000000000000000003/);
+  } finally {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
+test("runtime pruning holds the catalogue publication lock through comparison and deletion", async () => {
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "echo-runtime-prune-lock-"));
+  const runtimeRoot = path.join(fixtureRoot, "runtime");
+  const activeRoot = path.join(runtimeRoot, "production", "a".repeat(40));
+  const candidateRoot = path.join(runtimeRoot, "production", `runtime-${"b".repeat(40)}.ABC123`);
+  fs.mkdirSync(path.join(activeRoot, "import-staging"), { recursive: true });
+  fs.mkdirSync(path.join(candidateRoot, "import-staging"), { recursive: true });
+  fs.mkdirSync(path.join(activeRoot, "catalog-src", "shows"), { recursive: true });
+  fs.mkdirSync(path.join(candidateRoot, "catalog-src", "shows"), { recursive: true });
+  fs.writeFileSync(path.join(activeRoot, "import-staging", "plan.json"), "same state\n");
+  fs.writeFileSync(path.join(candidateRoot, "import-staging", "plan.json"), "same state\n");
+  fs.writeFileSync(path.join(activeRoot, "catalog-src", "shows", "same.json"), "{\"id\":\"same\"}\n");
+  fs.writeFileSync(path.join(candidateRoot, "catalog-src", "shows", "same.json"), "{\"id\":\"same\"}\n");
+
+  try {
+    const { pruneRuntimeMutable } = require(path.join(ROOT, "deploy/runtime-mutable-prune.js"));
+    const writerModule = path.join(ROOT, "tools/lib/catalog-publication-transaction.js");
+    const writer = String.raw`
+      try {
+        require(process.argv[1]).beginCatalogPublication(process.argv[2], []);
+        process.exit(1);
+      } catch (error) {
+        process.stdout.write(JSON.stringify({ statusCode: error.statusCode, message: error.message }));
+        process.exit(error.statusCode === 503 ? 0 : 2);
+      }
+    `;
+    let writerResult;
+    const result = await pruneRuntimeMutable({
+      environment: "production",
+      runtimeRoot,
+      activeRoot,
+      candidateRoot,
+      apply: true,
+      onLockAcquired() {
+        writerResult = spawnSync(process.execPath, ["-e", writer, writerModule, activeRoot], {
+          cwd: ROOT,
+          encoding: "utf8",
+        });
+      },
+    });
+    assert.equal(writerResult.status, 0, writerResult.stderr);
+    assert.match(writerResult.stdout, /"statusCode":503/);
+    assert.equal(result.equivalent, true);
+    assert.equal(result.removed, true);
+    assert.equal(fs.existsSync(candidateRoot), false);
+    assert.equal(fs.existsSync(path.join(activeRoot, "import-staging", ".echo-catalog-transaction")), false);
+  } finally {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
 test("release rollback switches isolated release/runtime pointers and recovers after target health failure", () => {
   const fixtureScript = String.raw`
 set -Eeuo pipefail
@@ -1143,7 +1390,6 @@ prepare_runtime_permissions() { :; }
 grant_active_runtime_write_paths() { :; }
 restart_service() { printf 'RESTART=%s\n' "$1"; }
 record_production_history() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$STATE_DIR/production-history.log"; }
-
 CURRENT_RELEASE=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 TARGET_RELEASE=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 SCENARIO="$3"
@@ -1339,6 +1585,32 @@ SCENARIO="$3"
 ensure_layout
 SYSTEMCTL_LOG="$STATE_DIR/systemctl.log"
 PRODUCTION_SERVICE=fixture-production.service
+systemctl() {
+  if [[ "$1" == show ]]; then
+    printf '%s\n' \
+      'User=echo-archives-staging' \
+      'Group=echo-archives-staging' \
+      'PrivateNetwork=yes' \
+      'ProtectProc=invisible' \
+      'InaccessiblePaths=-/srv/echo-archives/current -/srv/echo-archives/runtime/production -/srv/echo-archives/shared/env/production.env -/srv/echo-archives/shared/state -/var/lib/echo-archives -/var/backups/echo-archives'
+    return 0
+  fi
+  return 0
+}
+getent() {
+  if [[ "$1" == passwd && "$2" == echo-archives-staging ]]; then
+    printf 'echo-archives-staging:x:990:990::/nonexistent:/usr/sbin/nologin\n'
+    return 0
+  fi
+  command getent "$@"
+}
+id() {
+  if [[ "$1" == -nG && "$2" == echo-archives-staging ]]; then
+    printf 'echo-archives-staging\n'
+    return 0
+  fi
+  command id "$@"
+}
 START_LIMIT_BLOCKED=false
 SYSTEMCTL_RESTART_COUNT=0
 printf 'database-must-not-change\n' > "$PRODUCTION_DATABASE_PATH"
@@ -1588,8 +1860,10 @@ test("checked-in service and proxy retain production hardening", () => {
   assert.match(stagingService, /^ReadWritePaths=\/srv\/echo-archives\/runtime\/staging\/current\/catalog-src\/shows$/m);
   assert.match(stagingService, /^ReadWritePaths=\/srv\/echo-archives\/runtime\/staging\/current\/catalog-src\/collections$/m);
   assert.match(stagingService, /^ReadWritePaths=\/srv\/echo-archives\/runtime\/staging\/current\/catalog-src\/reviews$/m);
-  assert.match(stagingService, /^ProtectProc=ptraceable$/m);
-  assert.match(stagingService, /^InaccessiblePaths=-\/var\/lib\/echo-archives -\/var\/backups\/echo-archives -\/srv\/echo-archives\/runtime\/production -\/srv\/echo-archives\/shared\/env\/production\.env$/m);
+  assert.match(stagingService, /^ProtectProc=invisible$/m);
+  assert.match(stagingService, /^MemoryAccounting=true$/m);
+  assert.match(stagingService, /^TasksAccounting=true$/m);
+  assert.match(stagingService, /^InaccessiblePaths=-\/srv\/echo-archives\/current -\/srv\/echo-archives\/runtime\/production -\/srv\/echo-archives\/shared\/env\/production\.env -\/srv\/echo-archives\/shared\/state -\/var\/lib\/echo-archives -\/var\/backups\/echo-archives$/m);
   assert.doesNotMatch(stagingService, /^ReadWritePaths=.*(?:\/var\/lib\/echo-archives(?:\/|$)|\/var\/backups\/echo-archives|\/runtime\/production|\/env\/production\.env)/m);
   const releaseCommon = read("deploy/release-common.sh");
   const runtimeMutablePaths = read("deploy/runtime-mutable-paths.sh");
@@ -1599,8 +1873,34 @@ test("checked-in service and proxy retain production hardening", () => {
   const preservationScript = read("deploy/preserve-runtime-mutable-state.sh");
   assert.match(releaseCommon, /sudo \/usr\/bin\/bash "\$\{DEPLOY_SCRIPT_ROOT\}\/preserve-runtime-mutable-state\.sh"/);
   assert.match(preservationScript, /\/usr\/bin\/cp -a -- "\$\{source_path\}" "\$\{target_path\}"/);
-  assert.ok(releaseCommon.includes("\\( -type d -user echo-archives -prune \\)"), "service-owned runtime directories remain outside deployment-user ACL repair");
-  assert.match(releaseCommon, /setfacl -m u:echo-archives:rwx "\$\{directory_path\}"/);
+  assert.match(releaseCommon, /-type d -user "\$\{runtime_user\}" -prune/);
+  assert.match(releaseCommon, /setfacl -m "u:\$\{service_user\}:rwx" "\$\{directory_path\}"/);
+  assert.match(releaseCommon, /JoinsNamespaceOf=\$\{STAGING_SERVICE\}/);
+  assert.match(releaseCommon, /ProtectProc=invisible/);
+  const stageInstaller = read("deploy/install-staging-isolation.sh");
+  assert.match(stageInstaller, /STAGING_USER=echo-archives-staging/);
+  assert.match(stageInstaller, /deploy\/env\/staging\.env\.example/);
+  assert.match(stageInstaller, /crypto\.randomBytes\(32\)\.toString\("hex"\)/);
+  assertOrdered(stageInstaller, [
+    'systemctl stop "${STAGING_SERVICE}"',
+    "tools/backup-database.js",
+    'chown -R "${STAGING_USER}:${STAGING_GROUP}" "${STAGING_STATE}"',
+    'install -o root -g root -m 0600 "${STAGING_ENV_CANDIDATE}" "${STAGING_ENV_FILE}"',
+  ]);
+  assert.match(stageInstaller, /id -Gn "\$\{STAGING_USER\}"\)" == "\$\{STAGING_GROUP\}"/);
+  assert.match(stageInstaller, /passwd -S "\$\{STAGING_USER\}"/);
+  assert.doesNotMatch(stageInstaller, /mv -- "\$\{source_file\}"/);
+  assert.match(stageInstaller, /systemctl stop "\$\{STAGING_SERVICE\}"/);
+  assert.match(stageInstaller, /systemd-analyze verify/);
+  assert.doesNotMatch(stageInstaller, /systemctl (?:start|restart|stop|reload|enable) "\$\{PRODUCTION_SERVICE\}"/);
+  assert.match(read("deploy/echo"), /verify-staging-isolation/);
+  const isolationProbe = read("deploy/verify-staging-isolation.js");
+  assert.match(isolationProbe, /production-loopback-blocked/);
+  assert.match(isolationProbe, /network-namespace-only-loopback/);
+  assert.match(isolationProbe, /default-route-absent/);
+  assert.match(isolationProbe, /stage-effective-environment-verified/);
+  assert.match(isolationProbe, /\/var\/lib\/echo-archives-staging\/community\.sqlite/);
+  assert.match(isolationProbe, /staging retains a disabled credential or integration/);
   assert.doesNotMatch(service, /\/home\/charlie\/The-Echo-Archives/);
   assert.doesNotMatch(service, /^EnvironmentFile=-/m);
   assert.doesNotMatch(service, /^Environment=COMMUNITY_RATING_WRITES_ENABLED=/m);
@@ -1742,6 +2042,57 @@ test("checked-in service and proxy retain production hardening", () => {
   assert.doesNotMatch(verifyWorkflow, /node-version: "20"/);
 });
 
+test("effective configuration summary preserves retention distinctions and redacts secrets", () => {
+  const report = summarizeEffectiveConfig({
+    DEPLOYMENT_ENV: "production",
+    PUBLIC_ANALYTICS_ENABLED: true,
+    ANALYTICS_INGEST_HARDENING_ENABLED: true,
+    POPULARITY_EVENT_ELIGIBILITY_ENABLED: false,
+    ANALYTICS_RETENTION_DAYS: 400,
+    ANALYTICS_HMAC_SECRET: "analytics-secret-sentinel",
+    IMPORT_SUBMISSION_COPY_RETENTION_ENABLED: true,
+    SUBMISSION_PERSONAL_DATA_RETENTION_DAYS: 180,
+    SUBMISSION_NETWORK_DATA_RETENTION_DAYS: 30,
+    ACCESS_LOG_ENABLED: false,
+    ACCESS_LOG_HMAC_SECRET: "access-secret-sentinel",
+    COMMUNITY_RATING_WRITES_ENABLED: true,
+    COMMUNITY_TURNSTILE_ENABLED: true,
+    COMMUNITY_TURNSTILE_SITE_KEY: "turnstile-site-sentinel",
+    COMMUNITY_TURNSTILE_SECRET_KEY: "turnstile-secret-sentinel",
+    MAINTAINER_REVIEW_PASSPHRASE: "maintainer-passphrase-sentinel",
+    MAINTAINER_REVIEW_COOKIE_SECRET: "maintainer-cookie-sentinel",
+    ARCHIVIST_ENABLED: false,
+    ECHO_DISCORD_WEBHOOK_URL: "discord-webhook-sentinel",
+    PODCAST_INDEX_API_KEY: "podcast-key-sentinel",
+    PODCAST_INDEX_API_SECRET: "podcast-secret-sentinel",
+    IMPORT_AUTO_WORKER: true,
+    IMPORT_AUTO_DISCOVERY: false,
+    DATA_RETENTION_CLEANUP_ENABLED: true,
+  });
+  const serialized = JSON.stringify(report);
+  for (const secret of [
+    "analytics-secret-sentinel",
+    "access-secret-sentinel",
+    "turnstile-site-sentinel",
+    "turnstile-secret-sentinel",
+    "maintainer-passphrase-sentinel",
+    "maintainer-cookie-sentinel",
+    "discord-webhook-sentinel",
+    "podcast-key-sentinel",
+    "podcast-secret-sentinel",
+  ]) {
+    assert.equal(serialized.includes(secret), false);
+  }
+  assert.equal(report.privacy.importerCopyRetentionDaysAfterExplicitClosure, 90);
+  assert.equal(report.privacy.listenerIntakePersonalRetentionDays, 180);
+  assert.equal(report.analytics.popularityEventEligibilityEnabled, false);
+  assert.equal(report.integrations.dataRetentionSchedulerEnabled, true);
+  const reportScript = read("deploy/effective-config-report.js");
+  assert.match(reportScript, /fs\.realpathSync\("\/proc\/" \+ pid \+ "\/cwd"\)/);
+  assert.match(reportScript, /path\.dirname\(releaseRoot\) !== "\/srv\/echo-archives\/releases"/);
+  assert.match(reportScript, /require\(path\.join\(releaseRoot, "backend\/lib\/config\.js"\)\)/);
+});
+
 test("runtime preservation keeps private modes and source ownership metadata without losing mutable data", () => {
   const fixture = createRuntimePreservationFixture();
   const helper = path.join(ROOT, "deploy", "preserve-runtime-mutable-state.sh");
@@ -1800,7 +2151,7 @@ test("runtime preservation keeps private modes and source ownership metadata wit
       assert.equal(fs.statSync(path.join(fixture.targetRoot, relativePath)).mode & 0o777, 0o700);
     }
     const runtimePermissions = read("deploy/release-common.sh");
-    assert.match(runtimePermissions, /-type d -user echo-archives -prune/);
+    assert.match(runtimePermissions, /-type d -user "\$\{runtime_user\}" -prune/);
     assert.match(runtimePermissions, /unsupported owner/);
   } finally {
     fs.rmSync(fixture.fixtureRoot, { recursive: true, force: true });
@@ -1838,7 +2189,17 @@ test("production runtime preservation retains the eight production-only shows an
     const sourceFiles = [
       ["catalog-src/shows/_order.json", `${JSON.stringify(productionOnlyShows.map(([id]) => id))}\n`],
       ["data/shows.json", `${JSON.stringify(runtimeShows)}\n`],
-      ["data/collections.json", `${JSON.stringify([{ id: "current-collection", showIds: [] }])}\n`],
+      ["catalog-src/collections/_order.json", `${JSON.stringify(["production-recovery-fixture"])}\n`],
+      ["catalog-src/collections/production-recovery-fixture.json", `${JSON.stringify({
+        id: "production-recovery-fixture",
+        title: "Synthetic production recovery fixture",
+        showIds: productionOnlyShows.map(([id]) => id),
+      })}\n`],
+      ["data/collections.json", `${JSON.stringify([{
+        id: "production-recovery-fixture",
+        title: "Synthetic production recovery fixture",
+        showIds: productionOnlyShows.map(([id]) => id),
+      }])}\n`],
     ];
     for (const record of runtimeShows) {
       sourceFiles.push([`catalog-src/shows/${record.id}.json`, `${JSON.stringify(record)}\n`]);
@@ -1876,9 +2237,56 @@ test("production runtime preservation retains the eight production-only shows an
       assert.ok(fs.statSync(path.join(fixture.targetRoot, show.coverVariants[0].src)).size > 0);
     }
     const preservedCollections = JSON.parse(fs.readFileSync(path.join(fixture.targetRoot, "data/collections.json"), "utf8"));
-    assert.equal(preservedCollections.some((collection) => collection.showIds?.some((id) => productionOnlyShows.some(([showId]) => showId === id))), false);
+    assert.deepEqual(preservedCollections[0].showIds, productionOnlyShows.map(([id]) => id));
+    const preservedCollectionSource = JSON.parse(fs.readFileSync(
+      path.join(fixture.targetRoot, "catalog-src/collections/production-recovery-fixture.json"),
+      "utf8",
+    ));
+    assert.deepEqual(preservedCollectionSource.showIds, productionOnlyShows.map(([id]) => id));
   } finally {
     fs.rmSync(fixture.fixtureRoot, { recursive: true, force: true });
+  }
+});
+
+test("runtime pruning preserves mutable files that are not duplicated by the active overlay", () => {
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "echo-runtime-prune-equivalence-"));
+  const activeRoot = path.join(fixtureRoot, "active");
+  const candidateRoot = path.join(fixtureRoot, "candidate");
+  const relativePath = "catalog-src/shows/fixture-show.json";
+  const activeFile = path.join(activeRoot, relativePath);
+  const candidateFile = path.join(candidateRoot, relativePath);
+  const sameTimestamp = new Date("2026-01-01T00:00:00.000Z");
+  fs.mkdirSync(path.dirname(activeFile), { recursive: true });
+  fs.mkdirSync(path.dirname(candidateFile), { recursive: true });
+  fs.writeFileSync(activeFile, '{"id":"fixture-show"}\n', { mode: 0o640 });
+  fs.writeFileSync(candidateFile, '{"id":"fixture-show"}\n', { mode: 0o640 });
+  fs.utimesSync(activeFile, sameTimestamp, sameTimestamp);
+  fs.utimesSync(candidateFile, sameTimestamp, sameTimestamp);
+
+  try {
+    const helper = path.join(ROOT, "deploy/runtime-mutable-equivalent.js");
+    fs.chmodSync(candidateFile, 0o600);
+    fs.utimesSync(candidateFile, new Date("2026-02-01T00:00:00.000Z"), new Date("2026-02-01T00:00:00.000Z"));
+    const metadataDifferentButRedundant = spawnSync(process.execPath, [helper, activeRoot, candidateRoot], { encoding: "utf8" });
+    assert.equal(metadataDifferentButRedundant.status, 0, metadataDifferentButRedundant.stderr);
+    assert.deepEqual(JSON.parse(metadataDifferentButRedundant.stdout), {
+      equivalent: true,
+      uniquePaths: 0,
+      uniqueCategories: [],
+    });
+
+    fs.mkdirSync(path.join(candidateRoot, "import-staging"), { recursive: true });
+    fs.writeFileSync(path.join(candidateRoot, "import-staging", "unique-state.json"), '{"synthetic":true}\n', { mode: 0o600 });
+    const unique = spawnSync(process.execPath, [helper, activeRoot, candidateRoot], { encoding: "utf8" });
+    assert.equal(unique.status, 10, unique.stderr);
+    assert.deepEqual(JSON.parse(unique.stdout), {
+      equivalent: false,
+      uniquePaths: 1,
+      uniqueCategories: [{ category: "import-staging", uniquePaths: 1 }],
+    });
+    assert.doesNotMatch(unique.stdout, /unique-state|fixture-show/);
+  } finally {
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
   }
 });
 

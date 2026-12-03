@@ -21,6 +21,7 @@ STAGING_ENV_FILE="${STAGING_ENV_FILE:-${ENV_DIR}/staging.env}"
 PRODUCTION_ENV_FILE="${PRODUCTION_ENV_FILE:-${ENV_DIR}/production.env}"
 STAGING_SERVICE="${STAGING_SERVICE:-echo-archives-staging.service}"
 PRODUCTION_SERVICE="${PRODUCTION_SERVICE:-echo-archives.service}"
+STAGING_RUNTIME_USER="${STAGING_RUNTIME_USER:-echo-archives-staging}"
 PRODUCTION_BACKUP_SERVICE="${PRODUCTION_BACKUP_SERVICE:-echo-archives-backup.service}"
 STAGING_PORT="${STAGING_PORT:-3011}"
 PRODUCTION_PORT="${PRODUCTION_PORT:-3010}"
@@ -36,6 +37,7 @@ PRODUCTION_HEALTH_URL="${PRODUCTION_HEALTH_URL:-http://127.0.0.1:${PRODUCTION_IN
 PRODUCTION_PUBLIC_HEALTH_URL="${PRODUCTION_PUBLIC_HEALTH_URL:-${PRODUCTION_URL}/api/health}"
 GIT_REMOTE="${GIT_REMOTE:-origin}"
 KEEP_RELEASES="${KEEP_RELEASES:-8}"
+MIN_KEEP_RELEASES=8
 TEMPORARY_ARTIFACT_MAX_AGE_HOURS="${TEMPORARY_ARTIFACT_MAX_AGE_HOURS:-24}"
 HEALTH_CHECK_TIMEOUT_SECONDS="${HEALTH_CHECK_TIMEOUT_SECONDS:-30}"
 HEALTH_CHECK_INTERVAL_SECONDS="${HEALTH_CHECK_INTERVAL_SECONDS:-1}"
@@ -98,18 +100,60 @@ cleanup_stale_temporary_artifacts() {
       modified_at="$(stat -c '%Y' "${candidate}")"
       age_seconds=$((now - modified_at))
       (( age_seconds >= TEMPORARY_ARTIFACT_MAX_AGE_HOURS * 3600 )) || continue
-      if [[ "${apply}" == "true" ]]; then
+      if [[ "${root}" != "${RELEASES_DIR}" ]]; then
+        local environment prune_result
+        if [[ "${root}" == "${STAGING_RUNTIME_DIR}" ]]; then
+          environment=staging
+        else
+          environment=production
+        fi
+        if ! prune_result="$(runtime_mutable_prune_candidate "${environment}" "${candidate}" "${apply}")"; then
+          log "Preserving stale temporary ${environment} runtime artifact because its mutable data could not be compared under the catalogue publication lock."
+          continue
+        fi
+        if [[ "${prune_result}" != "redundant" ]]; then
+          log "Preserving stale temporary ${environment} runtime artifact because it contains unique mutable data."
+          continue
+        fi
+        if [[ "${apply}" == "true" ]]; then
+          log "Removing stale temporary ${environment} runtime artifact ${candidate}."
+        else
+          log "Would remove stale temporary ${environment} runtime artifact ${candidate}."
+        fi
+      elif [[ "${apply}" == "true" ]]; then
         log "Removing stale temporary deployment artifact ${candidate}."
         if [[ "${root}" == "${RELEASES_DIR}" ]]; then
           rm -rf -- "${candidate}"
-        else
-          sudo /usr/bin/rm -rf -- "${candidate}"
         fi
       else
         log "Would remove stale temporary deployment artifact ${candidate}."
       fi
     done < <(find "${root}" -mindepth 1 -maxdepth 1 -type d -print0)
   done
+}
+
+runtime_mutable_prune_candidate() {
+  local environment="$1"
+  local candidate="$2"
+  local apply="$3"
+  [[ "${environment}" == staging || "${environment}" == production ]] || return 2
+  [[ "${apply}" == true || "${apply}" == false ]] || return 2
+  local active_release active_runtime
+  active_release="$(runtime_link_release_id "${environment}" 2>/dev/null || true)"
+  [[ "${active_release}" =~ ^[0-9a-f]{40}$ ]] || return 1
+  active_runtime="$(runtime_path "${environment}" "${active_release}")"
+  [[ -d "${active_runtime}" && ! -L "${active_runtime}" ]] || return 1
+
+  local mode="preview"
+  [[ "${apply}" == true ]] && mode="apply"
+  local result
+  result="$(sudo -n /usr/bin/node "${DEPLOY_SCRIPT_ROOT}/runtime-mutable-prune.js" \
+    "${environment}" "${active_runtime}" "${candidate}" "${mode}")" || return 1
+  /usr/bin/node - "${result}" <<'NODE'
+const result = JSON.parse(process.argv[2]);
+if (typeof result.equivalent !== "boolean" || !Number.isInteger(result.uniquePaths)) process.exit(1);
+process.stdout.write(result.equivalent ? "redundant" : "unique");
+NODE
 }
 
 assert_environment_file() {
@@ -224,32 +268,46 @@ prepare_release_permissions() {
   fi
   find "${release_root}" -xdev -type d -exec setfacl -m u:echo-archives:r-x {} + || return 1
   find "${release_root}" -xdev -type f -exec setfacl -m u:echo-archives:r-- {} + || return 1
+  if getent passwd "${STAGING_RUNTIME_USER}" >/dev/null; then
+    find "${release_root}" -xdev -type d -exec setfacl -m "u:${STAGING_RUNTIME_USER}:r-x" {} + || return 1
+    find "${release_root}" -xdev -type f -exec setfacl -m "u:${STAGING_RUNTIME_USER}:r--" {} + || return 1
+  fi
 }
 
 prepare_runtime_permissions() {
-  local runtime_root="$1"
+  local environment="$1"
+  local runtime_root="$2"
+  local runtime_user="echo-archives"
+  [[ "${environment}" == "staging" ]] && runtime_user="${STAGING_RUNTIME_USER}"
+  [[ "${environment}" == "staging" || "${environment}" == "production" ]] || {
+    log "ERROR: unknown runtime environment: ${environment}" >&2
+    return 1
+  }
   if [[ ! -d "${runtime_root}" || -L "${runtime_root}" ]]; then
     log "ERROR: runtime root is missing or unsafe: ${runtime_root}" >&2
     return 1
   fi
-  if ! getent passwd echo-archives >/dev/null; then
-    log "ERROR: dedicated runtime account echo-archives is missing" >&2
+  if ! getent passwd "${runtime_user}" >/dev/null; then
+    log "ERROR: dedicated runtime account ${runtime_user} is missing" >&2
     return 1
   fi
   local deployment_user
   deployment_user="$(id -un)"
   local unexpected_owner
   unexpected_owner="$(find "${runtime_root}" -xdev \
-    \( -type d -user echo-archives -prune \) -o \
-    \( \( -type d -o -type f \) ! -user "${deployment_user}" ! -user echo-archives -print -quit \))" || return 1
+    \( -type d -user "${runtime_user}" -prune \) -o \
+    \( \( -type d -o -type f \) ! -user "${deployment_user}" ! -user "${runtime_user}" \
+      ! -user echo-archives -print -quit \))" || return 1
   if [[ -n "${unexpected_owner}" ]]; then
     log "ERROR: runtime content has an unsupported owner: ${unexpected_owner}" >&2
     return 1
   fi
   find "${runtime_root}" -xdev \
-    \( -type d -user echo-archives -prune \) -o \
-    \( -type d -user "${deployment_user}" -exec setfacl -m u:echo-archives:r-x {} + \) -o \
-    \( -type f -user "${deployment_user}" -exec setfacl -m u:echo-archives:r-- {} + \) || return 1
+    \( -type d -user "${runtime_user}" -prune \) -o \
+    \( -type d -user "${deployment_user}" -exec setfacl -m "u:${runtime_user}:r-x" {} + \) -o \
+    \( -type f -user "${deployment_user}" -exec setfacl -m "u:${runtime_user}:r--" {} + \) -o \
+    \( -type d -user echo-archives -exec setfacl -m "u:${runtime_user}:r-x" {} + \) -o \
+    \( -type f -user echo-archives -exec setfacl -m "u:${runtime_user}:r--" {} + \) || return 1
 }
 
 runtime_environment_dir() {
@@ -430,7 +488,7 @@ prepare_runtime_tree() {
     preserve_runtime_mutable_state "${environment}" "${previous_runtime_path}" "${final_path}" ||
       die "could not preserve ${environment} mutable runtime state"
     verify_runtime_tree "${environment}" "${release_id}"
-    prepare_runtime_permissions "${final_path}" ||
+    prepare_runtime_permissions "${environment}" "${final_path}" ||
       die "could not prepare ${environment} runtime permissions"
     log "Runtime content for ${environment} ${release_id} already exists; reusing it."
     return 0
@@ -444,7 +502,7 @@ prepare_runtime_tree() {
   temporary_path="$(mktemp -d "${environment_dir}/runtime-${release_id}.XXXXXX")"
   if ! copy_runtime_mutable_tree "${release_root}" "${temporary_path}" ||
     ! preserve_runtime_mutable_state "${environment}" "${previous_runtime_path}" "${temporary_path}" ||
-    ! prepare_runtime_permissions "${temporary_path}"; then
+    ! prepare_runtime_permissions "${environment}" "${temporary_path}"; then
     sudo /usr/bin/rm -rf -- "${temporary_path}" ||
       log "ERROR: could not clean incomplete runtime content at ${temporary_path}" >&2
     return 1
@@ -513,6 +571,12 @@ runtime_link_release_id() {
 
 grant_active_runtime_write_paths() {
   local environment="$1"
+  local service_user="echo-archives"
+  [[ "${environment}" == "staging" ]] && service_user="${STAGING_RUNTIME_USER}"
+  [[ "${environment}" == "staging" || "${environment}" == "production" ]] || {
+    log "ERROR: unknown runtime environment: ${environment}" >&2
+    return 1
+  }
   local link_path
   link_path="$(runtime_site_link "${environment}")"
   local release_root
@@ -539,8 +603,8 @@ grant_active_runtime_write_paths() {
       local owner
       owner="$(stat -c '%U' -- "${directory_path}")" || return 1
       if [[ "${owner}" == "${deployment_user}" ]]; then
-        setfacl -m u:echo-archives:rwx "${directory_path}" || return 1
-      elif [[ "${owner}" == "echo-archives" ]]; then
+        setfacl -m "u:${service_user}:rwx" "${directory_path}" || return 1
+      elif [[ "${owner}" == "${service_user}" ]]; then
         local mode owner_mode
         mode="$(stat -c '%a' -- "${directory_path}")" || return 1
         owner_mode=$(( (8#${mode} >> 6) & 7 ))
@@ -548,6 +612,8 @@ grant_active_runtime_write_paths() {
           log "ERROR: service-owned runtime directory is not owner-writable: ${directory_path}" >&2
           return 1
         }
+      elif [[ "${environment}" == "staging" && "${owner}" == "echo-archives" ]]; then
+        sudo setfacl -m "u:${service_user}:rwx" "${directory_path}" || return 1
       else
         log "ERROR: runtime write directory has an unsupported owner: ${directory_path}" >&2
         return 1
@@ -568,8 +634,8 @@ grant_active_runtime_write_paths() {
       local owner
       owner="$(stat -c '%U' -- "${file_path}")" || return 1
       if [[ "${owner}" == "${deployment_user}" ]]; then
-        setfacl -m u:echo-archives:rw "${file_path}" || return 1
-      elif [[ "${owner}" == "echo-archives" ]]; then
+        setfacl -m "u:${service_user}:rw" "${file_path}" || return 1
+      elif [[ "${owner}" == "${service_user}" ]]; then
         local mode owner_mode
         mode="$(stat -c '%a' -- "${file_path}")" || return 1
         owner_mode=$(( (8#${mode} >> 6) & 7 ))
@@ -577,6 +643,8 @@ grant_active_runtime_write_paths() {
           log "ERROR: service-owned runtime file is not owner-writable: ${file_path}" >&2
           return 1
         }
+      elif [[ "${environment}" == "staging" && "${owner}" == "echo-archives" ]]; then
+        sudo setfacl -m "u:${service_user}:rw" "${file_path}" || return 1
       else
         log "ERROR: runtime write file has an unsupported owner: ${file_path}" >&2
         return 1
@@ -692,6 +760,80 @@ restart_service() {
     readiness_diagnostics "restart failure" "${service}"
     return 1
   fi
+}
+
+assert_staging_isolation() {
+  local properties user group private_network protect_proc inaccessible required_path
+  properties="$(systemctl show "${STAGING_SERVICE}" \
+    -p User -p Group -p PrivateNetwork -p ProtectProc -p InaccessiblePaths)" || return 1
+  user="$(sed -n 's/^User=//p' <<<"${properties}")"
+  group="$(sed -n 's/^Group=//p' <<<"${properties}")"
+  private_network="$(sed -n 's/^PrivateNetwork=//p' <<<"${properties}")"
+  protect_proc="$(sed -n 's/^ProtectProc=//p' <<<"${properties}")"
+  inaccessible="$(sed -n 's/^InaccessiblePaths=//p' <<<"${properties}")"
+
+  [[ "${user}" == "${STAGING_RUNTIME_USER}" && "${group}" == "${STAGING_RUNTIME_USER}" ]] || {
+    log "ERROR: staging must run as ${STAGING_RUNTIME_USER}:${STAGING_RUNTIME_USER}" >&2
+    return 1
+  }
+  [[ "${private_network}" == "yes" && "${protect_proc}" == "invisible" ]] || {
+    log "ERROR: staging must use a private network namespace and invisible process view" >&2
+    return 1
+  }
+  getent passwd "${STAGING_RUNTIME_USER}" >/dev/null || {
+    log "ERROR: dedicated staging account ${STAGING_RUNTIME_USER} is missing" >&2
+    return 1
+  }
+  [[ " $(id -nG "${STAGING_RUNTIME_USER}") " != *" echo-archives "* ]] || {
+    log "ERROR: the staging account must not belong to the production service group" >&2
+    return 1
+  }
+  for required_path in \
+    /srv/echo-archives/current \
+    /srv/echo-archives/runtime/production \
+    /srv/echo-archives/shared/env/production.env \
+    /srv/echo-archives/shared/state \
+    /var/lib/echo-archives \
+    /var/backups/echo-archives; do
+    [[ "${inaccessible}" == *"${required_path}"* ]] || {
+      log "ERROR: staging filesystem fence is missing: ${required_path}" >&2
+      return 1
+    }
+  done
+}
+
+run_staging_probe() {
+  systemctl is-active --quiet "${STAGING_SERVICE}" || {
+    log "ERROR: staging must be active before a namespace probe can join it" >&2
+    return 1
+  }
+  local unit_name="echo-archives-staging-probe-${BASHPID}-$(date +%s%N)"
+  sudo systemd-run --quiet --wait --pipe --collect \
+    --unit="${unit_name}" \
+    --property=Type=exec \
+    --property="JoinsNamespaceOf=${STAGING_SERVICE}" \
+    --property="User=${STAGING_RUNTIME_USER}" \
+    --property="Group=${STAGING_RUNTIME_USER}" \
+    --property=PrivateNetwork=yes \
+    --property=PrivateTmp=yes \
+    --property=PrivateDevices=yes \
+    --property=ProtectSystem=strict \
+    --property=ProtectHome=read-only \
+    --property=ProtectProc=invisible \
+    --property=ProcSubset=pid \
+    --property=ProtectClock=yes \
+    --property=ProtectControlGroups=yes \
+    --property=ProtectHostname=yes \
+    --property=ProtectKernelLogs=yes \
+    --property=ProtectKernelModules=yes \
+    --property=ProtectKernelTunables=yes \
+    --property=NoNewPrivileges=yes \
+    --property=CapabilityBoundingSet= \
+    --property=RestrictNamespaces=yes \
+    --property=RestrictAddressFamilies=AF_UNIX\ AF_INET\ AF_INET6 \
+    --property='InaccessiblePaths=-/srv/echo-archives/current -/srv/echo-archives/runtime/production -/srv/echo-archives/shared/env/production.env -/srv/echo-archives/shared/state -/var/lib/echo-archives -/var/backups/echo-archives' \
+    --property=ReadOnlyPaths=/srv/echo-archives/releases \
+    -- "$@"
 }
 
 acquire_deployment_lock() {
@@ -826,7 +968,17 @@ health_check() {
     fi
     attempt=$((attempt + 1))
 
-    if curl --fail --silent --show-error --max-time "${request_max_time}" --output "${output}" "${url}" 2>/dev/null; then
+    local request_succeeded=false
+    if [[ "${expected_environment}" == "staging" ]]; then
+      if run_staging_probe /usr/bin/curl --fail --silent --show-error \
+        --max-time "${request_max_time}" "${url}" >"${output}" 2>/dev/null; then
+        request_succeeded=true
+      fi
+    elif curl --fail --silent --show-error --max-time "${request_max_time}" --output "${output}" "${url}" 2>/dev/null; then
+      request_succeeded=true
+    fi
+
+    if [[ "${request_succeeded}" == "true" ]]; then
       if ! health_response_is_ready "${output}" "${expected_environment}" "${expected_commit}" 2>/dev/null; then
         last_failure="the health response was unhealthy or did not identify ${expected_environment}/${expected_commit}"
       elif ! verify_running_release "${expected_environment}" "${expected_commit}" >/dev/null 2>&1; then
@@ -923,22 +1075,26 @@ assert_release_service() {
   [[ "${unit_contents}" == *"EnvironmentFile=${environment_file}"* ]] ||
     die "${service} does not use ${environment_file}"
 
-  local expected_database_path
+  local expected_database_path expected_user expected_group
   case "${link_path}" in
     "${CURRENT_LINK}")
       expected_database_path="${PRODUCTION_DATABASE_PATH}"
+      expected_user=echo-archives
+      expected_group=echo-archives
       ;;
     "${STAGING_LINK}")
       expected_database_path="${STAGING_DATABASE_PATH}"
+      expected_user="${STAGING_RUNTIME_USER}"
+      expected_group="${STAGING_RUNTIME_USER}"
       ;;
     *)
       die "${service} uses an unapproved release pointer: ${link_path}"
       ;;
   esac
-  [[ "${unit_contents}" == *"User=echo-archives"* ]] ||
-    die "${service} must run as echo-archives"
-  [[ "${unit_contents}" == *"Group=echo-archives"* ]] ||
-    die "${service} must use the echo-archives group"
+  [[ "${unit_contents}" == *"User=${expected_user}"* ]] ||
+    die "${service} must run as ${expected_user}"
+  [[ "${unit_contents}" == *"Group=${expected_group}"* ]] ||
+    die "${service} must use the ${expected_group} group"
   [[ "${unit_contents}" == *"Environment=DB_PATH=${expected_database_path}"* ]] ||
     die "${service} must use the isolated database ${expected_database_path}"
 
@@ -955,10 +1111,10 @@ assert_release_service() {
     die "${service} effective WorkingDirectory is not ${link_path}/backend"
   [[ "${actual_exec_start}" == *"/usr/bin/node ${link_path}/backend/server.js"* ]] ||
     die "${service} effective ExecStart is not ${link_path}/backend/server.js"
-  [[ "${actual_user}" == "echo-archives" ]] ||
-    die "${service} effective user is not echo-archives"
-  [[ "${actual_group}" == "echo-archives" ]] ||
-    die "${service} effective group is not echo-archives"
+  [[ "${actual_user}" == "${expected_user}" ]] ||
+    die "${service} effective user is not ${expected_user}"
+  [[ "${actual_group}" == "${expected_group}" ]] ||
+    die "${service} effective group is not ${expected_group}"
 }
 
 assert_production_backup_service() {

@@ -83,14 +83,20 @@ if (environment === "staging") {
   }
   booleanValue("COMMUNITY_RATING_WRITES_ENABLED", "true");
   booleanValue("COMMUNITY_TURNSTILE_ENABLED", "false");
+  booleanValue("ARCHIVIST_ENABLED", "false");
   booleanValue("IMPORT_AUTO_WORKER", "false");
   booleanValue("IMPORT_AUTO_DISCOVERY", "false");
   booleanValue("PUBLIC_ANALYTICS_ENABLED", "false");
+  booleanValue("DATA_RETENTION_CLEANUP_ENABLED", "false");
+  booleanValue("ACCESS_LOG_ENABLED", "false");
   if (value("COMMUNITY_TURNSTILE_SITE_KEY") || value("COMMUNITY_TURNSTILE_SECRET_KEY")) {
     errors.push("Staging must not contain production Turnstile credentials.");
   }
   if (value("PODCAST_INDEX_API_KEY") || value("PODCAST_INDEX_API_SECRET")) {
     errors.push("Staging must not contain Podcast Index credentials.");
+  }
+  if (value("ECHO_DISCORD_WEBHOOK_URL")) {
+    errors.push("Staging must not contain Discord webhook credentials.");
   }
   if (value("COMMUNITY_VOTER_HASH_SECRET").length < 32) {
     errors.push("COMMUNITY_VOTER_HASH_SECRET must be at least 32 characters in staging.");
@@ -130,6 +136,7 @@ for (const name of [
   "COMMUNITY_TURNSTILE_ENABLED",
   "IMPORT_AUTO_WORKER",
   "IMPORT_AUTO_DISCOVERY",
+  "DATA_RETENTION_CLEANUP_ENABLED",
   "PUBLIC_ANALYTICS_ENABLED",
 ]) {
   booleanSyntax(name);

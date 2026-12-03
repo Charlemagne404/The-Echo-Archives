@@ -20,7 +20,8 @@ Never initialize or replace the existing Pi repository as part of recovery.
   preflight and locking, then delegates Restic operations to
   `deploy/offsite-backup-workflow.js`.
 - `deploy/verify-echo-archives-offsite-restore.sh` provides a separate
-  read-only recovery drill for a specified full snapshot ID.
+  isolated database and application recovery drill for a full snapshot ID and
+  the exact release SHA used to open the restored database.
 - `deploy/echo-archives-offsite-backup.service` and `.timer` are the systemd
   oneshot and daily schedule. Installation does not start or enable either.
 - `deploy/echo-archives-offsite-backup-retention.conf` is an explicit opt-in;
@@ -123,18 +124,33 @@ starting the service. The service's default is no-prune.
 
 ## Selected-file restore verification
 
-Use the full `snapshot_id` in the success marker or service journal. The helper
-checks the tagged snapshot metadata, restores only one `.sqlite` file and
+Use the full `snapshot_id` in the success marker or service journal and a
+release SHA already installed under `/srv/echo-archives/releases/`. The helper
+checks the tagged snapshot metadata, restores one `.sqlite` file and
 `publication/data/archive-stats.json` to an isolated temporary directory,
-checks SQLite integrity/foreign keys and JSON syntax, and removes only its own
-temporary directory:
+checks SQLite integrity, foreign keys, schema, and record counts, then starts
+the selected release against the restored copy with analytics, retention,
+integrations, and background jobs disabled. It records startup, migration-lock,
+and database-size measurements and removes only its own temporary directory:
 
 ```bash
-sudo /usr/local/sbin/echo-archives-offsite-restore FULL_64_CHARACTER_SNAPSHOT_ID
+sudo /srv/echo-archives/releases/FULL_40_CHARACTER_RELEASE_SHA/deploy/verify-echo-archives-offsite-restore.sh \
+  FULL_64_CHARACTER_SNAPSHOT_ID FULL_40_CHARACTER_RELEASE_SHA
 ```
 
-This checks a representative recovery path; it is not a full-host restore
-rehearsal. Conduct full-system recovery drills separately on isolated storage.
+Run the matching local-backup drill with the exact selected `.sqlite` file and
+same release SHA:
+
+```bash
+sudo /srv/echo-archives/releases/FULL_40_CHARACTER_RELEASE_SHA/deploy/verify-echo-archives-local-restore.sh \
+  /var/backups/echo-archives/SELECTED_BACKUP.sqlite FULL_40_CHARACTER_RELEASE_SHA
+```
+
+Both drills are representative database/application recovery paths, not a
+full-host restore rehearsal. The local drill verifies the original backup's
+freshness before copying it and preserves its timestamp for the isolated
+integrity check. Conduct full-system recovery drills separately on isolated
+storage.
 
 ## Daily schedule activation
 

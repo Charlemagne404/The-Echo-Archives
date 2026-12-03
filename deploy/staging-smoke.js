@@ -52,6 +52,47 @@ async function request(label, route, options = {}) {
   return { response, body };
 }
 
+async function requestMcp(label, message, { protocolVersion = false } = {}) {
+  let response;
+  let body = "";
+  try {
+    response = await fetch(urlFor("/mcp"), {
+      method: "POST",
+      headers: {
+        Accept: "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        ...(protocolVersion ? { "MCP-Protocol-Version": "2026-07-28" } : {}),
+      },
+      body: JSON.stringify(message),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    body = await response.text();
+  } catch (error) {
+    fail(label, `request failed: ${error.message}`);
+    return null;
+  }
+  if (response.status !== 200) {
+    fail(label, `expected HTTP 200, received ${response.status}`);
+    return null;
+  }
+  let responseText = body;
+  if (/text\/event-stream/i.test(response.headers.get("content-type") || "")) {
+    responseText = body.split(/\r?\n/).find((line) => line.startsWith("data:"))?.slice(5).trim() || "";
+  }
+  try {
+    const payload = JSON.parse(responseText);
+    if (payload.error) {
+      fail(label, "MCP response contained a JSON-RPC error");
+      return null;
+    }
+    record(`${label} [200]`);
+    return payload;
+  } catch (_error) {
+    fail(label, "MCP response was not a valid JSON-RPC message");
+    return null;
+  }
+}
+
 function parseJson(label, body) {
   try {
     return JSON.parse(body);
@@ -180,6 +221,78 @@ async function main() {
   if (reviews.response?.ok) parseJson("review summary API", reviews.body);
   const reviewPage = await request("public review page API", `/api/reviews/shows/${encodeURIComponent(showId)}`, { accept: "application/json" });
   if (reviewPage.response?.ok) parseJson("public review page API", reviewPage.body);
+
+  const mcpInitialization = await requestMcp("MCP initialize", {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2026-07-28",
+      capabilities: {},
+      clientInfo: { name: "echo-staging-smoke", version: "1.0" },
+    },
+  });
+  if (mcpInitialization?.result?.serverInfo?.name !== "echo-archives") {
+    fail("MCP initialize", "server identity was missing or incorrect");
+  }
+  const mcpTools = await requestMcp("MCP tools/list", {
+    jsonrpc: "2.0",
+    id: 2,
+    method: "tools/list",
+    params: {},
+  }, { protocolVersion: true });
+  const expectedMcpTools = [
+    "find_similar_shows",
+    "get_archive_overview",
+    "get_collection",
+    "get_entity",
+    "get_show",
+    "list_collections",
+    "search_entities",
+    "search_shows",
+  ];
+  const listedMcpTools = Array.isArray(mcpTools?.result?.tools) ? mcpTools.result.tools : [];
+  if (
+    listedMcpTools.length !== expectedMcpTools.length ||
+    listedMcpTools.some((tool) => tool.annotations?.readOnlyHint !== true || tool.annotations?.destructiveHint !== false) ||
+    JSON.stringify(listedMcpTools.map((tool) => tool.name).sort()) !== JSON.stringify(expectedMcpTools)
+  ) {
+    fail("MCP tools/list", "public tools were missing, changed, or not annotated read-only");
+  }
+  const mcpOverview = await requestMcp("MCP read-only overview", {
+    jsonrpc: "2.0",
+    id: 3,
+    method: "tools/call",
+    params: { name: "get_archive_overview", arguments: {} },
+  }, { protocolVersion: true });
+  let overview = mcpOverview?.result?.structuredContent;
+  if (!overview) {
+    const textContent = mcpOverview?.result?.content?.find((item) => item.type === "text")?.text || "";
+    try {
+      overview = JSON.parse(textContent);
+    } catch (_error) {
+      overview = null;
+    }
+  }
+  if (overview?.catalogue?.publishedShows !== shows?.length) {
+    fail("MCP read-only overview", "aggregate catalogue count did not match staging runtime data");
+  }
+  try {
+    const hostileOrigin = await fetch(urlFor("/mcp"), {
+      method: "POST",
+      headers: {
+        Accept: "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        Origin: "https://invalid.example",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "initialize", params: { protocolVersion: "2026-07-28", capabilities: {}, clientInfo: { name: "origin-check", version: "1" } } }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (hostileOrigin.status !== 403) fail("MCP Origin protection", `expected HTTP 403, received ${hostileOrigin.status}`);
+    else record("MCP rejects a foreign Origin [403]");
+  } catch (error) {
+    fail("MCP Origin protection", `request failed: ${error.message}`);
+  }
 
   const cookieResponse = await request("anonymous community profile", "/api/community/profiles/anonymous", {
     method: "POST",

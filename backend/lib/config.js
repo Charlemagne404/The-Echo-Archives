@@ -101,6 +101,7 @@ const config = {
     30,
   ),
   IMPORT_SUBMISSION_COPY_RETENTION_ENABLED: parseBoolean(process.env.IMPORT_SUBMISSION_COPY_RETENTION_ENABLED, false),
+  DATA_RETENTION_CLEANUP_ENABLED: parseBoolean(process.env.DATA_RETENTION_CLEANUP_ENABLED, !IS_STAGING),
   DATA_RETENTION_CLEANUP_INTERVAL_MS: parseInteger(
     process.env.DATA_RETENTION_CLEANUP_INTERVAL_MS,
     300000,
@@ -200,6 +201,12 @@ function validateConfig(candidate = config) {
 
   if (candidate.DEPLOYMENT_ENV === "production" && candidate.NODE_ENV !== "production") {
     errors.push("DEPLOYMENT_ENV=production requires NODE_ENV=production.");
+  }
+  if (candidate.IS_STAGING && candidate.DATA_RETENTION_CLEANUP_ENABLED) {
+    errors.push("Staging must not run scheduled data-retention cleanup.");
+  }
+  if (candidate.IS_LIVE_PRODUCTION && !candidate.DATA_RETENTION_CLEANUP_ENABLED) {
+    errors.push("Production data-retention cleanup must remain enabled.");
   }
 
   POSITIVE_INTEGER_KEYS.forEach((key) => {

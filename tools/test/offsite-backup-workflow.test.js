@@ -406,6 +406,7 @@ test("restore verification selects only the SQLite and archive-stats files and r
   const fixture = makeFixture();
   await runAndClean(fixture, async () => {
     let restoredRoot = "";
+    let applicationChecks = 0;
     const result = await verifyResticRecovery({
       snapshotId: SNAPSHOT_ID,
       stateDir: fixture.options.stateDir,
@@ -438,9 +439,18 @@ test("restore verification selects only the SQLite and archive-stats files and r
         foreignKeyViolations: 0,
         counts: { podcasts: 1 },
       }),
+      runApplicationCheck: async (databasePath, expectedPodcasts, restoreRoot) => {
+        applicationChecks += 1;
+        assert.equal(fs.existsSync(databasePath), true);
+        assert.equal(expectedPodcasts, 1);
+        assert.equal(restoreRoot, restoredRoot);
+        return { ok: true, startupMs: 120, migrationLockMs: 25 };
+      },
     });
     assert.equal(result.database, "database/echo-test.sqlite");
     assert.equal(result.publicationJson, "valid");
+    assert.equal(result.application.startupMs, 120);
+    assert.equal(applicationChecks, 1);
     assert.equal(fs.existsSync(restoredRoot), false);
   });
 });
