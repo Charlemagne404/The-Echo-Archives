@@ -875,6 +875,8 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   assert.match(stagingService, /^Group=echo-archives-staging$/m);
   assert.match(stagingService, /^PrivateNetwork=true$/m);
   assert.match(stagingService, /^PrivateIPC=true$/m);
+  assert.match(stagingService, /^RestrictAddressFamilies=AF_INET AF_INET6$/m);
+  assert.doesNotMatch(stagingService, /^RestrictAddressFamilies=.*AF_UNIX/m);
   assert.match(stagingService, /^Environment=DATA_RETENTION_CLEANUP_ENABLED=false$/m);
   assert.match(stagingService, /DB_PATH=\/var\/lib\/echo-archives-staging\/community\.sqlite/);
   assert.match(read("deploy/echo"), /smoke_script="\$\(release_path "\$\{staging_release\}"\)\/deploy\/staging-smoke\.js"/);
@@ -1748,6 +1750,7 @@ systemctl() {
       'Group=echo-archives-staging' \
       'PrivateNetwork=yes' \
       'ProtectProc=invisible' \
+      'RestrictAddressFamilies=AF_INET AF_INET6' \
       'InaccessiblePaths=-/srv/echo-archives/current -/srv/echo-archives/runtime/production -/srv/echo-archives/shared/env/production.env -/srv/echo-archives/shared/state -/var/lib/echo-archives -/var/backups/echo-archives'
     return 0
   fi
@@ -2033,6 +2036,7 @@ test("checked-in service and proxy retain production hardening", () => {
   assert.match(releaseCommon, /setfacl -m "u:\$\{service_user\}:rwx" "\$\{directory_path\}"/);
   assert.match(releaseCommon, /JoinsNamespaceOf=\$\{STAGING_SERVICE\}/);
   assert.match(releaseCommon, /ProtectProc=invisible/);
+  assert.match(releaseCommon, /RestrictAddressFamilies=AF_INET\\ AF_INET6/);
   const stageInstaller = read("deploy/install-staging-isolation.sh");
   assert.match(stageInstaller, /STAGING_USER=echo-archives-staging/);
   assert.match(stageInstaller, /deploy\/env\/staging\.env\.example/);

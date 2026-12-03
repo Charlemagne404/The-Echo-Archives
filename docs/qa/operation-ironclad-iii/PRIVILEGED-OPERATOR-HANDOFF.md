@@ -291,10 +291,11 @@ systemctl show echo-archives-staging.service \
 The isolation probe runs under the staging service identity in its joined
 network namespace. It checks effective environment values without printing
 secrets; denies production database, runtime, env, and backup paths; confirms
-the production process is invisible; requires loopback-only network state; and
-probes host production listeners, public production, and external connectivity.
-Keep the normal host network, SSH, Tailnet, and production service settings
-untouched.
+the production process is invisible; restricts socket families to IPv4/IPv6
+(so the process cannot connect to host Unix-domain sockets); requires
+loopback-only network state; and probes host production listeners, public
+production, and external connectivity. Keep the normal host network, SSH,
+Tailnet, and production service settings untouched.
 
 Record `startup_migrations_complete`'s redacted `migrationLockDurationMs`, the
 deployment's `startup-to-health duration_ms`, staging `MemoryCurrent` and
