@@ -102,6 +102,40 @@ for path in \
   fi
 done
 df -B1 --output=size,used,avail,pcent /
+
+# Summarize deleted-but-open files on / without printing paths or process IDs.
+# SIZE/OFF is apparent size; sparse-file disk blocks may be smaller.
+root_device=$(findmnt -n -o MAJ:MIN / | tr ':' ',')
+if [ -z "$root_device" ]; then
+  printf "root_deleted_open_inventory_status=root_device_unavailable\n"
+else
+  sudo lsof -nP +L1 2>/dev/null | awk -v root_device="$root_device" '
+    NR == 1 {
+      have_header = 1
+      next
+    }
+    $6 == root_device && $5 == "REG" && $8 == 0 &&
+      $7 ~ /^[0-9]+$/ && $9 ~ /^[0-9]+$/ {
+        inode = $6 ":" $9
+        if (!(inode in seen)) {
+          seen[inode] = 1
+          files++
+          bytes += $7
+        }
+      }
+    END {
+      if (!have_header) {
+        print "root_deleted_open_inventory_status=no_lsof_output"
+      } else {
+        printf "root_deleted_open_files=%d apparent_size_bytes=%d\n", files, bytes
+      }
+    }
+  '
+  lsof_status=${PIPESTATUS[0]}
+  if [ "$lsof_status" -ne 0 ]; then
+    printf "root_deleted_open_inventory_status=incomplete\n"
+  fi
+fi
 ```
 
 The seven disabled Snap revision files measure 432.2 MiB, but revision removal
