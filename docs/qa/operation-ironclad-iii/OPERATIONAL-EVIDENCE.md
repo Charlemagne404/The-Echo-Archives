@@ -111,3 +111,9 @@ This file contains dated, redacted host observations. It does not contain produc
 | Unverified system candidates | `/var/crash` is 140 MiB and may be diagnostic evidence. Flatpak data is 2.0 GiB, but no unused-runtime candidate was verified. Neither was touched. |
 | Privileged inspection limit | `sudo -n true` reports that a password is required. The unprivileged `./deploy/echo cleanup 8` preview therefore preserved runtime overlays when its root-only catalogue comparison could not run. The roughly 23 GiB gap between unprivileged `du` totals and `df` usage remains unexplained. No additional cleanup was applied. |
 | Staging boundary | The owner requested stopping after the storage check. No staging installation, service stop/restart, or production operation was run. |
+
+## 2026-12-03 fresh-staging installer hosted verification
+
+- PR #20 head `b75458d3e331c331fc9e2c8aa0908697fdfd644d` passed both hosted Verify runs (15m56s and 25m47s) and merged normally as `e295c69b4f6c4ba1f8e00eb4c82946008b27d815`.
+- The merged installer archives prior staging state/runtime and restores both independently if setup fails. Local checks passed: staging/isolation **40/40**, page build, shell parse, and `git diff --check`.
+- This verifies repository behavior only. The installer has not been run on the host; the user's instruction to stop after storage verification remains in effect.
