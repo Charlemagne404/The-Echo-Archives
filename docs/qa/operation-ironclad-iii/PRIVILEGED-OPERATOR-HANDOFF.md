@@ -372,7 +372,11 @@ sudo test "$(sudo readlink -f -- "$ARCHIVE/import-staging.before")" = "$RELEASE_
 flock -u 9
 DB_BYTES_BEFORE="$(sudo stat -c '%s' "$STAGING_DB")"
 DEPLOY_STARTED_AT="$(date --iso-8601=seconds)"
-RUN_STAGING_SMOKE=true "$REPO/deploy/echo" staging "$FIX_SHA"
+if ! RUN_STAGING_SMOKE=true "$REPO/deploy/echo" staging "$FIX_SHA"; then
+  assert_production_unchanged
+  printf 'Staging deploy failed; inspect its reported staging rollback state before continuing.\n' >&2
+  exit 1
+fi
 assert_production_unchanged
 test "$(readlink -f -- /srv/echo-archives/staging)" = "/srv/echo-archives/releases/$FIX_SHA"
 test "$(readlink -f -- "$STAGING_CURRENT")" = "$STAGING_RUNTIME/$FIX_SHA"
