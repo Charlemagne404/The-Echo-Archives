@@ -232,3 +232,15 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Database creation behavior | Source inspection confirms `openDatabase()` calls `fs.mkdirSync(path.dirname(dbPath), { recursive: true })` and opens the SQLite path with create semantics. An absent database is therefore expected before the first staging startup when the fresh state directory has no database or sidecars. The resume block records zero pre-start bytes only after confirming there are no `-wal`, `-shm`, or `-journal` sidecars. |
 | Current services | Read-only recheck: production remains active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859, public health green. Staging remains failed with `MainPID=0`, still selecting candidate `57686e860890112cd3daa8561215456a5671684b`; its runtime path is repaired. |
 | Next step | Run only the “Resume deployment after the runtime path repair” block. It deploys merged SHA `7ead603505ca3b1bd204a9adb88d6bd1ff042dde` to staging, validates isolation and crawl smoke, then checks the newly created DB and measures growth/migration duration. |
+
+
+## 2026-12-04 22:23 UTC — staging smoke passed; isolation probe harness corrected
+
+| Check | Observation |
+| --- | --- |
+| Staging release | Owner output reports `7f8388745b85c2b06d94cf58499a1d258fa4f077` deployed and healthy in 2,545 ms. Staging smoke reported 276 passed, 0 errors, 3 bounded crawl-reference warnings. MCP discovery, tool listing, read-only overview, foreign-Origin rejection, isolated rating write/removal, submission write, and filtered-write safety path passed. |
+| Probe results | The staging-identity probe reported only loopback, hidden production process, blocked production loopback ports 3010/4010, and blocked external connectivity. It failed route-file reads at `/proc/net/route` and `/proc/net/ipv6_route` with `ENOENT`, and its own state-directory write check. |
+| Diagnosis | The probe runs with `ProcSubset=pid`, which hides the top-level `/proc/net` aliases; use `/proc/self/net/*` to inspect the joined network namespace. The transient probe also applied `ProtectSystem=strict` without the service's `/var/lib/echo-archives-staging` RW exception, so its state write test did not match the service mount. The application service had already passed isolated API writes. |
+| Source fix | Probe now uses `/proc/self/net/route` and `/proc/self/net/ipv6_route`, validates state directory type/owner, and actually creates/removes a unique mode-0600 probe file. `run_staging_probe` grants the transient verifier only `/var/lib/echo-archives-staging` writable. Service restrictions remain unchanged. |
+| Production boundary | The handoff's production PID and public-health assertions passed immediately after staging deployment and before the failed verifier. Production stayed on its existing release; no production action or staging rollback occurred. |
+| Remaining evidence | Corrected probe has not yet been deployed to host staging. Staging DB integrity/record count, growth, memory, migration lock duration, restart, overlay, and explicit rollback/redeploy evidence remain open. |

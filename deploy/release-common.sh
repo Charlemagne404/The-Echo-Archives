@@ -827,6 +827,7 @@ run_staging_probe() {
     --property=PrivateTmp=yes \
     --property=PrivateDevices=yes \
     --property=ProtectSystem=strict \
+    --property=ReadWritePaths=/var/lib/echo-archives-staging \
     --property=ProtectHome=read-only \
     --property=ProtectProc=invisible \
     --property=ProcSubset=pid \
