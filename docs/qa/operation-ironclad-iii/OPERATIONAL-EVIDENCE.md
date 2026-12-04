@@ -210,3 +210,13 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Production after stop | Production remains active on release `092faa604982ffd229fe0686157c4d275818e303`, PID 3859; public health returned `{"ok":true,"status":"ok"}`. No production action was performed. |
 | Archive handling | The batch may have created an empty protected archive directory before stopping. Non-interactive sudo is unavailable, so its contents were not inspected. Preserve it; the corrected run uses a unique timestamp/PID archive path and does not delete prior archive material. |
 | Restore point freshness | The previously reported online backup was created at 06:50 UTC and is now older than the six-hour restore-drill limit. The Section 4 handoff now validates the newest local point at drill time and requires a fresh authorized online backup if it is stale. |
+
+## 2026-12-04 16:44 UTC — runtime path repaired; first boot still pending
+
+| Check | Observation |
+| --- | --- |
+| Archive and path repair | Owner output confirms the original `import-staging` symlink was preserved at `/var/backups/echo-archives/host-units/ironclad-import-staging-link-20261204T164406Z-3112449/import-staging.before`; the selected staging runtime entry is now a real directory. ACL output grants the staging identity read/write/execute and default inheritance. Do not rerun installer or archive repair. |
+| Stop point | The first deployment attempt stopped before starting staging when `stat` required `/var/lib/echo-archives-staging/community.sqlite`, which did not yet exist. No migration or staging application startup occurred in that attempt. |
+| Database creation behavior | Source inspection confirms `openDatabase()` calls `fs.mkdirSync(path.dirname(dbPath), { recursive: true })` and opens the SQLite path with create semantics. An absent database is therefore expected before the first staging startup when the fresh state directory has no database or sidecars. The resume block records zero pre-start bytes only after confirming there are no `-wal`, `-shm`, or `-journal` sidecars. |
+| Current services | Read-only recheck: production remains active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859, public health green. Staging remains failed with `MainPID=0`, still selecting candidate `57686e860890112cd3daa8561215456a5671684b`; its runtime path is repaired. |
+| Next step | Run only the “Resume deployment after the runtime path repair” block. It deploys merged SHA `7ead603505ca3b1bd204a9adb88d6bd1ff042dde` to staging, validates isolation and crawl smoke, then checks the newly created DB and measures growth/migration duration. |
