@@ -2083,6 +2083,20 @@ printf 'RESULT=%s\n' "$result"
   }
 });
 
+test("staging route policy ignores loopback-only defaults and detects external default routes", () => {
+  const { getDefaultRouteInterfaces } = require("../../deploy/staging-route-policy");
+  const ipv4Header = "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n";
+  const ipv4Default = "00000000";
+  const ipv6Prefix = "00000000000000000000000000000000 00";
+  const ipv6Default = `${ipv6Prefix} ${"0".repeat(32)} 00 ${"0".repeat(32)} 00000001 00000000 00000000 00200200`;
+
+  assert.deepEqual(getDefaultRouteInterfaces("/proc/self/net/route", `${ipv4Header}lo ${ipv4Default} 00000000 0001 0 0 0 00000000 0 0 0\n`), ["lo"]);
+  assert.deepEqual(getDefaultRouteInterfaces("/proc/self/net/route", `${ipv4Header}eth0 ${ipv4Default} 00000000 0001 0 0 0 00000000 0 0 0\n`), ["eth0"]);
+  assert.deepEqual(getDefaultRouteInterfaces("/proc/self/net/ipv6_route", `${ipv6Default} lo\n`), ["lo"]);
+  assert.deepEqual(getDefaultRouteInterfaces("/proc/self/net/ipv6_route", `${ipv6Default} eth0\n`), ["eth0"]);
+  assert.deepEqual(getDefaultRouteInterfaces("/proc/self/net/ipv6_route", `${"1".repeat(32)} 80 ${"0".repeat(32)} 00 ${"0".repeat(32)} 00000001 00000000 00000000 00200200 lo\n`), []);
+});
+
 test("checked-in service and proxy retain production hardening", () => {
   const service = read("deploy/echo-archives.service");
   const stagingService = read("deploy/echo-archives-staging.service");
@@ -2211,7 +2225,8 @@ test("checked-in service and proxy retain production hardening", () => {
   const isolationProbe = read("deploy/verify-staging-isolation.js");
   assert.match(isolationProbe, /production-loopback-blocked/);
   assert.match(isolationProbe, /network-namespace-only-loopback/);
-  assert.match(isolationProbe, /default-route-absent/);
+  assert.match(isolationProbe, /default-route-confined-to-loopback/);
+  assert.match(isolationProbe, /getDefaultRouteInterfaces/);
   assert.match(isolationProbe, /\/proc\/self\/net\/route/);
   assert.match(isolationProbe, /crypto\.randomUUID\(\)/);
   assert.match(isolationProbe, /stage-effective-environment-verified/);

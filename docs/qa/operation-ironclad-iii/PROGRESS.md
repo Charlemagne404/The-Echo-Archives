@@ -1,5 +1,13 @@
 # Operation Ironclad III progress
 
+## Latest checkpoint — 2026-12-04 23:33 UTC
+
+- After PR #30 merged as `f7824dd9f3eaabbd8447830dc734056498ec52e6`, the owner redeployed that commit to host staging. It reached health in 2,536 ms and passed 276 smoke checks with 0 errors, including MCP, foreign-Origin rejection, and isolated API writes.
+- The corrected isolation probe now passed effective configuration, production filesystem fences, staging-state create/remove, loopback-only interfaces, production-process invisibility, production-port blocking, and external connectivity checks. It failed only on IPv6 default-route classification. The current network namespace exposes only `lo`; the route parser was treating a `::/0` loopback route as an egress route and skipped the first IPv6 row even though that file has no header.
+- The new source helper parses IPv4's header separately from headerless IPv6 rows and treats a default route on `lo` as non-egress. A default route on any other interface still fails. Fixture tests cover loopback and non-loopback routes. The staging unit's network controls remain unchanged.
+- Local focused tests passed 2/2; Node and shell syntax checks and `git diff --check` passed. This worktree is based on merged main `f7824dd9…`; the corrected route check is not yet hosted-verified or deployed. The current host staging candidate is `f7824dd9f3eaabbd8447830dc734056498ec52e6`; production remains on `092faa604982ffd229fe0686157c4d275818e303` per the successful checks in the owner's handoff.
+- Next: pass hosted Verify, merge the route parser correction, then use the updated handoff to redeploy only staging and rerun isolation, crawl smoke, and DB checks. Migration/database metrics, restart, overlay, rollback, and real backup restore drills remain open.
+
 ## Latest checkpoint — 2026-12-04 22:23 UTC
 
 - The owner ran the merged stateless MCP retry. Staging release `7f8388745b85c2b06d94cf58499a1d258fa4f077` deployed, reached health in 2,545 ms, and passed 276 smoke checks with 0 errors, including MCP discovery/tools/read-only overview, foreign-Origin rejection, isolated rating writes/removal, and isolated submission write. Three crawl-reference checks reported bounded warnings.
