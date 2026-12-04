@@ -289,6 +289,7 @@ redacted error; do not improvise or rerun the installer.
 
 ```bash
 set -Eeuo pipefail
+trap 'status=$?; printf "STOPPED: exit=%s line=%s command=%s\n" "$status" "$LINENO" "$BASH_COMMAND" >&2' ERR
 REPO=/tmp/echo-archives-operation-ironclad-iii-20261203
 CANDIDATE_SHA=57686e860890112cd3daa8561215456a5671684b
 FIX_SHA=7ead603505ca3b1bd204a9adb88d6bd1ff042dde
