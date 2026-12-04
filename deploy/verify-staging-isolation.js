@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const net = require("node:net");
 const crypto = require("node:crypto");
+const { getDefaultRouteInterfaces } = require("./staging-route-policy");
 
 const productionPid = Number(process.argv[2]);
 const stagingPid = Number(process.argv[3]);
@@ -134,15 +135,15 @@ async function main() {
 
   for (const routeFile of ["/proc/self/net/route", "/proc/self/net/ipv6_route"]) {
     try {
-      const routes = fs.readFileSync(routeFile, "utf8").trim().split("\n").slice(1);
-      const hasDefaultRoute = routes.some((line) => {
-        const fields = line.trim().split(/\s+/);
-        return routeFile.endsWith("/route")
-          ? fields[1] === "00000000"
-          : fields[0] === "00000000000000000000000000000000" && fields[1] === "00";
-      });
-      if (hasDefaultRoute) failures.push("staging network namespace has a default route");
-      else evidence.push("default-route-absent:" + routeFile.split("/").at(-1));
+      const routeTable = fs.readFileSync(routeFile, "utf8");
+      const defaultRouteInterfaces = getDefaultRouteInterfaces(routeFile, routeTable);
+      if (defaultRouteInterfaces.some((interfaceName) => interfaceName !== "lo")) {
+        failures.push("staging network namespace has a non-loopback default route");
+      } else if (defaultRouteInterfaces.length > 0) {
+        evidence.push("default-route-confined-to-loopback:" + routeFile.split("/").at(-1));
+      } else {
+        evidence.push("non-loopback-default-route-absent:" + routeFile.split("/").at(-1));
+      }
     } catch (error) {
       failures.push("could not inspect staging routes: " + (error.code || "read failed"));
     }

@@ -244,3 +244,15 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Source fix | Probe now uses `/proc/self/net/route` and `/proc/self/net/ipv6_route`, validates state directory type/owner, and actually creates/removes a unique mode-0600 probe file. `run_staging_probe` grants the transient verifier only `/var/lib/echo-archives-staging` writable. Service restrictions remain unchanged. |
 | Production boundary | The handoff's production PID and public-health assertions passed immediately after staging deployment and before the failed verifier. Production stayed on its existing release; no production action or staging rollback occurred. |
 | Remaining evidence | Corrected probe has not yet been deployed to host staging. Staging DB integrity/record count, growth, memory, migration lock duration, restart, overlay, and explicit rollback/redeploy evidence remain open. |
+
+
+## 2026-12-04 23:33 UTC — corrected staging probe passed except IPv6 loopback route classification
+
+| Check | Observation |
+| --- | --- |
+| Staging release | Owner output reports merge `f7824dd9f3eaabbd8447830dc734056498ec52e6` deployed; startup-to-health was 2,536 ms and 276 staging smoke checks passed with 0 errors. MCP, API writes, browser, and foreign-Origin checks passed. |
+| Isolation probe | Effective configuration, protected production filesystem, actual staging-state create/remove, loopback-only interface, hidden production process, blocked production listeners, and blocked external connectivity passed. IPv4 reported no non-loopback default. The IPv6 check reported a default route. |
+| Route parser diagnosis | `/proc/self/net/ipv6_route` is headerless, but the prior parser discarded its first row and rejected any `::/0` without checking its interface. A loopback-bound default route does not provide external egress; the effective connectivity probes also failed as expected. The new helper rejects only a default route whose interface is not `lo`, while treating IPv4 and IPv6 file formats separately. |
+| Source verification | Focused route-policy and isolation-hardening tests passed 2/2. `node --check` for both route files, `bash -n deploy/release-common.sh`, and `git diff --check` passed. PR hosted verification and host redeploy remain pending. |
+| Production boundary | The handoff's production PID and public-health assertions passed during staging deployment. No production service, database, config, or data was changed. |
+| Remaining evidence | Staging DB integrity/counts, DB growth, memory, migration lock duration, restart, overlay, explicit rollback/redeploy, and local/offsite restore drills remain open. |

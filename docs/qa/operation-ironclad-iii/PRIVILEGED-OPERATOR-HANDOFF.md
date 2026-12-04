@@ -741,9 +741,9 @@ printf 'Preserved import-staging pointer: %s\n' "$ARCHIVE/import-staging.before"
 
 ---
 
-### Redeploy with the corrected isolation-probe sandbox
+### Completed: redeploy with the corrected isolation-probe sandbox
 
-The 2026-12-04 23:23 CET staging deployment succeeded at `7f8388745b85c2b06d94cf58499a1d258fa4f077`; its application smoke suite passed. The follow-up probe then reported missing `/proc/net/route` files and a non-writable staging state directory. `ProcSubset=pid` hides the top-level `/proc/net` aliases, and the transient probe had omitted the staging service's writable state mount. The deployed service had already passed isolated API writes. The probe now reads `/proc/self/net/*` and performs an actual create/remove check inside its own state directory; the transient unit grants it only `/var/lib/echo-archives-staging` as writable. No staging service isolation is relaxed.
+The owner ran this block on 2026-12-05 at 00:33 CET. Release `f7824dd9f3eaabbd8447830dc734056498ec52e6` deployed, reached health in 2,536 ms, and passed all 276 staging smoke checks. The corrected probe also passed effective configuration, production filesystem fences, state-directory create/remove, loopback-only interfaces, process invisibility, production-port blocking, and external connectivity checks. It stopped only because the IPv6 route parser classified a loopback route as an egress default route. Do not repeat this block. The following section corrects that parser.
 
 After this fix merges to `origin/main`, this block updates the clean operation worktree, confirms the exact running staging and production release pointers, and deploys the merged commit to staging. It does not rerun the installer or alter the archived runtime path, database, production, or networking.
 
@@ -821,6 +821,87 @@ production on its existing release and PID. If the isolation verifier still
 fails, preserve the active staging release and return its complete redacted
 output; do not roll it back or rerun installation until the specific check is
 reviewed.
+
+---
+
+### Redeploy after correcting IPv6 route classification
+
+The host output shows only `lo` in the staging namespace and confirms direct external IP and public-site connections are blocked. Its IPv6 route check still reports a default route. `/proc/self/net/ipv6_route` has no header, unlike `/proc/self/net/route`, and its final field names the route interface. The old parser skipped the first IPv6 entry and rejected every `::/0`, including one bound to `lo`. The corrected helper parses IPv4 and IPv6 records separately and rejects only a default route attached to a non-loopback interface; it also has fixture coverage for both loopback and external-interface defaults.
+
+After this fix merges to `origin/main`, run this staging-only redeploy. It checks that the current staging release is `f7824dd9f3eaabbd8447830dc734056498ec52e6`, preserves the database and repaired import path, and confirms production state before and after deployment. It does not rerun installation or path repair.
+
+```bash
+set -Eeuo pipefail
+trap 'status=$?; printf "STOPPED: exit=%s line=%s command=%s\n" "$status" "$LINENO" "$BASH_COMMAND" >&2' ERR
+REPO=/tmp/echo-archives-runtime-importfix-20261204
+EXPECTED_STAGE=f7824dd9f3eaabbd8447830dc734056498ec52e6
+EXPECTED_PRODUCTION=092faa604982ffd229fe0686157c4d275818e303
+SERVICE=echo-archives-staging.service
+PRODUCTION=echo-archives.service
+PRODUCTION_PID_BEFORE="$(systemctl show "$PRODUCTION" -p MainPID --value)"
+
+assert_production_unchanged() {
+  if [[ "$(systemctl show "$PRODUCTION" -p ActiveState --value)" == active &&
+        "$(systemctl show "$PRODUCTION" -p MainPID --value)" == "$PRODUCTION_PID_BEFORE" ]] &&
+      curl --fail --silent --show-error https://echoarchives.net/api/health >/dev/null; then
+    return 0
+  fi
+  sudo systemctl stop "$SERVICE" || true
+  printf 'Production state changed during staging work; staging was stopped for investigation.\n' >&2
+  return 1
+}
+
+sudo -v
+test -x "$REPO/deploy/echo"
+test -z "$(git -C "$REPO" status --porcelain)"
+git -C "$REPO" fetch origin main
+git -C "$REPO" switch --detach origin/main
+test -z "$(git -C "$REPO" status --porcelain)"
+FIX_SHA="$(git -C "$REPO" rev-parse HEAD)"
+git -C "$REPO" show "$FIX_SHA:deploy/staging-route-policy.js" | grep -q 'interfaceName !== "lo"'
+git -C "$REPO" show "$FIX_SHA:deploy/verify-staging-isolation.js" | grep -q 'getDefaultRouteInterfaces'
+test "$(systemctl show "$PRODUCTION" -p ActiveState --value)" = active
+[[ "$PRODUCTION_PID_BEFORE" =~ ^[1-9][0-9]*$ ]]
+test "$(readlink -f -- /srv/echo-archives/current)" = "/srv/echo-archives/releases/$EXPECTED_PRODUCTION"
+test "$(systemctl show "$SERVICE" -p ActiveState --value)" = active
+test "$(systemctl show "$SERVICE" -p User --value)" = echo-archives-staging
+test "$(systemctl show "$SERVICE" -p Group --value)" = echo-archives-staging
+test "$(systemctl show "$SERVICE" -p PrivateNetwork --value)" = yes
+test "$(systemctl show "$SERVICE" -p PrivateIPC --value)" = yes
+test "$(readlink -f -- /srv/echo-archives/staging)" = "/srv/echo-archives/releases/$EXPECTED_STAGE"
+test "$(readlink -f -- /srv/echo-archives/runtime/staging/current)" = "/srv/echo-archives/runtime/staging/$EXPECTED_STAGE"
+test -d /srv/echo-archives/runtime/staging/current/import-staging
+test ! -L /srv/echo-archives/runtime/staging/current/import-staging
+sudo test -f /var/lib/echo-archives-staging/community.sqlite
+DB_BYTES_BEFORE="$(sudo stat -c '%s' /var/lib/echo-archives-staging/community.sqlite)"
+assert_production_unchanged
+
+if ! RUN_STAGING_SMOKE=true "$REPO/deploy/echo" staging "$FIX_SHA"; then
+  assert_production_unchanged
+  systemctl show "$SERVICE" -p ActiveState -p MainPID -p NRestarts
+  printf 'Staging deploy failed; inspect the reported staging rollback state before continuing.\n' >&2
+  exit 1
+fi
+assert_production_unchanged
+test "$(readlink -f -- /srv/echo-archives/staging)" = "/srv/echo-archives/releases/$FIX_SHA"
+test "$(readlink -f -- /srv/echo-archives/runtime/staging/current)" = "/srv/echo-archives/runtime/staging/$FIX_SHA"
+"$REPO/deploy/echo" verify-staging-isolation
+assert_production_unchanged
+"$REPO/deploy/echo" smoke --crawl
+assert_production_unchanged
+sudo /usr/bin/node "/srv/echo-archives/releases/$FIX_SHA/tools/check-database-backup.js" \
+  --file /var/lib/echo-archives-staging/community.sqlite --max-age-hours 87600
+DB_BYTES_AFTER="$(sudo stat -c '%s' /var/lib/echo-archives-staging/community.sqlite)"
+printf 'staging_database_bytes_before=%s after=%s release=%s\n' "$DB_BYTES_BEFORE" "$DB_BYTES_AFTER" "$FIX_SHA"
+systemctl show "$SERVICE" -p ActiveState -p MainPID -p NRestarts -p MemoryCurrent -p MemoryPeak
+systemctl show "$PRODUCTION" -p ActiveState -p MainPID
+assert_production_unchanged
+curl --fail --silent --show-error https://echoarchives.net/api/health
+```
+
+If this verifier reports a non-loopback default route, preserve the staging
+release and return the redacted route evidence; do not treat it as a loopback
+false positive or alter the network policy.
 
 ---
 
