@@ -188,3 +188,14 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Startup failure | Staging startup failed with `The import staging path contains a symlink or non-directory component.` Systemd made five automatic restart attempts and entered `failed`. Read-only investigation found the candidate runtime's `import-staging` path symlinked into the immutable release tree; the release target is an empty regular directory. The application path validation remains correct. A source fix now keeps the path as a real mutable runtime directory and rejects a pre-existing symlink. |
 | Production boundary | Owner reports production remains active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859, with public health green, 760 shows, and 54 collections. No production service, database, catalogue, or configuration was changed. |
 | Remaining acceptance | The guarded repair-only handoff archives the old symlink, creates the runtime directory with staging-only ACLs, starts the existing staging unit, and runs its effective-identity isolation probe and crawl smoke. Those commands have not yet been run. No migration, memory, restart, overlay, or rollback acceptance is claimed. |
+
+## 2026-12-04 09:24 UTC — read-only staging repair preflight
+
+| Check | Observation |
+| --- | --- |
+| Root filesystem | `df -B1`: 501,864,161,280 bytes total; 374,332,022,784 used; 101,963,612,160 available; 79%. This remains below the owner-approved 80% one-shot ceiling and above the 10 GiB minimum-free safeguard. |
+| Production | `echo-archives.service` active/running as `echo-archives`, PID 3859, zero restarts; release pointer still resolves to `092faa604982ffd229fe0686157c4d275818e303`; public health returned `{"ok":true,"status":"ok"}`. |
+| Staging unit | `echo-archives-staging.service` failed, MainPID 0, five restarts; identity is `echo-archives-staging`; `PrivateNetwork=yes` and `PrivateIPC=yes`. |
+| Import-staging path | The selected candidate runtime path remains a symlink into its immutable release. The target is a regular directory with zero entries. No path, service, or data was modified during this check. |
+| Privilege | `sudo -n true` reports that non-interactive sudo is unavailable; the owner must run the consolidated repair block with interactive sudo. |
+| Disposition | Preconditions match the repair-only handoff. Preserve the symlink at the protected archive path, create the runtime directory, and deploy merged SHA `7ead603505ca3b1bd204a9adb88d6bd1ff042dde` only to staging. |

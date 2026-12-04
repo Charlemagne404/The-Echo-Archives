@@ -1,12 +1,12 @@
 # Operation Ironclad III privileged operator handoff
 
-This command batch is for the host owner after the remediation PR is merged and
-the exact merged SHA has passed required hosted checks. It is intentionally
-staging-only except for read-only production inspection and one authorized
-online SQLite backup. It never promotes, restarts, migrates, or writes to
-production and never enables retention cleanup.
+Sections 1 and 2 and the initial staging-isolation installation in Section 3
+have already been completed by the owner. Do not rerun those steps or the
+installer. The remaining repair batch is staging-only except for read-only
+production health/PID checks. It does not promote, restart, migrate, or write
+to production and never enables retention cleanup.
 
-Use the clean remediation worktree and exact merged application release SHA below. PR #16's cleanup retry fix is merged and passed hosted checks; update the worktree from `origin/main` before running the root-only comparison. Do not substitute a different application release ref.
+The variables and command blocks in Sections 1 and 2 document the already-completed storage, configuration, and backup work. Do not rerun them. Use the separate Section 3 repair block for the remaining staging action; it advances the existing clean operation worktree to merged main and names its exact `FIX_SHA`.
 
 ```bash
 REPO=/tmp/echo-archives-operation-ironclad-iii-20261203
@@ -235,7 +235,7 @@ sudo /usr/bin/node /srv/echo-archives/current/tools/check-database-backup.js \
 Keep all prior local and Restic backups. Do not install or activate retention
 cleanup.
 
-## 3. Install staging isolation and deploy the exact candidate SHA
+## 3. Staging isolation and repair-only staging redeploy
 
 **Host-state update (2026-12-04):** the owner has already completed Sections 1
 and 2 and the staging-isolation installer portion of this section. Do not
@@ -260,27 +260,38 @@ service remains active on `092faa604982ffd229fe0686157c4d275818e303`, PID
 3859, and public health is green. Isolation probes, application smoke, restart,
 and rollback rehearsal remain pending.
 
+PR #28 has since merged as `7ead603505ca3b1bd204a9adb88d6bd1ff042dde`. The
+repair batch below advances the already-clean operation worktree to this
+verified main commit, archives the bad pointer, and deploys this exact merged
+SHA to staging so the corrected runtime-tree builder is exercised on-host.
+The source `57686...` release remains available and is used only as the
+precondition for identifying the current failed runtime and preserving its
+mutable overlay during the staging-only redeploy.
+
 ### Repair only the failed staging import path
 
-This is a continuation from the already installed state. It stops only the
-failed staging service, archives the old symlink in the protected backup
-area, and replaces that path with a real directory owned by the deployment
-account. The runtime-root ACLs already installed by the isolation installer
-are retained; the new directory grants only the staging account the mutable
-path permissions required by the existing unit. The block has strict
-preconditions and aborts if the selected SHA, path, empty-target, unit
-identity, or production health/PID do not match the recorded state. It does
-not rerun `install-staging-isolation.sh`, build a release, touch staging
-database contents, or modify production.
+This continues from the installed state without repeating the installer. It
+fast-forwards the clean operation worktree to merged main, stops only the
+failed staging service, archives the old symlink in protected backup storage,
+and replaces that path with a real directory owned by the deployment account.
+It then builds and deploys the merged runtime fix to staging, carrying forward
+staging-only mutable state. Existing runtime-root ACLs remain; the new path
+grants write access only to the staging identity. Strict preconditions abort
+if the selected SHA, path, empty target, unit identity, clean source worktree,
+or production health/PID do not match expectations. It does not rerun
+`install-staging-isolation.sh`, touch production, or delete backups or archived
+staging state.
 
-Run this whole block from the `charlie` shell. It uses `sudo` only for the
-staging-only service/path operations. If a precondition fails, stop and send
-the redacted error; do not improvise or rerun the installer.
+Run this whole block from the `charlie` shell. It uses `sudo` for the
+staging-only service/path operations and for commands that inspect the
+protected staging database/journal. If a precondition fails, stop and send the
+redacted error; do not improvise or rerun the installer.
 
 ```bash
 set -Eeuo pipefail
 REPO=/tmp/echo-archives-operation-ironclad-iii-20261203
 CANDIDATE_SHA=57686e860890112cd3daa8561215456a5671684b
+FIX_SHA=7ead603505ca3b1bd204a9adb88d6bd1ff042dde
 SERVICE=echo-archives-staging.service
 PRODUCTION=echo-archives.service
 PRODUCTION_RELEASE=092faa604982ffd229fe0686157c4d275818e303
@@ -288,6 +299,7 @@ STAGING_RUNTIME=/srv/echo-archives/runtime/staging
 STAGING_CURRENT="$STAGING_RUNTIME/current"
 IMPORT_STAGING="$STAGING_CURRENT/import-staging"
 RELEASE_IMPORT="/srv/echo-archives/releases/$CANDIDATE_SHA/import-staging"
+STAGING_DB=/var/lib/echo-archives-staging/community.sqlite
 PRODUCTION_PID_BEFORE="$(systemctl show "$PRODUCTION" -p MainPID --value)"
 
 assert_production_unchanged() {
@@ -315,6 +327,14 @@ test "$(readlink -f -- "$IMPORT_STAGING")" = "$RELEASE_IMPORT"
 test -d "$RELEASE_IMPORT" && test ! -L "$RELEASE_IMPORT"
 test -z "$(find "$RELEASE_IMPORT" -mindepth 1 -maxdepth 1 -print -quit)"
 curl --fail --silent --show-error https://echoarchives.net/api/health
+
+test -z "$(git -C "$REPO" status --porcelain)"
+git -C "$REPO" fetch origin main
+git -C "$REPO" merge --ff-only origin/main
+test "$(git -C "$REPO" rev-parse HEAD)" = "$FIX_SHA"
+test "$(git -C "$REPO" rev-parse origin/main)" = "$FIX_SHA"
+test "$(git -C "$REPO" rev-parse "$FIX_SHA^{commit}")" = "$FIX_SHA"
+git -C "$REPO" merge-base --is-ancestor "$CANDIDATE_SHA" "$FIX_SHA"
 
 DEPLOY_OWNER="$(stat -c '%U' /srv/echo-archives)"
 DEPLOY_GROUP="$(stat -c '%G' /srv/echo-archives)"
@@ -349,26 +369,53 @@ sudo getfacl -cp "$IMPORT_STAGING"
 sudo test -L "$ARCHIVE/import-staging.before"
 sudo test "$(sudo readlink -f -- "$ARCHIVE/import-staging.before")" = "$RELEASE_IMPORT"
 
-sudo systemctl reset-failed "$SERVICE"
-if ! sudo systemctl start "$SERVICE"; then
-  systemctl show "$SERVICE" -p ActiveState -p SubState -p Result -p ExecMainStatus -p NRestarts
-  sudo journalctl -u "$SERVICE" --since '-3 minutes' -o cat --no-pager | tail -40
-  exit 1
-fi
-for attempt in $(seq 1 30); do
-  if systemctl is-active --quiet "$SERVICE"; then break; fi
-  sleep 2
-done
-if ! systemctl is-active --quiet "$SERVICE"; then
-  systemctl show "$SERVICE" -p ActiveState -p SubState -p Result -p ExecMainStatus -p NRestarts
-  sudo journalctl -u "$SERVICE" --since '-3 minutes' -o cat --no-pager | tail -40
-  exit 1
-fi
-
+flock -u 9
+DB_BYTES_BEFORE="$(sudo stat -c '%s' "$STAGING_DB")"
+DEPLOY_STARTED_AT="$(date --iso-8601=seconds)"
+RUN_STAGING_SMOKE=true "$REPO/deploy/echo" staging "$FIX_SHA"
 assert_production_unchanged
+test "$(readlink -f -- /srv/echo-archives/staging)" = "/srv/echo-archives/releases/$FIX_SHA"
+test "$(readlink -f -- "$STAGING_CURRENT")" = "$STAGING_RUNTIME/$FIX_SHA"
+test -d "$IMPORT_STAGING" && test ! -L "$IMPORT_STAGING"
+sudo runuser -u echo-archives-staging -- test -r "$IMPORT_STAGING"
+sudo runuser -u echo-archives-staging -- test -w "$IMPORT_STAGING"
+sudo runuser -u echo-archives-staging -- test -x "$IMPORT_STAGING"
+sudo runuser -u echo-archives-staging -- sh -eu -c '
+  probe="$1/.ironclad-write-probe-$$"
+  trap "rm -f -- \"$probe\"" EXIT
+  : > "$probe"
+  test -f "$probe"
+' sh "$IMPORT_STAGING"
+sudo getfacl -cp "$IMPORT_STAGING"
+
 "$REPO/deploy/echo" verify-staging-isolation
 assert_production_unchanged
 "$REPO/deploy/echo" smoke --crawl
+assert_production_unchanged
+DB_BYTES_AFTER="$(sudo stat -c '%s' "$STAGING_DB")"
+sudo /usr/bin/node "/srv/echo-archives/releases/$FIX_SHA/tools/check-database-backup.js" \
+  --file "$STAGING_DB" --max-age-hours 87600
+sudo journalctl -u "$SERVICE" --since "$DEPLOY_STARTED_AT" -o cat --no-pager |
+  /usr/bin/node -e '
+    let input = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (part) => { input += part; });
+    process.stdin.on("end", () => {
+      const values = [];
+      for (const line of input.split(/\r?\n/)) {
+        try {
+          const entry = JSON.parse(line);
+          if (entry.event === "startup_migrations_complete" && Number.isFinite(entry.migrationLockDurationMs)) {
+            values.push(entry.migrationLockDurationMs);
+          }
+        } catch {}
+      }
+      const value = values.at(-1);
+      process.stdout.write(value === undefined ? "migrationLockDurationMs=not-recorded\n" : `migrationLockDurationMs=${value}\n`);
+    });
+  '
+printf 'staging_database_bytes_before=%s after=%s release=%s\n' \
+  "$DB_BYTES_BEFORE" "$DB_BYTES_AFTER" "$FIX_SHA"
 assert_production_unchanged
 curl --fail --silent --show-error https://echoarchives.net/api/health
 systemctl show "$SERVICE" -p User -p Group -p MainPID -p PrivateNetwork -p PrivateIPC \
@@ -380,15 +427,16 @@ flock -u 9
 
 The block captures the current production PID and confirms the existing
 production release before staging changes; it verifies that the PID and
-service state remain unchanged afterward. A successful start is only the
-first staging acceptance step; record migration,
-startup, memory, database integrity/counts, catalogue-overlay, restart, and
-rollback evidence below before treating the staging gate as closed.
+service state remain unchanged afterward. It exercises the merged `7ead6035…`
+runtime fix on the host. A successful start is only the first staging
+acceptance step: migration, startup, memory, database integrity/counts,
+catalogue-overlay, restart, and rollback evidence remain required before the
+staging gate can close.
 
-The source regression fix in the current remediation PR prevents future
-runtime overlays from linking `import-staging` into a release and rejects an
-already-present symlink. The host repair above is still required for this
-already-built candidate; do not weaken the application's path validation.
+The merged source fix prevents runtime overlays from linking `import-staging`
+into a release and rejects an already-present symlink. The host repair above
+is still required for the already-built candidate; do not weaken the
+application's path validation.
 
 ---
 
