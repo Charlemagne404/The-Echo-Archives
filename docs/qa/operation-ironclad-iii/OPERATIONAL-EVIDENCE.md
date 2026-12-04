@@ -144,10 +144,20 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Check | Observation |
 | --- | --- |
 | Owner decision | Owner approved a warning above 75% and one-shot monitor failure above 80%, and directed remediation to continue at current usage. The 80% ceiling and 10 GiB free-space check remain active; no weakening of other checks is authorized. |
-| Root filesystem | Read-only `df -B1` reports total 501,864,161,280 bytes, used 371,181,666,304 bytes, available 105,113,968,640 bytes, and 78% use. |
+| Root filesystem | Latest read-only `df -B1` reports total 501,864,161,280 bytes, used 371,202,318,336 bytes, available 105,093,316,608 bytes, and 78% use. |
 | Safe storage action | Owner-applied Docker builder-cache cleanup reclaimed 565,825,536 bytes. No image, container, volume, backup, runtime overlay, or unverified cache was removed. |
 | Services | `echo-archives.service` and `echo-archives-staging.service` are active as `echo-archives`, PIDs 3859 and 3863. Production public health returns `{"ok":true,"status":"ok"}`. The local monitor timer is active; the one-shot service is currently inactive. |
-| Monitor implementation | PR #25 adds a warning above 75% and keeps failure above 80%; it explicitly does not stop or restart production. Hosted Verify for head `fb118342` is in progress. Host script installation and protected env update remain pending. |
+| Monitor implementation | PR #25 merged as `125068be47bb775f1008d90cd239ecc758d2777a`; both PR Verify runs and the post-merge `main` Verify passed. It adds a warning above 75% and keeps one-shot failure above 80%; it never stops or restarts production. Host script installation and protected env update remain pending. The old monitor one-shot succeeded at 01:14 CET under the prior installed policy. |
 | Source warning path | With the host at 78%, a local run of the reviewed script using an intentionally missing release path logged the 75% advisory before failing on that unrelated path. This verifies warning ordering only; it is not evidence that the new script is installed on the host. |
-| Staging socket isolation review | Source review identified AF_UNIX as a host IPC path not closed by `PrivateNetwork=true`. The candidate unit and namespace probe now restrict `socket(2)` to AF_INET/AF_INET6; the service defines no socket activation, and `assert_staging_isolation` rejects any different effective address-family setting. The focused staging/isolation suite passed 41/41, including deterministic 75/80% disk-threshold coverage. Host installation and empirical probe remain pending. |
-| Privilege and action boundary | `sudo -n true` requires an interactive password. The checks above were read-only except the user-applied Docker cache cleanup. No production config/data or service state was changed. |
+| Staging socket isolation review | Source review identified AF_UNIX as an IPC path not constrained by `PrivateNetwork=true`. The merged candidate unit and joined-namespace probe restrict ordinary `socket(2)` creation to AF_INET/AF_INET6; the service defines no socket activation, and the effective-policy assertion rejects different settings. The focused suite passed 41/41. Latest host recheck still reports the old shared identity, `PrivateNetwork=no`, `PrivateIPC=no`, and AF_UNIX allowed. No systemd socket unit activates staging. Installation and empirical probe remain pending. |
+| Privilege and action boundary | `sudo -n true` still requires an interactive password. The latest host checks were read-only. No production service, database, config, or data was changed; the owner-applied Docker builder-cache cleanup remains the only host cleanup. |
+
+## 2026-12-04 post-merge host recheck
+
+| Check | Observation |
+| --- | --- |
+| Repository | PR #25 merged as `125068be47bb775f1008d90cd239ecc758d2777a`; PR Verify runs 47229453019 and 47229463421 passed, and post-merge main run 47230340371 passed. Application candidate remains `57686e860890112cd3daa8561215456a5671684b`. |
+| Disk | `/` is 78%: 501,864,161,280 bytes total, 371,202,318,336 used, 105,093,316,608 available. Owner-approved advisory/failure thresholds are 75/80%; the monitor install is pending. |
+| Production | Active as `echo-archives` PID 3859, zero restarts; public health returned `{"ok":true,"status":"ok"}`. No production deployment or restart occurred. |
+| Staging | Active as `echo-archives` PID 3863, zero restarts; still uses shared identity and reports `PrivateNetwork=no`, `PrivateIPC=no`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`. Read-only socket inventory found no socket unit activating this service. |
+| Root actions | `sudo -n true` reports that a password is required. Updated monitor installation, redacted production configuration report, fresh local backup, staging installation, and restore drills are not claimed. |
