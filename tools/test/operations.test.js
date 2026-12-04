@@ -2163,6 +2163,7 @@ test("checked-in service and proxy retain production hardening", () => {
   assert.match(releaseCommon, /-type d -user "\$\{runtime_user\}" -prune/);
   assert.match(releaseCommon, /setfacl -m "u:\$\{service_user\}:rwx" "\$\{directory_path\}"/);
   assert.match(releaseCommon, /JoinsNamespaceOf=\$\{STAGING_SERVICE\}/);
+  assert.match(releaseCommon, /--property=ReadWritePaths=\/var\/lib\/echo-archives-staging/);
   assert.match(releaseCommon, /ProtectProc=invisible/);
   assert.match(releaseCommon, /RestrictAddressFamilies=AF_INET\\ AF_INET6/);
   const stageInstaller = read("deploy/install-staging-isolation.sh");
@@ -2211,6 +2212,8 @@ test("checked-in service and proxy retain production hardening", () => {
   assert.match(isolationProbe, /production-loopback-blocked/);
   assert.match(isolationProbe, /network-namespace-only-loopback/);
   assert.match(isolationProbe, /default-route-absent/);
+  assert.match(isolationProbe, /\/proc\/self\/net\/route/);
+  assert.match(isolationProbe, /crypto\.randomUUID\(\)/);
   assert.match(isolationProbe, /stage-effective-environment-verified/);
   assert.match(isolationProbe, /\/var\/lib\/echo-archives-staging\/community\.sqlite/);
   assert.match(isolationProbe, /staging retains a disabled credential or integration/);

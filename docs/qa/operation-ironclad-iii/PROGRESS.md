@@ -1,6 +1,14 @@
 # Operation Ironclad III progress
 
-## Latest checkpoint — 2026-12-04 17:15 UTC
+## Latest checkpoint — 2026-12-04 22:23 UTC
+
+- The owner ran the merged stateless MCP retry. Staging release `7f8388745b85c2b06d94cf58499a1d258fa4f077` deployed, reached health in 2,545 ms, and passed 276 smoke checks with 0 errors, including MCP discovery/tools/read-only overview, foreign-Origin rejection, isolated rating writes/removal, and isolated submission write. Three crawl-reference checks reported bounded warnings.
+- The separate effective-identity isolation verifier returned `ok=false` after reporting two `ENOENT` errors for `/proc/net/route` and `/proc/net/ipv6_route`, plus a non-writable staging state directory. The same probe confirmed only loopback in the network namespace, hidden production process, blocked production ports 3010/4010, and blocked external connectivity. The failures came from the transient probe's `ProcSubset=pid`/read-only mount configuration: `/proc/net` is hidden by the subset, and the probe did not inherit staging's explicit writable state mount. The application service had already passed isolated write APIs.
+- The staging service was not rolled back after this verifier failure; the deployment command had completed successfully. Production-preservation assertions passed immediately before the isolation probe. No installer rerun, archive deletion, or production mutation occurred.
+- This branch corrects route inspection to use `/proc/self/net/*`, checks staging state ownership and performs a temporary create/remove under the staging identity, and gives the transient probe only `/var/lib/echo-archives-staging` as a writable path. It does not weaken the staging unit boundary. The owner-run retry is now a staging-only redeploy of merged main followed by the same isolation check, crawl smoke, and DB integrity check; it skips the installer and runtime-path repair.
+- Local `npm run test:staging-isolation` ran 42 tests: 38 passed and 4 were blocked by this worktree's missing backend dependencies (`better-sqlite3` and `express`). Syntax checks and hosted Verify remain pending. The live host isolation gate remains open until the corrected probe passes.
+
+## Previous checkpoint — 2026-12-04 17:15 UTC
 
 - The owner ran the resume handoff. Release `7ead603505ca3b1bd204a9adb88d6bd1ff042dde` built and reached staging health in 2,523 ms. API, browser, write-safety, and foreign-Origin smoke checks passed before MCP `tools/list` and `tools/call` both returned HTTP 400.
 - The staging smoke driver mixed legacy `initialize` with protocol `2026-07-28`. That protocol is stateless: requests use `server/discover`, per-request protocol/client metadata, and `Mcp-Method`/`Mcp-Name` headers. The failure is in the smoke client sequence; no production action or app endpoint failure was reported.

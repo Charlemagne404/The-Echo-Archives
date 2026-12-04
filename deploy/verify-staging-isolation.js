@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const net = require("node:net");
+const crypto = require("node:crypto");
 
 const productionPid = Number(process.argv[2]);
 const stagingPid = Number(process.argv[3]);
@@ -131,7 +132,7 @@ async function main() {
     failures.push("could not inspect staging network interfaces: " + (error.code || "read failed"));
   }
 
-  for (const routeFile of ["/proc/net/route", "/proc/net/ipv6_route"]) {
+  for (const routeFile of ["/proc/self/net/route", "/proc/self/net/ipv6_route"]) {
     try {
       const routes = fs.readFileSync(routeFile, "utf8").trim().split("\n").slice(1);
       const hasDefaultRoute = routes.some((line) => {
@@ -147,11 +148,24 @@ async function main() {
     }
   }
 
+  const stageStateDirectory = "/var/lib/echo-archives-staging";
+  let stateProbePath;
   try {
-    fs.accessSync("/var/lib/echo-archives-staging", fs.constants.W_OK);
+    const stateDirectory = fs.lstatSync(stageStateDirectory);
+    if (!stateDirectory.isDirectory() || stateDirectory.isSymbolicLink() || stateDirectory.uid !== process.getuid()) {
+      throw new Error("staging state directory type or owner mismatch");
+    }
+    stateProbePath = `${stageStateDirectory}/.ironclad-isolation-${process.pid}-${crypto.randomUUID()}`;
+    const descriptor = fs.openSync(stateProbePath, "wx", 0o600);
+    fs.closeSync(descriptor);
+    fs.unlinkSync(stateProbePath);
+    stateProbePath = undefined;
     evidence.push("stage-state-writable");
   } catch (_error) {
-    failures.push("staging cannot write its own state directory");
+    if (stateProbePath) {
+      try { fs.unlinkSync(stateProbePath); } catch {}
+    }
+    failures.push("staging cannot create and remove a private file in its own state directory");
   }
 
   if (Number.isInteger(productionPid) && productionPid > 1) {
