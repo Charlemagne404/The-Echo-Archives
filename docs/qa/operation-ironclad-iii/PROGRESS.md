@@ -1,5 +1,14 @@
 # Operation Ironclad III progress
 
+## Latest checkpoint — 2026-12-04 17:15 UTC
+
+- The owner ran the resume handoff. Release `7ead603505ca3b1bd204a9adb88d6bd1ff042dde` built and reached staging health in 2,523 ms. API, browser, write-safety, and foreign-Origin smoke checks passed before MCP `tools/list` and `tools/call` both returned HTTP 400.
+- The staging smoke driver mixed legacy `initialize` with protocol `2026-07-28`. That protocol is stateless: requests use `server/discover`, per-request protocol/client metadata, and `Mcp-Method`/`Mcp-Name` headers. The failure is in the smoke client sequence; no production action or app endpoint failure was reported.
+- Deploy tooling automatically restored staging candidate `57686e860890112cd3daa8561215456a5671684b`; rollback health passed after three attempts. The newly created staging DB and protected import-staging archive remain preserved. No restore, cleanup, installer rerun, or production mutation occurred in this attempt.
+- Updated `deploy/staging-smoke.js` to use the current stateless protocol. Added a staging-only retry block that expects the auto-rollback release active, retains the existing DB and runtime archive, and deploys the current clean-worktree commit SHA. The old resume block is marked historical and must not be repeated.
+- `npm run test:staging-isolation` ran 42 tests: 38 passed and 4 could not run because this worktree has no backend dependencies (`better-sqlite3` and `express`). Hosted PR checks and the next host smoke run remain necessary. Production preservation and host isolation must be rechecked in the next owner-run block.
+- Next: pass hosted Verify, run the new “Retry host staging with the corrected MCP smoke protocol” block, then continue isolation, DB integrity/migration metrics, overlay preservation, restart/rollback, fresh online backup, and local/Restic restore drills.
+
 **Started:** 2026-12-03
 **Starting verified release:** `62b57b9fc1d25c2557652d8799e87fc445897308`
 **Staging release candidate:** `57686e860890112cd3daa8561215456a5671684b` (PR #14; do not promote to production).

@@ -2,6 +2,18 @@
 
 This file contains dated, redacted host observations. It does not contain production secrets, personal data, raw environment values, or database contents.
 
+## 2026-12-04 17:15 UTC — first staging boot and failed MCP smoke
+
+| Check | Observation |
+| --- | --- |
+| Exact staging build | Owner output shows release `7ead603505ca3b1bd204a9adb88d6bd1ff042dde` was built from the merged runtime-path fix and selected for staging. |
+| Startup | Staging reached health in 2,523 ms. The app smoke proceeded through its API, browser, write-safety, and foreign-Origin checks. |
+| MCP | `initialize` returned HTTP 200; `tools/list` and the read-only overview call each returned HTTP 400. The smoke had mixed a legacy initialize exchange with the `2026-07-28` stateless protocol and omitted stateless discovery/request metadata. |
+| Automatic recovery | The deploy tool restored candidate `57686e860890112cd3daa8561215456a5671684b`; rollback health passed after three attempts. The output states production was not touched. The next batch must recheck the production PID and public health. |
+| Staging state | The first-start staging database, corrected runtime directory, and archived original symlink were preserved. The handoff stopped before database integrity/count, migration-lock, memory, or namespace-isolation reporting. |
+| Remediation | `deploy/staging-smoke.js` now uses `server/discover`, per-request protocol/client metadata, and the stateless method/name headers. A staging-only retry block expects the rollback candidate and existing DB, and selects the exact current clean-worktree commit. Host verification is pending. |
+| Local verification | `npm run test:staging-isolation`: 38 passed, 4 failed because local backend dependencies (`better-sqlite3`, `express`) are absent. No dependency installation was run in this worktree. |
+
 ## 2026-12-03 baseline
 
 | Check | Observation |
