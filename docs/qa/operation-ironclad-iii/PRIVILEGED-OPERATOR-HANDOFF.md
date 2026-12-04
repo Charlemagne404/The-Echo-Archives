@@ -422,6 +422,8 @@ systemctl show "$SERVICE" -p User -p Group -p MainPID -p PrivateNetwork -p Priva
   -p NRestarts -p MemoryCurrent -p MemoryPeak
 systemctl show "$PRODUCTION" -p ActiveState -p MainPID
 printf 'Archived prior import-staging symlink: %s\n' "$ARCHIVE/import-staging.before"
+printf 'previous_staging_release=%s\n' "$CANDIDATE_SHA"
+printf 'staging_fix_release=%s\n' "$FIX_SHA"
 flock -u 9
 ```
 
@@ -506,14 +508,18 @@ deployment's `startup-to-health duration_ms`, staging `MemoryCurrent` and
 `MemoryPeak`, database file size before and after deployment, `NRestarts`, and
 the post-start `PRAGMA integrity_check` / foreign-key result. Restart staging
 once and repeat health, isolation, smoke, and database checks. Then rehearse
-staging-only rollback to its prior release and redeploy the candidate. Before
-deployment, record the current staging release SHA from `./deploy/echo status`
-as `PREVIOUS_STAGING_SHA`. Rehearse the manual rollback with the explicit
-staging-only command, then redeploy and re-smoke the candidate:
+staging-only rollback to the prior candidate and redeploy the fixed release.
+The repair block prints both release SHAs; the prior candidate is
+`57686e860890112cd3daa8561215456a5671684b` and the fixed release is
+`7ead603505ca3b1bd204a9adb88d6bd1ff042dde`. Rehearse rollback and redeploy
+with the explicit staging-only commands:
 
 ```bash
+REPO=/tmp/echo-archives-operation-ironclad-iii-20261203
+PREVIOUS_STAGING_SHA=57686e860890112cd3daa8561215456a5671684b
+FIX_SHA=7ead603505ca3b1bd204a9adb88d6bd1ff042dde
 "$REPO/deploy/echo" staging-rollback "$PREVIOUS_STAGING_SHA"
-"$REPO/deploy/echo" staging "$CANDIDATE_SHA"
+"$REPO/deploy/echo" staging "$FIX_SHA"
 "$REPO/deploy/echo" smoke --crawl
 ```
 
@@ -537,7 +543,10 @@ and booleans for host match and required recovery files; it never emits file
 paths, hostnames, or secrets:
 
 ```bash
-sudo "$REPO/deploy/inspect-echo-archives-offsite-snapshots.sh" "$CANDIDATE_SHA"
+REPO=/tmp/echo-archives-operation-ironclad-iii-20261203
+FIX_SHA=7ead603505ca3b1bd204a9adb88d6bd1ff042dde
+BACKUP=/var/backups/echo-archives/echo-predeploy-20261204T065030Z.sqlite
+sudo "$REPO/deploy/inspect-echo-archives-offsite-snapshots.sh" "$FIX_SHA"
 ```
 
 Select the newest row reporting `host_match=true`, `database=true`, and
@@ -548,9 +557,9 @@ drills with the same exact release SHA:
 
 ```bash
 sudo "$REPO/deploy/verify-echo-archives-local-restore.sh" \
-  "$BACKUP" "$CANDIDATE_SHA"
+  "$BACKUP" "$FIX_SHA"
 sudo "$REPO/deploy/verify-echo-archives-offsite-restore.sh" \
-  "$SNAPSHOT_ID" "$CANDIDATE_SHA"
+  "$SNAPSHOT_ID" "$FIX_SHA"
 ```
 
 Each drill restores only to a private temporary directory, validates SQLite
