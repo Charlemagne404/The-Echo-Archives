@@ -15,7 +15,7 @@
 - The authorized redacted production configuration report passed. It confirmed analytics ingestion hardening enabled, popularity eligibility disabled, raw analytics retention 400 days, and importer/listener retention of 90/180 days.
 - The owner-created online backup `/var/backups/echo-archives/echo-predeploy-20261204T065030Z.sqlite` is 130,584,576 bytes, integrity OK, with zero foreign-key violations and 760 podcasts. It remains preserved. Local and Restic application restore drills are still pending.
 - The owner approved preserving historical Library aggregates, keeping new Library analytics disabled, and making no scoring or data deletion changes for this release. Historical cleanup remains disabled.
-- Staging uses the dedicated `echo-archives-staging` account and a hardened unit with `PrivateNetwork=yes`. It entered failed state after five restarts because `runtime/staging/<candidate>/import-staging` linked into the immutable release tree. That release target was verified empty. No staging database, archived state, or backup was deleted.
+- Staging uses the dedicated `echo-archives-staging` account and a hardened unit with `PrivateNetwork=yes`. It entered failed state after five restarts because `runtime/staging/<candidate>/import-staging` linked into the immutable release tree. That release target was verified empty. The first owner repair batch stopped before replacing the link; read-only recheck confirms the failed unit has `MainPID=0` and the selected symlink is unchanged. The handoff now accepts `failed` only with no main process. No staging database, archived state, or backup was deleted.
 - The owner reports production remains active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859, with public health green, 760 shows, and 54 collections. No production service, database, catalogue, or configuration was changed.
 
 ## Remediation status
@@ -32,4 +32,4 @@ Still open: staging migration/startup acceptance; empirical filesystem, process,
 
 ## Immediate next action
 
-Run the complete **“Repair only the failed staging import path”** block in the operator handoff from the `charlie` shell. It requires interactive `sudo`; stop and report any failed precondition. Return redacted output so the remaining staging acceptance and isolated restoration drills can proceed.
+Run the corrected **“Repair only the failed staging import path”** block in the operator handoff from the `charlie` shell. It requires interactive `sudo`; stop and report any failed precondition. Return redacted output so the remaining staging acceptance and isolated restoration drills can proceed. The previously verified online backup is now older than the six-hour restore-drill limit, so Section 4 will require a newly verified point before the restore drill.

@@ -347,8 +347,17 @@ flock -n 9
 
 ARCHIVE="/var/backups/echo-archives/host-units/ironclad-import-staging-link-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 sudo install -d -o root -g root -m 0700 "$ARCHIVE"
+printf 'Protected archive directory prepared: %s\n' "$ARCHIVE"
 sudo systemctl stop "$SERVICE" || true
-test "$(systemctl show "$SERVICE" -p ActiveState --value)" = inactive
+STOP_STATE="$(systemctl show "$SERVICE" -p ActiveState --value)"
+STOP_PID="$(systemctl show "$SERVICE" -p MainPID --value)"
+# systemd may retain ActiveState=failed after a stopped failed unit; a zero
+# MainPID is the required condition before moving its runtime symlink.
+case "$STOP_STATE" in
+  inactive|failed) ;;
+  *) printf 'Staging did not stop cleanly (ActiveState=%s).\n' "$STOP_STATE" >&2; exit 1 ;;
+esac
+test "$STOP_PID" = 0
 sudo cp -a --no-dereference -- "$IMPORT_STAGING" "$ARCHIVE/import-staging.before"
 sudo test -L "$ARCHIVE/import-staging.before"
 sudo test "$(sudo readlink -f -- "$ARCHIVE/import-staging.before")" = "$RELEASE_IMPORT"
@@ -541,15 +550,24 @@ point staging at production paths.
 
 ## 4. Run both real restore drills
 
-Select a local backup no older than six hours. Inventory tagged offsite
-snapshots using the selected release's helper. It emits full IDs, timestamps,
-and booleans for host match and required recovery files; it never emits file
+Select a local backup no older than six hours. This procedure locates the
+newest local SQLite file and validates its freshness, integrity, foreign keys,
+and record counts before using it. If no fresh point exists, create a new
+online backup with the Section 2 command after confirming the approved disk
+headroom; preserve older points. Then inventory tagged offsite snapshots
+using the selected release's helper. It emits full IDs, timestamps, and
+booleans for host match and required recovery files; it never emits file
 paths, hostnames, or secrets:
 
 ```bash
 REPO=/tmp/echo-archives-operation-ironclad-iii-20261203
 FIX_SHA=7ead603505ca3b1bd204a9adb88d6bd1ff042dde
-BACKUP=/var/backups/echo-archives/echo-predeploy-20261204T065030Z.sqlite
+LATEST_BACKUP="$(sudo find /var/backups/echo-archives -xdev -type f -name 'echo-predeploy-*.sqlite' \
+  -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d ' ' -f 2-)"
+test -n "$LATEST_BACKUP"
+sudo /usr/bin/node "/srv/echo-archives/releases/$FIX_SHA/tools/check-database-backup.js" \
+  --file "$LATEST_BACKUP" --max-age-hours 6
+BACKUP="$LATEST_BACKUP"
 sudo "$REPO/deploy/inspect-echo-archives-offsite-snapshots.sh" "$FIX_SHA"
 ```
 

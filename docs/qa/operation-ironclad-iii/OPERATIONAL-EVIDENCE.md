@@ -199,3 +199,14 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Import-staging path | The selected candidate runtime path remains a symlink into its immutable release. The target is a regular directory with zero entries. No path, service, or data was modified during this check. |
 | Privilege | `sudo -n true` reports that non-interactive sudo is unavailable; the owner must run the consolidated repair block with interactive sudo. |
 | Disposition | Preconditions match the repair-only handoff. Preserve the symlink at the protected archive path, create the runtime directory, and deploy merged SHA `7ead603505ca3b1bd204a9adb88d6bd1ff042dde` only to staging. |
+
+## 2026-12-04 16:25 UTC — owner repair attempt stopped before path replacement
+
+| Check | Observation |
+| --- | --- |
+| Owner-run batch | The operator reported the batch fast-forwarded the clean host worktree from `6a0afab6` to `7ead6035` and stopped with its error trap at line 87 after entering the archive/repair section. The detailed failing command was not included. |
+| Staging pointer after stop | Read-only recheck shows release `57686e860890112cd3daa8561215456a5671684b` is still selected; its runtime `import-staging` remains a symlink to the same verified-empty release directory. No unlink or replacement is evidenced. |
+| Unit after stop | Staging remains failed with `MainPID=0`, five restarts, dedicated identity, `PrivateNetwork=yes`, and `PrivateIPC=yes`. The corrected precondition accepts only `inactive` or `failed` plus `MainPID=0` after stopping. This handles systemd retaining a failed unit state; no service isolation property is relaxed. |
+| Production after stop | Production remains active on release `092faa604982ffd229fe0686157c4d275818e303`, PID 3859; public health returned `{"ok":true,"status":"ok"}`. No production action was performed. |
+| Archive handling | The batch may have created an empty protected archive directory before stopping. Non-interactive sudo is unavailable, so its contents were not inspected. Preserve it; the corrected run uses a unique timestamp/PID archive path and does not delete prior archive material. |
+| Restore point freshness | The previously reported online backup was created at 06:50 UTC and is now older than the six-hour restore-drill limit. The Section 4 handoff now validates the newest local point at drill time and requires a fresh authorized online backup if it is stale. |
