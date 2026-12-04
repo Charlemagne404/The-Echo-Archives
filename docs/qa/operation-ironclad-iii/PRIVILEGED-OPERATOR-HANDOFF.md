@@ -290,6 +290,17 @@ IMPORT_STAGING="$STAGING_CURRENT/import-staging"
 RELEASE_IMPORT="/srv/echo-archives/releases/$CANDIDATE_SHA/import-staging"
 PRODUCTION_PID_BEFORE="$(systemctl show "$PRODUCTION" -p MainPID --value)"
 
+assert_production_unchanged() {
+  if [[ "$(systemctl show "$PRODUCTION" -p ActiveState --value)" == active &&
+        "$(systemctl show "$PRODUCTION" -p MainPID --value)" == "$PRODUCTION_PID_BEFORE" ]] &&
+      curl --fail --silent --show-error https://echoarchives.net/api/health >/dev/null; then
+    return 0
+  fi
+  sudo systemctl stop "$SERVICE" || true
+  printf 'Production state changed during staging work; staging was stopped for investigation.\n' >&2
+  return 1
+}
+
 test -x "$REPO/deploy/echo"
 test "$(systemctl show "$PRODUCTION" -p ActiveState --value)" = active
 [[ "$PRODUCTION_PID_BEFORE" =~ ^[1-9][0-9]*$ ]]
@@ -354,10 +365,11 @@ if ! systemctl is-active --quiet "$SERVICE"; then
   exit 1
 fi
 
+assert_production_unchanged
 "$REPO/deploy/echo" verify-staging-isolation
+assert_production_unchanged
 "$REPO/deploy/echo" smoke --crawl
-test "$(systemctl show "$PRODUCTION" -p ActiveState --value)" = active
-test "$(systemctl show "$PRODUCTION" -p MainPID --value)" = "$PRODUCTION_PID_BEFORE"
+assert_production_unchanged
 curl --fail --silent --show-error https://echoarchives.net/api/health
 systemctl show "$SERVICE" -p User -p Group -p MainPID -p PrivateNetwork -p PrivateIPC \
   -p NRestarts -p MemoryCurrent -p MemoryPeak
