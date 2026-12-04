@@ -385,6 +385,81 @@ esac
   }
 });
 
+test("runtime overlay keeps import staging as a real mutable directory", () => {
+  const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "echo-runtime-import-staging-"));
+  try {
+    const releaseRoot = path.join(fixtureRoot, "releases", "release-a");
+    const runtimeRoot = path.join(fixtureRoot, "runtime", "staging", "release-a");
+    const releaseStagingRoot = path.join(releaseRoot, "import-staging");
+    fs.mkdirSync(path.join(releaseRoot, "catalog-src"), { recursive: true });
+    fs.mkdirSync(path.join(releaseRoot, "images", "covers"), { recursive: true });
+    fs.mkdirSync(path.join(releaseRoot, "data", "reviews"), { recursive: true });
+    fs.mkdirSync(path.join(releaseRoot, "docs", "generated"), { recursive: true });
+    fs.mkdirSync(releaseStagingRoot, { recursive: true });
+    fs.writeFileSync(path.join(releaseStagingRoot, "release-fixture.txt"), "release staging stays in the release\n");
+
+    const copyResult = spawnSync("bash", ["-c", String.raw`
+set -Eeuo pipefail
+source "$REPOSITORY_ROOT/deploy/release-common.sh"
+copy_runtime_mutable_tree "$RELEASE_ROOT" "$RUNTIME_ROOT"
+`], {
+      env: {
+        ...process.env,
+        REPOSITORY_ROOT: ROOT,
+        SOURCE_REPO: ROOT,
+        DEPLOY_ROOT: path.join(fixtureRoot, "deploy"),
+        RELEASE_ROOT: releaseRoot,
+        RUNTIME_ROOT: runtimeRoot,
+      },
+      encoding: "utf8",
+    });
+    assert.equal(copyResult.status, 0, copyResult.stderr);
+
+    const runtimeStagingRoot = path.join(runtimeRoot, "import-staging");
+    const runtimeStagingStat = fs.lstatSync(runtimeStagingRoot);
+    assert.equal(runtimeStagingStat.isSymbolicLink(), false);
+    assert.equal(runtimeStagingStat.isDirectory(), true);
+    assert.equal(fs.existsSync(path.join(runtimeStagingRoot, "release-fixture.txt")), false);
+    assert.equal(fs.readFileSync(path.join(releaseStagingRoot, "release-fixture.txt"), "utf8"), "release staging stays in the release\n");
+
+    const currentRoot = path.join(fixtureRoot, "runtime", "staging", "current");
+    fs.symlinkSync(runtimeRoot, currentRoot, "dir");
+    const runtimeRootsModule = path.join(BACKEND_ROOT, "lib", "runtime-roots.js");
+    const resolveResult = spawnSync(process.execPath, ["-e", `
+const { resolveRuntimeRoots } = require(${JSON.stringify(runtimeRootsModule)});
+process.stdout.write(JSON.stringify(resolveRuntimeRoots(process.argv[1], process.argv[2])));
+`, currentRoot, path.join(currentRoot, "import-staging")], { encoding: "utf8" });
+    assert.equal(resolveResult.status, 0, resolveResult.stderr);
+    assert.deepEqual(JSON.parse(resolveResult.stdout), {
+      staticRoot: runtimeRoot,
+      stagingRoot: runtimeStagingRoot,
+    });
+
+    const unsafeRuntimeRoot = path.join(fixtureRoot, "runtime", "staging", "release-b");
+    fs.mkdirSync(path.dirname(unsafeRuntimeRoot), { recursive: true });
+    fs.mkdirSync(unsafeRuntimeRoot, { recursive: true });
+    fs.symlinkSync(releaseStagingRoot, path.join(unsafeRuntimeRoot, "import-staging"), "dir");
+    const rejectSymlinkResult = spawnSync("bash", ["-c", String.raw`
+set -Eeuo pipefail
+source "$REPOSITORY_ROOT/deploy/release-common.sh"
+copy_runtime_mutable_tree "$RELEASE_ROOT" "$RUNTIME_ROOT"
+`], {
+      env: {
+        ...process.env,
+        REPOSITORY_ROOT: ROOT,
+        SOURCE_REPO: ROOT,
+        DEPLOY_ROOT: path.join(fixtureRoot, "deploy"),
+        RELEASE_ROOT: releaseRoot,
+        RUNTIME_ROOT: unsafeRuntimeRoot,
+      },
+      encoding: "utf8",
+    });
+    assert.notEqual(rejectSymlinkResult.status, 0, "pre-existing mutable-path symlink must be rejected");
+  } finally {
+    fs.rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
 test("deployment shell scripts parse and preserve the required safety order", (context) => {
   for (const relativePath of [
     "deploy/check-echo-archives-production.sh",

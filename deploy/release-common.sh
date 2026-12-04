@@ -354,17 +354,21 @@ copy_runtime_mutable_tree() {
   local runtime_root="$2"
   [[ -d "${release_root}" && ! -L "${release_root}" ]] || return 1
   mkdir -p "${runtime_root}" || return 1
+  [[ ! -L "${runtime_root}/import-staging" ]] || return 1
 
   local child name
   while IFS= read -r -d '' child; do
     name="${child##*/}"
     case "${name}" in
-      catalog-src|images|data|docs) ;;
+      # Import staging is mutable runtime state, like the catalogue overlays
+      # below. Never point it back into an immutable release tree.
+      catalog-src|images|data|docs|import-staging) ;;
       *) ln -s "${child}" "${runtime_root}/${name}" || return 1 ;;
     esac
   done < <(find "${release_root}" -xdev -mindepth 1 -maxdepth 1 -print0)
 
   mkdir -p "${runtime_root}/import-staging" || return 1
+  [[ -d "${runtime_root}/import-staging" && ! -L "${runtime_root}/import-staging" ]] || return 1
 
   cp -a -- "${release_root}/catalog-src" "${runtime_root}/catalog-src" || return 1
 

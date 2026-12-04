@@ -237,9 +237,155 @@ cleanup.
 
 ## 3. Install staging isolation and deploy the exact candidate SHA
 
-The latest host evidence does not establish the provenance of the staging
-database or mutable runtime overlay. Use the fresh-state option below. The
-installer takes an integrity-checked SQLite backup, then moves the entire
+**Host-state update (2026-12-04):** the owner has already completed Sections 1
+and 2 and the staging-isolation installer portion of this section. Do not
+rerun the installer or repeat the fresh-state archival. The approved monitor
+is installed at a 75% advisory / 80% one-shot ceiling and passed at 79% usage;
+the 10 GiB minimum-free safeguard is met. A fresh online production backup at
+`/var/backups/echo-archives/echo-predeploy-20261204T065030Z.sqlite` is
+130,584,576 bytes, integrity-checked, has zero foreign-key violations, and
+contains 760 podcasts. Redacted production configuration validation passed;
+analytics ingestion hardening is enabled, popularity eligibility is disabled,
+raw analytics retention is 400 days, and importer/listener retention remains
+90/180 days.
+
+The dedicated `echo-archives-staging` identity and hardened unit are installed
+with `PrivateNetwork=yes`. Exact candidate
+`57686e860890112cd3daa8561215456a5671684b` is already built and selected by
+the staging release/runtime pointers. Startup failed because the candidate's
+runtime `import-staging` entry is a symlink into the immutable release tree;
+the application correctly rejects that path. The target directory was
+verified empty. Preserve it and all archived staging state. The production
+service remains active on `092faa604982ffd229fe0686157c4d275818e303`, PID
+3859, and public health is green. Isolation probes, application smoke, restart,
+and rollback rehearsal remain pending.
+
+### Repair only the failed staging import path
+
+This is a continuation from the already installed state. It stops only the
+failed staging service, archives the old symlink in the protected backup
+area, and replaces that path with a real directory owned by the deployment
+account. The runtime-root ACLs already installed by the isolation installer
+are retained; the new directory grants only the staging account the mutable
+path permissions required by the existing unit. The block has strict
+preconditions and aborts if the selected SHA, path, empty-target, unit
+identity, or production health/PID do not match the recorded state. It does
+not rerun `install-staging-isolation.sh`, build a release, touch staging
+database contents, or modify production.
+
+Run this whole block from the `charlie` shell. It uses `sudo` only for the
+staging-only service/path operations. If a precondition fails, stop and send
+the redacted error; do not improvise or rerun the installer.
+
+```bash
+set -Eeuo pipefail
+REPO=/tmp/echo-archives-operation-ironclad-iii-20261203
+CANDIDATE_SHA=57686e860890112cd3daa8561215456a5671684b
+SERVICE=echo-archives-staging.service
+PRODUCTION=echo-archives.service
+PRODUCTION_RELEASE=092faa604982ffd229fe0686157c4d275818e303
+STAGING_RUNTIME=/srv/echo-archives/runtime/staging
+STAGING_CURRENT="$STAGING_RUNTIME/current"
+IMPORT_STAGING="$STAGING_CURRENT/import-staging"
+RELEASE_IMPORT="/srv/echo-archives/releases/$CANDIDATE_SHA/import-staging"
+PRODUCTION_PID_BEFORE="$(systemctl show "$PRODUCTION" -p MainPID --value)"
+
+test -x "$REPO/deploy/echo"
+test "$(systemctl show "$PRODUCTION" -p ActiveState --value)" = active
+[[ "$PRODUCTION_PID_BEFORE" =~ ^[1-9][0-9]*$ ]]
+test "$(readlink -f -- /srv/echo-archives/current)" = "/srv/echo-archives/releases/$PRODUCTION_RELEASE"
+test "$(systemctl show "$SERVICE" -p User --value)" = echo-archives-staging
+test "$(systemctl show "$SERVICE" -p Group --value)" = echo-archives-staging
+test "$(systemctl show "$SERVICE" -p PrivateNetwork --value)" = yes
+test "$(systemctl show "$SERVICE" -p PrivateIPC --value)" = yes
+test "$(readlink -f -- "$STAGING_CURRENT")" = "$STAGING_RUNTIME/$CANDIDATE_SHA"
+test -L "$IMPORT_STAGING"
+test "$(readlink -f -- "$IMPORT_STAGING")" = "$RELEASE_IMPORT"
+test -d "$RELEASE_IMPORT" && test ! -L "$RELEASE_IMPORT"
+test -z "$(find "$RELEASE_IMPORT" -mindepth 1 -maxdepth 1 -print -quit)"
+curl --fail --silent --show-error https://echoarchives.net/api/health
+
+DEPLOY_OWNER="$(stat -c '%U' /srv/echo-archives)"
+DEPLOY_GROUP="$(stat -c '%G' /srv/echo-archives)"
+test "$DEPLOY_OWNER" != root
+test "$(systemctl show "$SERVICE" -p ActiveState --value)" = failed
+LOCK_FILE=/srv/echo-archives/shared/state/deployment.lock
+test -f "$LOCK_FILE" && test ! -L "$LOCK_FILE" && test -w "$LOCK_FILE"
+exec 9<>"$LOCK_FILE"
+flock -n 9
+
+ARCHIVE="/var/backups/echo-archives/host-units/ironclad-import-staging-link-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+sudo install -d -o root -g root -m 0700 "$ARCHIVE"
+sudo systemctl stop "$SERVICE" || true
+test "$(systemctl show "$SERVICE" -p ActiveState --value)" = inactive
+sudo cp -a --no-dereference -- "$IMPORT_STAGING" "$ARCHIVE/import-staging.before"
+sudo test -L "$ARCHIVE/import-staging.before"
+sudo test "$(sudo readlink -f -- "$ARCHIVE/import-staging.before")" = "$RELEASE_IMPORT"
+sudo unlink -- "$IMPORT_STAGING"
+sudo install -d -o "$DEPLOY_OWNER" -g "$DEPLOY_GROUP" -m 0750 "$IMPORT_STAGING"
+sudo setfacl -m u:echo-archives-staging:rwx,d:u:echo-archives-staging:rwx "$IMPORT_STAGING"
+test -d "$IMPORT_STAGING" && test ! -L "$IMPORT_STAGING"
+sudo runuser -u echo-archives-staging -- test -r "$IMPORT_STAGING"
+sudo runuser -u echo-archives-staging -- test -w "$IMPORT_STAGING"
+sudo runuser -u echo-archives-staging -- test -x "$IMPORT_STAGING"
+sudo runuser -u echo-archives-staging -- sh -eu -c '
+  probe="$1/.ironclad-write-probe-$$"
+  trap "rm -f -- \"$probe\"" EXIT
+  : > "$probe"
+  test -f "$probe"
+' sh "$IMPORT_STAGING"
+sudo getfacl -cp "$IMPORT_STAGING"
+sudo test -L "$ARCHIVE/import-staging.before"
+sudo test "$(sudo readlink -f -- "$ARCHIVE/import-staging.before")" = "$RELEASE_IMPORT"
+
+sudo systemctl reset-failed "$SERVICE"
+if ! sudo systemctl start "$SERVICE"; then
+  systemctl show "$SERVICE" -p ActiveState -p SubState -p Result -p ExecMainStatus -p NRestarts
+  sudo journalctl -u "$SERVICE" --since '-3 minutes' -o cat --no-pager | tail -40
+  exit 1
+fi
+for attempt in $(seq 1 30); do
+  if systemctl is-active --quiet "$SERVICE"; then break; fi
+  sleep 2
+done
+if ! systemctl is-active --quiet "$SERVICE"; then
+  systemctl show "$SERVICE" -p ActiveState -p SubState -p Result -p ExecMainStatus -p NRestarts
+  sudo journalctl -u "$SERVICE" --since '-3 minutes' -o cat --no-pager | tail -40
+  exit 1
+fi
+
+"$REPO/deploy/echo" verify-staging-isolation
+"$REPO/deploy/echo" smoke --crawl
+test "$(systemctl show "$PRODUCTION" -p ActiveState --value)" = active
+test "$(systemctl show "$PRODUCTION" -p MainPID --value)" = "$PRODUCTION_PID_BEFORE"
+curl --fail --silent --show-error https://echoarchives.net/api/health
+systemctl show "$SERVICE" -p User -p Group -p MainPID -p PrivateNetwork -p PrivateIPC \
+  -p NRestarts -p MemoryCurrent -p MemoryPeak
+systemctl show "$PRODUCTION" -p ActiveState -p MainPID
+printf 'Archived prior import-staging symlink: %s\n' "$ARCHIVE/import-staging.before"
+flock -u 9
+```
+
+The block captures the current production PID and confirms the existing
+production release before staging changes; it verifies that the PID and
+service state remain unchanged afterward. A successful start is only the
+first staging acceptance step; record migration,
+startup, memory, database integrity/counts, catalogue-overlay, restart, and
+rollback evidence below before treating the staging gate as closed.
+
+The source regression fix in the current remediation PR prevents future
+runtime overlays from linking `import-staging` into a release and rejects an
+already-present symlink. The host repair above is still required for this
+already-built candidate; do not weaken the application's path validation.
+
+---
+
+### Original installation procedure (completed; reference only)
+
+At initial installation, the host evidence did not establish the provenance
+of the staging database or mutable runtime overlay. The owner has since run
+the fresh-state installation described here. The installer took an
+integrity-checked SQLite backup, then moved the entire
 staging state directory (including the original database and any WAL/SHM/
 journal sidecars) and the entire staging runtime directory (including every
 snapshot and mutable overlay) into its protected installer backup. It creates
@@ -268,12 +414,9 @@ systemd, and attempts to start staging only if it was active before. Continue
 only after the installer reports success; if automatic rollback is incomplete,
 stop and inspect the protected backup before any retry.
 
-```bash
-sudo "$REPO/deploy/install-staging-isolation.sh" --fresh-staging-state
-"$REPO/deploy/echo" staging "$CANDIDATE_SHA"
-"$REPO/deploy/echo" verify-staging-isolation
-"$REPO/deploy/echo" smoke --crawl
-```
+The original installation commands were run successfully except for
+application startup; do not rerun them as part of this recovery. The
+repair-only block above resumes the current staging state.
 
 The staging deployment command builds, starts, and smoke-tests only staging.
 Do not run `deploy`, `promote`, or a production rollback command. Confirm
