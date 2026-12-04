@@ -2,6 +2,18 @@
 
 This file contains dated, redacted host observations. It does not contain production secrets, personal data, raw environment values, or database contents.
 
+## 2026-12-04 17:15 UTC — first staging boot and failed MCP smoke
+
+| Check | Observation |
+| --- | --- |
+| Exact staging build | Owner output shows release `7ead603505ca3b1bd204a9adb88d6bd1ff042dde` was built from the merged runtime-path fix and selected for staging. |
+| Startup | Staging reached health in 2,523 ms. The app smoke proceeded through its API, browser, write-safety, and foreign-Origin checks. |
+| MCP | `initialize` returned HTTP 200; `tools/list` and the read-only overview call each returned HTTP 400. The smoke had mixed a legacy initialize exchange with the `2026-07-28` stateless protocol and omitted stateless discovery/request metadata. |
+| Automatic recovery | The deploy tool restored candidate `57686e860890112cd3daa8561215456a5671684b`; rollback health passed after three attempts. The output states production was not touched. The next batch must recheck the production PID and public health. |
+| Staging state | The first-start staging database, corrected runtime directory, and archived original symlink were preserved. The handoff stopped before database integrity/count, migration-lock, memory, or namespace-isolation reporting. |
+| Remediation | `deploy/staging-smoke.js` now uses `server/discover`, per-request protocol/client metadata, and the stateless method/name headers. A staging-only retry block expects the rollback candidate and existing DB, and selects the exact current clean-worktree commit. Host verification is pending. |
+| Local verification | `npm run test:staging-isolation`: 38 passed, 4 failed because local backend dependencies (`better-sqlite3`, `express`) are absent. No dependency installation was run in this worktree. |
+
 ## 2026-12-03 baseline
 
 | Check | Observation |
@@ -188,3 +200,35 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Startup failure | Staging startup failed with `The import staging path contains a symlink or non-directory component.` Systemd made five automatic restart attempts and entered `failed`. Read-only investigation found the candidate runtime's `import-staging` path symlinked into the immutable release tree; the release target is an empty regular directory. The application path validation remains correct. A source fix now keeps the path as a real mutable runtime directory and rejects a pre-existing symlink. |
 | Production boundary | Owner reports production remains active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859, with public health green, 760 shows, and 54 collections. No production service, database, catalogue, or configuration was changed. |
 | Remaining acceptance | The guarded repair-only handoff archives the old symlink, creates the runtime directory with staging-only ACLs, starts the existing staging unit, and runs its effective-identity isolation probe and crawl smoke. Those commands have not yet been run. No migration, memory, restart, overlay, or rollback acceptance is claimed. |
+
+## 2026-12-04 09:24 UTC — read-only staging repair preflight
+
+| Check | Observation |
+| --- | --- |
+| Root filesystem | `df -B1`: 501,864,161,280 bytes total; 374,332,022,784 used; 101,963,612,160 available; 79%. This remains below the owner-approved 80% one-shot ceiling and above the 10 GiB minimum-free safeguard. |
+| Production | `echo-archives.service` active/running as `echo-archives`, PID 3859, zero restarts; release pointer still resolves to `092faa604982ffd229fe0686157c4d275818e303`; public health returned `{"ok":true,"status":"ok"}`. |
+| Staging unit | `echo-archives-staging.service` failed, MainPID 0, five restarts; identity is `echo-archives-staging`; `PrivateNetwork=yes` and `PrivateIPC=yes`. |
+| Import-staging path | The selected candidate runtime path remains a symlink into its immutable release. The target is a regular directory with zero entries. No path, service, or data was modified during this check. |
+| Privilege | `sudo -n true` reports that non-interactive sudo is unavailable; the owner must run the consolidated repair block with interactive sudo. |
+| Disposition | Preconditions match the repair-only handoff. Preserve the symlink at the protected archive path, create the runtime directory, and deploy merged SHA `7ead603505ca3b1bd204a9adb88d6bd1ff042dde` only to staging. |
+
+## 2026-12-04 16:25 UTC — owner repair attempt stopped before path replacement
+
+| Check | Observation |
+| --- | --- |
+| Owner-run batch | The operator reported the batch fast-forwarded the clean host worktree from `6a0afab6` to `7ead6035` and stopped with its error trap at line 87 after entering the archive/repair section. The detailed failing command was not included. |
+| Staging pointer after stop | Read-only recheck shows release `57686e860890112cd3daa8561215456a5671684b` is still selected; its runtime `import-staging` remains a symlink to the same verified-empty release directory. No unlink or replacement is evidenced. |
+| Unit after stop | Staging remains failed with `MainPID=0`, five restarts, dedicated identity, `PrivateNetwork=yes`, and `PrivateIPC=yes`. The corrected precondition accepts only `inactive` or `failed` plus `MainPID=0` after stopping. This handles systemd retaining a failed unit state; no service isolation property is relaxed. |
+| Production after stop | Production remains active on release `092faa604982ffd229fe0686157c4d275818e303`, PID 3859; public health returned `{"ok":true,"status":"ok"}`. No production action was performed. |
+| Archive handling | The batch may have created an empty protected archive directory before stopping. Non-interactive sudo is unavailable, so its contents were not inspected. Preserve it; the corrected run uses a unique timestamp/PID archive path and does not delete prior archive material. |
+| Restore point freshness | The previously reported online backup was created at 06:50 UTC and is now older than the six-hour restore-drill limit. The Section 4 handoff now validates the newest local point at drill time and requires a fresh authorized online backup if it is stale. |
+
+## 2026-12-04 16:44 UTC — runtime path repaired; first boot still pending
+
+| Check | Observation |
+| --- | --- |
+| Archive and path repair | Owner output confirms the original `import-staging` symlink was preserved at `/var/backups/echo-archives/host-units/ironclad-import-staging-link-20261204T164406Z-3112449/import-staging.before`; the selected staging runtime entry is now a real directory. ACL output grants the staging identity read/write/execute and default inheritance. Do not rerun installer or archive repair. |
+| Stop point | The first deployment attempt stopped before starting staging when `stat` required `/var/lib/echo-archives-staging/community.sqlite`, which did not yet exist. No migration or staging application startup occurred in that attempt. |
+| Database creation behavior | Source inspection confirms `openDatabase()` calls `fs.mkdirSync(path.dirname(dbPath), { recursive: true })` and opens the SQLite path with create semantics. An absent database is therefore expected before the first staging startup when the fresh state directory has no database or sidecars. The resume block records zero pre-start bytes only after confirming there are no `-wal`, `-shm`, or `-journal` sidecars. |
+| Current services | Read-only recheck: production remains active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859, public health green. Staging remains failed with `MainPID=0`, still selecting candidate `57686e860890112cd3daa8561215456a5671684b`; its runtime path is repaired. |
+| Next step | Run only the “Resume deployment after the runtime path repair” block. It deploys merged SHA `7ead603505ca3b1bd204a9adb88d6bd1ff042dde` to staging, validates isolation and crawl smoke, then checks the newly created DB and measures growth/migration duration. |

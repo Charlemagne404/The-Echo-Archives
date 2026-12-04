@@ -1,15 +1,15 @@
 # Operation Ironclad III privileged operator handoff
 
-This command batch is for the host owner after the remediation PR is merged and
-the exact merged SHA has passed required hosted checks. It is intentionally
-staging-only except for read-only production inspection and one authorized
-online SQLite backup. It never promotes, restarts, migrates, or writes to
-production and never enables retention cleanup.
+Sections 1 and 2 and the initial staging-isolation installation in Section 3
+have already been completed by the owner. Do not rerun those steps or the
+installer. The remaining repair batch is staging-only except for read-only
+production health/PID checks. It does not promote, restart, migrate, or write
+to production and never enables retention cleanup.
 
-Use the clean remediation worktree and exact merged application release SHA below. PR #16's cleanup retry fix is merged and passed hosted checks; update the worktree from `origin/main` before running the root-only comparison. Do not substitute a different application release ref.
+The variables and command blocks in Sections 1 and 2 document the already-completed storage, configuration, and backup work. Do not rerun them. Use the “Retry host staging with the corrected MCP smoke protocol” block for the remaining staging action; it deploys the current exact commit from the clean remediation worktree.
 
 ```bash
-REPO=/tmp/echo-archives-operation-ironclad-iii-20261203
+REPO=/tmp/echo-archives-runtime-importfix-20261204
 CANDIDATE_SHA=57686e860890112cd3daa8561215456a5671684b
 BASELINE_SHA=62b57b9fc1d25c2557652d8799e87fc445897308
 ```
@@ -235,7 +235,7 @@ sudo /usr/bin/node /srv/echo-archives/current/tools/check-database-backup.js \
 Keep all prior local and Restic backups. Do not install or activate retention
 cleanup.
 
-## 3. Install staging isolation and deploy the exact candidate SHA
+## 3. Staging isolation and repair-only staging redeploy
 
 **Host-state update (2026-12-04):** the owner has already completed Sections 1
 and 2 and the staging-isolation installer portion of this section. Do not
@@ -251,36 +251,47 @@ raw analytics retention is 400 days, and importer/listener retention remains
 
 The dedicated `echo-archives-staging` identity and hardened unit are installed
 with `PrivateNetwork=yes`. Exact candidate
-`57686e860890112cd3daa8561215456a5671684b` is already built and selected by
-the staging release/runtime pointers. Startup failed because the candidate's
-runtime `import-staging` entry is a symlink into the immutable release tree;
-the application correctly rejects that path. The target directory was
-verified empty. Preserve it and all archived staging state. The production
-service remains active on `092faa604982ffd229fe0686157c4d275818e303`, PID
-3859, and public health is green. Isolation probes, application smoke, restart,
-and rollback rehearsal remain pending.
+`57686e860890112cd3daa8561215456a5671684b` remains selected. At 16:44 UTC the
+owner archived the original `import-staging` symlink and replaced it with a
+real runtime directory with staging write/default ACLs. The next command
+stopped before deployment because the fresh staging database is created only
+on first application startup. Production remains active on
+`092faa604982ffd229fe0686157c4d275818e303`, PID 3859, and public health is
+green. Use the resume block below; do not repeat the installer or archive
+repair. Isolation probes, application smoke, restart, and rollback rehearsal
+remain pending.
 
-### Repair only the failed staging import path
+PR #28 has since merged as `7ead603505ca3b1bd204a9adb88d6bd1ff042dde`. The
+owner advanced the clean operation worktree to this verified main commit.
+The completed repair archived the bad pointer and replaced only the staging
+runtime path; the resume block deploys this exact merged SHA to staging. The
+source `57686...` release remains selected as the previous staging candidate
+and stays available for rollback.
 
-This is a continuation from the already installed state. It stops only the
-failed staging service, archives the old symlink in the protected backup
-area, and replaces that path with a real directory owned by the deployment
-account. The runtime-root ACLs already installed by the isolation installer
-are retained; the new directory grants only the staging account the mutable
-path permissions required by the existing unit. The block has strict
-preconditions and aborts if the selected SHA, path, empty-target, unit
-identity, or production health/PID do not match the recorded state. It does
-not rerun `install-staging-isolation.sh`, build a release, touch staging
-database contents, or modify production.
+### Repair only the failed staging import path (completed; reference)
 
-Run this whole block from the `charlie` shell. It uses `sudo` only for the
-staging-only service/path operations. If a precondition fails, stop and send
-the redacted error; do not improvise or rerun the installer.
+The owner completed this operation. This block records the guarded path repair
+for audit; do not run it again. It
+fast-forwards the clean operation worktree to merged main, stops only the
+failed staging service, archives the old symlink in protected backup storage,
+and replaces that path with a real directory owned by the deployment account.
+It then builds and deploys the merged runtime fix to staging, carrying forward
+staging-only mutable state. Existing runtime-root ACLs remain; the new path
+grants write access only to the staging identity. Strict preconditions abort
+if the selected SHA, path, empty target, unit identity, clean source worktree,
+or production health/PID do not match expectations. It does not rerun
+`install-staging-isolation.sh`, touch production, or delete backups or archived
+staging state.
+
+The owner output confirms the archive and ACL steps completed, then the batch
+stopped before deployment at the pre-start DB-size read.
 
 ```bash
 set -Eeuo pipefail
+trap 'status=$?; printf "STOPPED: exit=%s line=%s command=%s\n" "$status" "$LINENO" "$BASH_COMMAND" >&2' ERR
 REPO=/tmp/echo-archives-operation-ironclad-iii-20261203
 CANDIDATE_SHA=57686e860890112cd3daa8561215456a5671684b
+FIX_SHA=7ead603505ca3b1bd204a9adb88d6bd1ff042dde
 SERVICE=echo-archives-staging.service
 PRODUCTION=echo-archives.service
 PRODUCTION_RELEASE=092faa604982ffd229fe0686157c4d275818e303
@@ -288,6 +299,7 @@ STAGING_RUNTIME=/srv/echo-archives/runtime/staging
 STAGING_CURRENT="$STAGING_RUNTIME/current"
 IMPORT_STAGING="$STAGING_CURRENT/import-staging"
 RELEASE_IMPORT="/srv/echo-archives/releases/$CANDIDATE_SHA/import-staging"
+STAGING_DB=/var/lib/echo-archives-staging/community.sqlite
 PRODUCTION_PID_BEFORE="$(systemctl show "$PRODUCTION" -p MainPID --value)"
 
 assert_production_unchanged() {
@@ -316,6 +328,14 @@ test -d "$RELEASE_IMPORT" && test ! -L "$RELEASE_IMPORT"
 test -z "$(find "$RELEASE_IMPORT" -mindepth 1 -maxdepth 1 -print -quit)"
 curl --fail --silent --show-error https://echoarchives.net/api/health
 
+test -z "$(git -C "$REPO" status --porcelain)"
+git -C "$REPO" fetch origin main
+git -C "$REPO" merge --ff-only origin/main
+test "$(git -C "$REPO" rev-parse HEAD)" = "$FIX_SHA"
+test "$(git -C "$REPO" rev-parse origin/main)" = "$FIX_SHA"
+test "$(git -C "$REPO" rev-parse "$FIX_SHA^{commit}")" = "$FIX_SHA"
+git -C "$REPO" merge-base --is-ancestor "$CANDIDATE_SHA" "$FIX_SHA"
+
 DEPLOY_OWNER="$(stat -c '%U' /srv/echo-archives)"
 DEPLOY_GROUP="$(stat -c '%G' /srv/echo-archives)"
 test "$DEPLOY_OWNER" != root
@@ -327,8 +347,17 @@ flock -n 9
 
 ARCHIVE="/var/backups/echo-archives/host-units/ironclad-import-staging-link-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 sudo install -d -o root -g root -m 0700 "$ARCHIVE"
+printf 'Protected archive directory prepared: %s\n' "$ARCHIVE"
 sudo systemctl stop "$SERVICE" || true
-test "$(systemctl show "$SERVICE" -p ActiveState --value)" = inactive
+STOP_STATE="$(systemctl show "$SERVICE" -p ActiveState --value)"
+STOP_PID="$(systemctl show "$SERVICE" -p MainPID --value)"
+# systemd may retain ActiveState=failed after a stopped failed unit; a zero
+# MainPID is the required condition before moving its runtime symlink.
+case "$STOP_STATE" in
+  inactive|failed) ;;
+  *) printf 'Staging did not stop cleanly (ActiveState=%s).\n' "$STOP_STATE" >&2; exit 1 ;;
+esac
+test "$STOP_PID" = 0
 sudo cp -a --no-dereference -- "$IMPORT_STAGING" "$ARCHIVE/import-staging.before"
 sudo test -L "$ARCHIVE/import-staging.before"
 sudo test "$(sudo readlink -f -- "$ARCHIVE/import-staging.before")" = "$RELEASE_IMPORT"
@@ -349,46 +378,364 @@ sudo getfacl -cp "$IMPORT_STAGING"
 sudo test -L "$ARCHIVE/import-staging.before"
 sudo test "$(sudo readlink -f -- "$ARCHIVE/import-staging.before")" = "$RELEASE_IMPORT"
 
-sudo systemctl reset-failed "$SERVICE"
-if ! sudo systemctl start "$SERVICE"; then
-  systemctl show "$SERVICE" -p ActiveState -p SubState -p Result -p ExecMainStatus -p NRestarts
-  sudo journalctl -u "$SERVICE" --since '-3 minutes' -o cat --no-pager | tail -40
+flock -u 9
+if sudo test -e "$STAGING_DB" || sudo test -L "$STAGING_DB"; then
+  sudo test -f "$STAGING_DB" && sudo test ! -L "$STAGING_DB"
+  DB_BYTES_BEFORE="$(sudo stat -c '%s' "$STAGING_DB")"
+else
+  for suffix in -wal -shm -journal; do
+    if sudo test -e "${STAGING_DB}${suffix}" || sudo test -L "${STAGING_DB}${suffix}"; then
+      printf 'Staging database is absent but a SQLite sidecar exists; preserve and inspect it.\n' >&2
+      exit 1
+    fi
+  done
+  DB_BYTES_BEFORE=0
+fi
+DEPLOY_STARTED_AT="$(date --iso-8601=seconds)"
+if ! RUN_STAGING_SMOKE=true "$REPO/deploy/echo" staging "$FIX_SHA"; then
+  assert_production_unchanged
+  printf 'Staging deploy failed; inspect its reported staging rollback state before continuing.\n' >&2
   exit 1
 fi
-for attempt in $(seq 1 30); do
-  if systemctl is-active --quiet "$SERVICE"; then break; fi
-  sleep 2
-done
-if ! systemctl is-active --quiet "$SERVICE"; then
-  systemctl show "$SERVICE" -p ActiveState -p SubState -p Result -p ExecMainStatus -p NRestarts
-  sudo journalctl -u "$SERVICE" --since '-3 minutes' -o cat --no-pager | tail -40
-  exit 1
-fi
-
 assert_production_unchanged
+test "$(readlink -f -- /srv/echo-archives/staging)" = "/srv/echo-archives/releases/$FIX_SHA"
+test "$(readlink -f -- "$STAGING_CURRENT")" = "$STAGING_RUNTIME/$FIX_SHA"
+test -d "$IMPORT_STAGING" && test ! -L "$IMPORT_STAGING"
+sudo runuser -u echo-archives-staging -- test -r "$IMPORT_STAGING"
+sudo runuser -u echo-archives-staging -- test -w "$IMPORT_STAGING"
+sudo runuser -u echo-archives-staging -- test -x "$IMPORT_STAGING"
+sudo runuser -u echo-archives-staging -- sh -eu -c '
+  probe="$1/.ironclad-write-probe-$$"
+  trap "rm -f -- \"$probe\"" EXIT
+  : > "$probe"
+  test -f "$probe"
+' sh "$IMPORT_STAGING"
+sudo getfacl -cp "$IMPORT_STAGING"
+
 "$REPO/deploy/echo" verify-staging-isolation
 assert_production_unchanged
 "$REPO/deploy/echo" smoke --crawl
+assert_production_unchanged
+sudo test -f "$STAGING_DB" && sudo test ! -L "$STAGING_DB"
+test "$(sudo stat -c '%U' "$STAGING_DB")" = echo-archives-staging
+sudo chmod 0600 "$STAGING_DB"
+for suffix in -wal -shm -journal; do
+  sidecar="${STAGING_DB}${suffix}"
+  if sudo test -e "$sidecar" || sudo test -L "$sidecar"; then
+    sudo test -f "$sidecar" && sudo test ! -L "$sidecar"
+    test "$(sudo stat -c '%U' "$sidecar")" = echo-archives-staging
+    sudo chmod 0600 "$sidecar"
+  fi
+done
+DB_BYTES_AFTER="$(sudo stat -c '%s' "$STAGING_DB")"
+sudo /usr/bin/node "/srv/echo-archives/releases/$FIX_SHA/tools/check-database-backup.js" \
+  --file "$STAGING_DB" --max-age-hours 87600
+sudo journalctl -u "$SERVICE" --since "$DEPLOY_STARTED_AT" -o cat --no-pager |
+  /usr/bin/node -e '
+    let input = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (part) => { input += part; });
+    process.stdin.on("end", () => {
+      const values = [];
+      for (const line of input.split(/\r?\n/)) {
+        try {
+          const entry = JSON.parse(line);
+          if (entry.event === "startup_migrations_complete" && Number.isFinite(entry.migrationLockDurationMs)) {
+            values.push(entry.migrationLockDurationMs);
+          }
+        } catch {}
+      }
+      const value = values.at(-1);
+      process.stdout.write(value === undefined ? "migrationLockDurationMs=not-recorded\n" : `migrationLockDurationMs=${value}\n`);
+    });
+  '
+printf 'staging_database_bytes_before=%s after=%s release=%s\n' \
+  "$DB_BYTES_BEFORE" "$DB_BYTES_AFTER" "$FIX_SHA"
 assert_production_unchanged
 curl --fail --silent --show-error https://echoarchives.net/api/health
 systemctl show "$SERVICE" -p User -p Group -p MainPID -p PrivateNetwork -p PrivateIPC \
   -p NRestarts -p MemoryCurrent -p MemoryPeak
 systemctl show "$PRODUCTION" -p ActiveState -p MainPID
 printf 'Archived prior import-staging symlink: %s\n' "$ARCHIVE/import-staging.before"
+printf 'previous_staging_release=%s\n' "$CANDIDATE_SHA"
+printf 'staging_fix_release=%s\n' "$FIX_SHA"
 flock -u 9
 ```
 
 The block captures the current production PID and confirms the existing
 production release before staging changes; it verifies that the PID and
-service state remain unchanged afterward. A successful start is only the
-first staging acceptance step; record migration,
-startup, memory, database integrity/counts, catalogue-overlay, restart, and
-rollback evidence below before treating the staging gate as closed.
+service state remain unchanged afterward. It exercises the merged `7ead6035…`
+runtime fix on the host. A successful start is only the first staging
+acceptance step: migration, startup, memory, database integrity/counts,
+catalogue-overlay, restart, and rollback evidence remain required before the
+staging gate can close.
 
-The source regression fix in the current remediation PR prevents future
-runtime overlays from linking `import-staging` into a release and rejects an
-already-present symlink. The host repair above is still required for this
-already-built candidate; do not weaken the application's path validation.
+The merged source fix prevents runtime overlays from linking `import-staging`
+into a release and rejects an already-present symlink. The host path repair is
+complete; do not weaken the application's path validation.
+
+### First resume attempt (failed MCP smoke; do not repeat)
+
+The operator resumed from the repaired path and staging started successfully.
+The application smoke passed its API, browser, write-safety, and origin checks,
+but its MCP requests returned HTTP 400. The smoke mixed the legacy
+`initialize` exchange with the stateless `2026-07-28` protocol. The staging
+deploy correctly rolled back to candidate
+`57686e860890112cd3daa8561215456a5671684b`; its rollback health check passed.
+Do not rerun this old block or repeat the installer/path repair. The staging
+database now exists and has already completed its first startup migration.
+Use the next block after the corrected MCP smoke code is merged.
+
+```bash
+set -Eeuo pipefail
+trap 'status=$?; printf "STOPPED: exit=%s line=%s command=%s\n" "$status" "$LINENO" "$BASH_COMMAND" >&2' ERR
+REPO=/tmp/echo-archives-operation-ironclad-iii-20261203
+CANDIDATE_SHA=57686e860890112cd3daa8561215456a5671684b
+FIX_SHA=7ead603505ca3b1bd204a9adb88d6bd1ff042dde
+SERVICE=echo-archives-staging.service
+PRODUCTION=echo-archives.service
+PRODUCTION_RELEASE=092faa604982ffd229fe0686157c4d275818e303
+STAGING_RUNTIME=/srv/echo-archives/runtime/staging
+STAGING_CURRENT="$STAGING_RUNTIME/current"
+IMPORT_STAGING="$STAGING_CURRENT/import-staging"
+RELEASE_IMPORT="/srv/echo-archives/releases/$CANDIDATE_SHA/import-staging"
+STAGING_DB=/var/lib/echo-archives-staging/community.sqlite
+ARCHIVE=/var/backups/echo-archives/host-units/ironclad-import-staging-link-20261204T164406Z-3112449
+PRODUCTION_PID_BEFORE="$(systemctl show "$PRODUCTION" -p MainPID --value)"
+
+assert_production_unchanged() {
+  if [[ "$(systemctl show "$PRODUCTION" -p ActiveState --value)" == active &&
+        "$(systemctl show "$PRODUCTION" -p MainPID --value)" == "$PRODUCTION_PID_BEFORE" ]] &&
+      curl --fail --silent --show-error https://echoarchives.net/api/health >/dev/null; then
+    return 0
+  fi
+  sudo systemctl stop "$SERVICE" || true
+  printf 'Production state changed during staging work; staging was stopped for investigation.\n' >&2
+  return 1
+}
+
+sudo -v
+test -x "$REPO/deploy/echo"
+test -z "$(git -C "$REPO" status --porcelain)"
+git -C "$REPO" merge-base --is-ancestor "$FIX_SHA" "$(git -C "$REPO" rev-parse HEAD)"
+test "$(systemctl show "$PRODUCTION" -p ActiveState --value)" = active
+[[ "$PRODUCTION_PID_BEFORE" =~ ^[1-9][0-9]*$ ]]
+test "$(readlink -f -- /srv/echo-archives/current)" = "/srv/echo-archives/releases/$PRODUCTION_RELEASE"
+test "$(systemctl show "$SERVICE" -p User --value)" = echo-archives-staging
+test "$(systemctl show "$SERVICE" -p Group --value)" = echo-archives-staging
+test "$(systemctl show "$SERVICE" -p PrivateNetwork --value)" = yes
+test "$(systemctl show "$SERVICE" -p PrivateIPC --value)" = yes
+test "$(systemctl show "$SERVICE" -p ActiveState --value)" = failed
+test "$(systemctl show "$SERVICE" -p MainPID --value)" = 0
+test "$(readlink -f -- /srv/echo-archives/staging)" = "/srv/echo-archives/releases/$CANDIDATE_SHA"
+test "$(readlink -f -- "$STAGING_CURRENT")" = "$STAGING_RUNTIME/$CANDIDATE_SHA"
+test -d "$IMPORT_STAGING" && test ! -L "$IMPORT_STAGING"
+sudo test -L "$ARCHIVE/import-staging.before"
+sudo test "$(sudo readlink -f -- "$ARCHIVE/import-staging.before")" = "$RELEASE_IMPORT"
+test -d "$RELEASE_IMPORT" && test ! -L "$RELEASE_IMPORT"
+test -z "$(sudo find "$RELEASE_IMPORT" -mindepth 1 -maxdepth 1 -print -quit)"
+sudo runuser -u echo-archives-staging -- test -r "$IMPORT_STAGING"
+sudo runuser -u echo-archives-staging -- test -w "$IMPORT_STAGING"
+sudo runuser -u echo-archives-staging -- sh -eu -c '
+  probe="$1/.ironclad-write-probe-$$"
+  trap "rm -f -- \"$probe\"" EXIT
+  : > "$probe"
+  test -f "$probe"
+' sh "$IMPORT_STAGING"
+
+if sudo test -e "$STAGING_DB" || sudo test -L "$STAGING_DB"; then
+  sudo test -f "$STAGING_DB" && sudo test ! -L "$STAGING_DB"
+  DB_BYTES_BEFORE="$(sudo stat -c '%s' "$STAGING_DB")"
+else
+  for suffix in -wal -shm -journal; do
+    if sudo test -e "${STAGING_DB}${suffix}" || sudo test -L "${STAGING_DB}${suffix}"; then
+      printf 'Staging database is absent but a SQLite sidecar exists; preserve and inspect it.\n' >&2
+      exit 1
+    fi
+  done
+  DB_BYTES_BEFORE=0
+fi
+DEPLOY_STARTED_AT="$(date --iso-8601=seconds)"
+if ! RUN_STAGING_SMOKE=true "$REPO/deploy/echo" staging "$FIX_SHA"; then
+  assert_production_unchanged
+  printf 'Staging deploy failed; inspect its reported staging rollback state before continuing.\n' >&2
+  exit 1
+fi
+assert_production_unchanged
+test "$(readlink -f -- /srv/echo-archives/staging)" = "/srv/echo-archives/releases/$FIX_SHA"
+test "$(readlink -f -- "$STAGING_CURRENT")" = "$STAGING_RUNTIME/$FIX_SHA"
+test -d "$IMPORT_STAGING" && test ! -L "$IMPORT_STAGING"
+"$REPO/deploy/echo" verify-staging-isolation
+assert_production_unchanged
+"$REPO/deploy/echo" smoke --crawl
+assert_production_unchanged
+
+sudo test -f "$STAGING_DB" && sudo test ! -L "$STAGING_DB"
+test "$(sudo stat -c '%U' "$STAGING_DB")" = echo-archives-staging
+sudo chmod 0600 "$STAGING_DB"
+for suffix in -wal -shm -journal; do
+  sidecar="${STAGING_DB}${suffix}"
+  if sudo test -e "$sidecar" || sudo test -L "$sidecar"; then
+    sudo test -f "$sidecar" && sudo test ! -L "$sidecar"
+    test "$(sudo stat -c '%U' "$sidecar")" = echo-archives-staging
+    sudo chmod 0600 "$sidecar"
+  fi
+done
+DB_BYTES_AFTER="$(sudo stat -c '%s' "$STAGING_DB")"
+sudo /usr/bin/node "/srv/echo-archives/releases/$FIX_SHA/tools/check-database-backup.js" \
+  --file "$STAGING_DB" --max-age-hours 87600
+sudo journalctl -u "$SERVICE" --since "$DEPLOY_STARTED_AT" -o cat --no-pager |
+  /usr/bin/node -e '
+    let input = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (part) => { input += part; });
+    process.stdin.on("end", () => {
+      const values = [];
+      for (const line of input.split(/\r?\n/)) {
+        try {
+          const entry = JSON.parse(line);
+          if (entry.event === "startup_migrations_complete" && Number.isFinite(entry.migrationLockDurationMs)) {
+            values.push(entry.migrationLockDurationMs);
+          }
+        } catch {}
+      }
+      const value = values.at(-1);
+      process.stdout.write(value === undefined ? "migrationLockDurationMs=not-recorded\n" : `migrationLockDurationMs=${value}\n`);
+    });
+  '
+printf 'staging_database_bytes_before=%s after=%s release=%s\n' \
+  "$DB_BYTES_BEFORE" "$DB_BYTES_AFTER" "$FIX_SHA"
+assert_production_unchanged
+curl --fail --silent --show-error https://echoarchives.net/api/health
+systemctl show "$SERVICE" -p User -p Group -p MainPID -p PrivateNetwork -p PrivateIPC \
+  -p NRestarts -p MemoryCurrent -p MemoryPeak
+systemctl show "$PRODUCTION" -p ActiveState -p MainPID
+printf 'Preserved import-staging pointer: %s\n' "$ARCHIVE/import-staging.before"
+```
+
+### Retry host staging with the corrected MCP smoke protocol
+
+The smoke driver now follows the server's `2026-07-28` stateless protocol:
+`server/discover`, per-request protocol/client metadata, and the required
+method/name headers. This block uses the current clean worktree commit as the
+staging-only release SHA. The failed attempt's rollback left the prior staging
+candidate active, and the first-start database is now present. It preserves the
+archived symlink and all staging state; it does not rerun the installer or path
+repair.
+
+```bash
+set -Eeuo pipefail
+trap 'status=$?; printf "STOPPED: exit=%s line=%s command=%s\n" "$status" "$LINENO" "$BASH_COMMAND" >&2' ERR
+REPO=/tmp/echo-archives-runtime-importfix-20261204
+CANDIDATE_SHA=57686e860890112cd3daa8561215456a5671684b
+FIX_SHA="$(git -C "$REPO" rev-parse HEAD)"
+MERGED_PATH_FIX=7ead603505ca3b1bd204a9adb88d6bd1ff042dde
+SERVICE=echo-archives-staging.service
+PRODUCTION=echo-archives.service
+PRODUCTION_RELEASE=092faa604982ffd229fe0686157c4d275818e303
+STAGING_RUNTIME=/srv/echo-archives/runtime/staging
+STAGING_CURRENT="$STAGING_RUNTIME/current"
+IMPORT_STAGING="$STAGING_CURRENT/import-staging"
+STAGING_DB=/var/lib/echo-archives-staging/community.sqlite
+ARCHIVE=/var/backups/echo-archives/host-units/ironclad-import-staging-link-20261204T164406Z-3112449
+PRODUCTION_PID_BEFORE="$(systemctl show "$PRODUCTION" -p MainPID --value)"
+
+assert_production_unchanged() {
+  if [[ "$(systemctl show "$PRODUCTION" -p ActiveState --value)" == active &&
+        "$(systemctl show "$PRODUCTION" -p MainPID --value)" == "$PRODUCTION_PID_BEFORE" ]] &&
+      curl --fail --silent --show-error https://echoarchives.net/api/health >/dev/null; then
+    return 0
+  fi
+  sudo systemctl stop "$SERVICE" || true
+  printf 'Production state changed during staging work; staging was stopped for investigation.\n' >&2
+  return 1
+}
+
+sudo -v
+test -x "$REPO/deploy/echo"
+test -z "$(git -C "$REPO" status --porcelain)"
+[[ "$FIX_SHA" =~ ^[0-9a-f]{40}$ ]]
+git -C "$REPO" fetch origin main
+git -C "$REPO" merge-base --is-ancestor "$FIX_SHA" origin/main
+git -C "$REPO" merge-base --is-ancestor "$MERGED_PATH_FIX" "$FIX_SHA"
+test "$(systemctl show "$PRODUCTION" -p ActiveState --value)" = active
+[[ "$PRODUCTION_PID_BEFORE" =~ ^[1-9][0-9]*$ ]]
+test "$(readlink -f -- /srv/echo-archives/current)" = "/srv/echo-archives/releases/$PRODUCTION_RELEASE"
+test "$(systemctl show "$SERVICE" -p User --value)" = echo-archives-staging
+test "$(systemctl show "$SERVICE" -p Group --value)" = echo-archives-staging
+test "$(systemctl show "$SERVICE" -p PrivateNetwork --value)" = yes
+test "$(systemctl show "$SERVICE" -p PrivateIPC --value)" = yes
+test "$(systemctl show "$SERVICE" -p ActiveState --value)" = active
+[[ "$(systemctl show "$SERVICE" -p MainPID --value)" =~ ^[1-9][0-9]*$ ]]
+test "$(readlink -f -- /srv/echo-archives/staging)" = "/srv/echo-archives/releases/$CANDIDATE_SHA"
+test "$(readlink -f -- "$STAGING_CURRENT")" = "$STAGING_RUNTIME/$CANDIDATE_SHA"
+test -d "$IMPORT_STAGING" && test ! -L "$IMPORT_STAGING"
+sudo test -L "$ARCHIVE/import-staging.before"
+sudo test "$(sudo readlink -f -- "$ARCHIVE/import-staging.before")" = "/srv/echo-archives/releases/$CANDIDATE_SHA/import-staging"
+test -z "$(sudo find "/srv/echo-archives/releases/$CANDIDATE_SHA/import-staging" -mindepth 1 -maxdepth 1 -print -quit)"
+sudo test -f "$STAGING_DB" && sudo test ! -L "$STAGING_DB"
+test "$(sudo stat -c '%U' "$STAGING_DB")" = echo-archives-staging
+DB_BYTES_BEFORE="$(sudo stat -c '%s' "$STAGING_DB")"
+assert_production_unchanged
+
+DEPLOY_STARTED_AT="$(date --iso-8601=seconds)"
+if ! RUN_STAGING_SMOKE=true "$REPO/deploy/echo" staging "$FIX_SHA"; then
+  assert_production_unchanged
+  systemctl show "$SERVICE" -p ActiveState -p MainPID -p NRestarts
+  printf 'Staging deploy failed and rolled back; inspect that staging-only state before continuing.\n' >&2
+  exit 1
+fi
+assert_production_unchanged
+test "$(readlink -f -- /srv/echo-archives/staging)" = "/srv/echo-archives/releases/$FIX_SHA"
+test "$(readlink -f -- "$STAGING_CURRENT")" = "$STAGING_RUNTIME/$FIX_SHA"
+test -d "$IMPORT_STAGING" && test ! -L "$IMPORT_STAGING"
+"$REPO/deploy/echo" verify-staging-isolation
+assert_production_unchanged
+"$REPO/deploy/echo" smoke --crawl
+assert_production_unchanged
+
+sudo test -f "$STAGING_DB" && sudo test ! -L "$STAGING_DB"
+test "$(sudo stat -c '%U' "$STAGING_DB")" = echo-archives-staging
+sudo chmod 0600 "$STAGING_DB"
+for suffix in -wal -shm -journal; do
+  sidecar="${STAGING_DB}${suffix}"
+  if sudo test -e "$sidecar" || sudo test -L "$sidecar"; then
+    sudo test -f "$sidecar" && sudo test ! -L "$sidecar"
+    test "$(sudo stat -c '%U' "$sidecar")" = echo-archives-staging
+    sudo chmod 0600 "$sidecar"
+  fi
+done
+DB_BYTES_AFTER="$(sudo stat -c '%s' "$STAGING_DB")"
+sudo /usr/bin/node "/srv/echo-archives/releases/$FIX_SHA/tools/check-database-backup.js" \
+  --file "$STAGING_DB" --max-age-hours 87600
+sudo journalctl -u "$SERVICE" --since "$DEPLOY_STARTED_AT" -o cat --no-pager |
+  /usr/bin/node -e '
+    let input = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (part) => { input += part; });
+    process.stdin.on("end", () => {
+      const values = [];
+      for (const line of input.split(/\r?\n/)) {
+        try {
+          const entry = JSON.parse(line);
+          if (entry.event === "startup_migrations_complete" && Number.isFinite(entry.migrationLockDurationMs)) {
+            values.push(entry.migrationLockDurationMs);
+          }
+        } catch {}
+      }
+      const value = values.at(-1);
+      process.stdout.write(value === undefined ? "migrationLockDurationMs=not-recorded\\n" : `migrationLockDurationMs=${value}\\n`);
+    });
+  '
+printf 'staging_database_bytes_before=%s after=%s release=%s\n' \
+  "$DB_BYTES_BEFORE" "$DB_BYTES_AFTER" "$FIX_SHA"
+assert_production_unchanged
+curl --fail --silent --show-error https://echoarchives.net/api/health
+systemctl show "$SERVICE" -p User -p Group -p MainPID -p PrivateNetwork -p PrivateIPC \
+  -p NRestarts -p MemoryCurrent -p MemoryPeak
+systemctl show "$PRODUCTION" -p ActiveState -p MainPID
+printf 'Preserved import-staging pointer: %s\n' "$ARCHIVE/import-staging.before"
+```
 
 ---
 
@@ -426,9 +773,9 @@ systemd, and attempts to start staging only if it was active before. Continue
 only after the installer reports success; if automatic rollback is incomplete,
 stop and inspect the protected backup before any retry.
 
-The original installation commands were run successfully except for
-application startup; do not rerun them as part of this recovery. The
-repair-only block above resumes the current staging state.
+The original installation commands and runtime path repair are complete; do
+not rerun them as part of this recovery. The corrected retry block above
+resumes the existing staging state after its automatic rollback.
 
 The staging deployment command builds, starts, and smoke-tests only staging.
 Do not run `deploy`, `promote`, or a production rollback command. Confirm
@@ -458,14 +805,17 @@ deployment's `startup-to-health duration_ms`, staging `MemoryCurrent` and
 `MemoryPeak`, database file size before and after deployment, `NRestarts`, and
 the post-start `PRAGMA integrity_check` / foreign-key result. Restart staging
 once and repeat health, isolation, smoke, and database checks. Then rehearse
-staging-only rollback to its prior release and redeploy the candidate. Before
-deployment, record the current staging release SHA from `./deploy/echo status`
-as `PREVIOUS_STAGING_SHA`. Rehearse the manual rollback with the explicit
-staging-only command, then redeploy and re-smoke the candidate:
+staging-only rollback to the prior candidate and redeploy the fixed release.
+The successful retry block prints the deployed SHA; the prior candidate is
+`57686e860890112cd3daa8561215456a5671684b`. Rehearse rollback and redeploy
+with the exact tested staging SHA printed by that block:
 
 ```bash
+REPO=/tmp/echo-archives-runtime-importfix-20261204
+PREVIOUS_STAGING_SHA=57686e860890112cd3daa8561215456a5671684b
+FIX_SHA="$(git -C "$REPO" rev-parse HEAD)"
 "$REPO/deploy/echo" staging-rollback "$PREVIOUS_STAGING_SHA"
-"$REPO/deploy/echo" staging "$CANDIDATE_SHA"
+"$REPO/deploy/echo" staging "$FIX_SHA"
 "$REPO/deploy/echo" smoke --crawl
 ```
 
@@ -483,13 +833,25 @@ point staging at production paths.
 
 ## 4. Run both real restore drills
 
-Select a local backup no older than six hours. Inventory tagged offsite
-snapshots using the selected release's helper. It emits full IDs, timestamps,
-and booleans for host match and required recovery files; it never emits file
+Select a local backup no older than six hours. This procedure locates the
+newest local SQLite file and validates its freshness, integrity, foreign keys,
+and record counts before using it. If no fresh point exists, create a new
+online backup with the Section 2 command after confirming the approved disk
+headroom; preserve older points. Then inventory tagged offsite snapshots
+using the selected release's helper. It emits full IDs, timestamps, and
+booleans for host match and required recovery files; it never emits file
 paths, hostnames, or secrets:
 
 ```bash
-sudo "$REPO/deploy/inspect-echo-archives-offsite-snapshots.sh" "$CANDIDATE_SHA"
+REPO=/tmp/echo-archives-runtime-importfix-20261204
+FIX_SHA="$(git -C "$REPO" rev-parse HEAD)"
+LATEST_BACKUP="$(sudo find /var/backups/echo-archives -xdev -type f -name 'echo-predeploy-*.sqlite' \
+  -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d ' ' -f 2-)"
+test -n "$LATEST_BACKUP"
+sudo /usr/bin/node "/srv/echo-archives/releases/$FIX_SHA/tools/check-database-backup.js" \
+  --file "$LATEST_BACKUP" --max-age-hours 6
+BACKUP="$LATEST_BACKUP"
+sudo "$REPO/deploy/inspect-echo-archives-offsite-snapshots.sh" "$FIX_SHA"
 ```
 
 Select the newest row reporting `host_match=true`, `database=true`, and
@@ -500,9 +862,9 @@ drills with the same exact release SHA:
 
 ```bash
 sudo "$REPO/deploy/verify-echo-archives-local-restore.sh" \
-  "$BACKUP" "$CANDIDATE_SHA"
+  "$BACKUP" "$FIX_SHA"
 sudo "$REPO/deploy/verify-echo-archives-offsite-restore.sh" \
-  "$SNAPSHOT_ID" "$CANDIDATE_SHA"
+  "$SNAPSHOT_ID" "$FIX_SHA"
 ```
 
 Each drill restores only to a private temporary directory, validates SQLite

@@ -7,6 +7,9 @@ const errors = [];
 const warnings = [];
 const checks = [];
 const timeoutMs = 15_000;
+const mcpProtocolVersion = "2026-07-28";
+const mcpClientInfo = { name: "echo-staging-smoke", version: "1.0" };
+const mcpClientCapabilities = {};
 
 function urlFor(route) {
   return new URL(route, `${baseUrl}/`).toString();
@@ -52,7 +55,7 @@ async function request(label, route, options = {}) {
   return { response, body };
 }
 
-async function requestMcp(label, message, { protocolVersion = false } = {}) {
+async function requestMcp(label, message, { method, name } = {}) {
   let response;
   let body = "";
   try {
@@ -61,7 +64,11 @@ async function requestMcp(label, message, { protocolVersion = false } = {}) {
       headers: {
         Accept: "application/json, text/event-stream",
         "Content-Type": "application/json",
-        ...(protocolVersion ? { "MCP-Protocol-Version": "2026-07-28" } : {}),
+        ...(method ? {
+          "MCP-Protocol-Version": mcpProtocolVersion,
+          "Mcp-Method": method,
+        } : {}),
+        ...(name ? { "Mcp-Name": name } : {}),
       },
       body: JSON.stringify(message),
       signal: AbortSignal.timeout(timeoutMs),
@@ -100,6 +107,14 @@ function parseJson(label, body) {
     fail(label, `invalid JSON: ${error.message}`);
     return null;
   }
+}
+
+function mcpRequestMetadata() {
+  return {
+    "io.modelcontextprotocol/protocolVersion": mcpProtocolVersion,
+    "io.modelcontextprotocol/clientCapabilities": mcpClientCapabilities,
+    "io.modelcontextprotocol/clientInfo": mcpClientInfo,
+  };
 }
 
 function assertHtml(label, result) {
@@ -222,25 +237,25 @@ async function main() {
   const reviewPage = await request("public review page API", `/api/reviews/shows/${encodeURIComponent(showId)}`, { accept: "application/json" });
   if (reviewPage.response?.ok) parseJson("public review page API", reviewPage.body);
 
-  const mcpInitialization = await requestMcp("MCP initialize", {
+  const mcpDiscovery = await requestMcp("MCP discovery", {
     jsonrpc: "2.0",
     id: 1,
-    method: "initialize",
-    params: {
-      protocolVersion: "2026-07-28",
-      capabilities: {},
-      clientInfo: { name: "echo-staging-smoke", version: "1.0" },
-    },
-  });
-  if (mcpInitialization?.result?.serverInfo?.name !== "echo-archives") {
-    fail("MCP initialize", "server identity was missing or incorrect");
+    method: "server/discover",
+    params: { _meta: mcpRequestMetadata() },
+  }, { method: "server/discover" });
+  const discoveredServer = mcpDiscovery?.result?._meta?.["io.modelcontextprotocol/serverInfo"];
+  if (
+    discoveredServer?.name !== "echo-archives" ||
+    !mcpDiscovery?.result?.supportedVersions?.includes(mcpProtocolVersion)
+  ) {
+    fail("MCP discovery", "server identity or supported protocol version was missing or incorrect");
   }
   const mcpTools = await requestMcp("MCP tools/list", {
     jsonrpc: "2.0",
     id: 2,
     method: "tools/list",
-    params: {},
-  }, { protocolVersion: true });
+    params: { _meta: mcpRequestMetadata() },
+  }, { method: "tools/list" });
   const expectedMcpTools = [
     "find_similar_shows",
     "get_archive_overview",
@@ -263,8 +278,12 @@ async function main() {
     jsonrpc: "2.0",
     id: 3,
     method: "tools/call",
-    params: { name: "get_archive_overview", arguments: {} },
-  }, { protocolVersion: true });
+    params: {
+      name: "get_archive_overview",
+      arguments: {},
+      _meta: mcpRequestMetadata(),
+    },
+  }, { method: "tools/call", name: "get_archive_overview" });
   let overview = mcpOverview?.result?.structuredContent;
   if (!overview) {
     const textContent = mcpOverview?.result?.content?.find((item) => item.type === "text")?.text || "";
@@ -285,7 +304,11 @@ async function main() {
         "Content-Type": "application/json",
         Origin: "https://invalid.example",
       },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "initialize", params: { protocolVersion: "2026-07-28", capabilities: {}, clientInfo: { name: "origin-check", version: "1" } } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "server/discover", params: { _meta: {
+        "io.modelcontextprotocol/protocolVersion": mcpProtocolVersion,
+        "io.modelcontextprotocol/clientCapabilities": mcpClientCapabilities,
+        "io.modelcontextprotocol/clientInfo": { name: "origin-check", version: "1" },
+      } } }),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (hostileOrigin.status !== 403) fail("MCP Origin protection", `expected HTTP 403, received ${hostileOrigin.status}`);
