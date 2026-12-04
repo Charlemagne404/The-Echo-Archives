@@ -6,13 +6,14 @@
 
 - Verified starting release: `62b57b9fc1d25c2557652d8799e87fc445897308`.
 - Exact application candidate for host staging: `57686e860890112cd3daa8561215456a5671684b`.
-- Operation PR #25 merged as `125068be47bb775f1008d90cd239ecc758d2777a`. Both PR Verify runs and the post-merge `main` Verify run passed. This is operational tooling; it does not change the selected application candidate.
+- Operation PR #25 merged as `125068be47bb775f1008d90cd239ecc758d2777a`; the 75/80 monitor warning path and staging hardening are operational tooling and do not change the selected application candidate.
+- Documentation checkpoint PR #26 merged as `6a0afab68eb90f821f7ad538650764dd3e0a6d73`. Its PR-triggered Verify passed; a duplicate push-triggered run had one browser timeout; its selective retry was still in progress at 00:52 UTC.
 
 ## Current host evidence
 
-- Root filesystem is 78% used: 501,864,161,280 bytes total, 371,202,318,336 used, and 105,093,316,608 available. The owner approved an advisory above 75% and one-shot monitor failure above 80%; the earlier below-75% staging stop condition is superseded. The 10 GiB minimum-free safeguard remains.
-- The updated monitor script and 75/80 environment values have **not** been installed. The existing timer remains active; its last one-shot succeeded at 01:14 CET using the previously installed policy.
-- No further safe storage cleanup was established. The owner reclaimed 565,825,536 bytes from Docker builder cache. Untagged image provenance, Snap/cache ownership, active runtime overlays, backups, preflight data, dirty worktrees, and project/Codex caches remain protected or unverifiable.
+- At 00:52 UTC, root filesystem was 79% used: 501,864,161,280 bytes total, 372,161,683,456 used, and 104,133,951,488 available (about 97.0 GiB). The owner approved an advisory above 75% and one-shot monitor failure above 80%; the earlier below-75% staging stop condition is superseded. The 10 GiB minimum-free safeguard remains.
+- The local monitor timer is active and its latest one-shot succeeded (`Result=success`, `ExecMainStatus=0`); recent journal output contains no 75% advisory. The root-owned installed script and mode-0600 environment file cannot be inspected from this shell, so host installation of the warning policy is not verified. Interactive sudo remains required.
+- The owner reclaimed 565,825,536 bytes with Docker builder-cache pruning and previously cleaned the apt download cache. The follow-up inventory found Docker has 0 B reclaimable build cache and 1.859 GB reclaimable untagged images without source labels or digests; no image was removed. Snap cache includes working refresh artifacts and files hard-linked to installed revisions, so no Snap data was removed. `/home` is dominated by user data, recovery work, projects, and active shared caches; `/var` still has a root-only visibility gap. No further safe deletion was established.
 - Production is active as `echo-archives` PID 3859 with zero restarts; public health is `{"ok":true,"status":"ok"}`. Staging is still active as the shared `echo-archives` identity, PID 3863 with zero restarts; `PrivateNetwork=no`, `PrivateIPC=no`, and AF_UNIX remains allowed. No socket unit activates staging. The hardening installer and empirical isolation probe have not run.
 - Interactive sudo is required. The reviewed operator batch is in [PRIVILEGED-OPERATOR-HANDOFF.md](./PRIVILEGED-OPERATOR-HANDOFF.md); it installs the monitor policy, reports only redacted effective production settings, creates a fresh local backup, and then provides the staging and restore procedures.
 
