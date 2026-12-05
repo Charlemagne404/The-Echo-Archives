@@ -963,7 +963,7 @@ assert_host_unchanged() {
 }
 
 assert_host_unchanged
-test -x "$RESTORE_RELEASE/tools/check-database-backup.js"
+test -r "$RESTORE_RELEASE/tools/check-database-backup.js"
 test -x "$RESTORE_RELEASE/deploy/verify-echo-archives-local-restore.sh"
 test -x "$RESTORE_RELEASE/deploy/verify-echo-archives-offsite-restore.sh"
 if systemctl is-active --quiet echo-archives-backup.service ||

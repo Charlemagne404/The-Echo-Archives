@@ -2210,6 +2210,8 @@ test("Ironclad restore handoff uses tools from the exact installed staging relea
   assert.match(script, /STAGING_SHA=24518785408f029ae4aa5790c29ba3394970ee1d/);
   assert.match(script, /RESTORE_RELEASE="\/srv\/echo-archives\/releases\/\$STAGING_SHA"/);
   assert.match(script, /readlink -f -- \/srv\/echo-archives\/staging/);
+  assert.match(script, /test -r "\$RESTORE_RELEASE\/tools\/check-database-backup\.js"/);
+  assert.doesNotMatch(script, /test -x "\$RESTORE_RELEASE\/tools\/check-database-backup\.js"/);
   assert.match(script, /\$RESTORE_RELEASE\/deploy\/verify-echo-archives-local-restore\.sh/);
   assert.match(script, /\$RESTORE_RELEASE\/deploy\/verify-echo-archives-offsite-restore\.sh/);
   assert.match(script, /\$REPO\/deploy\/inspect-echo-archives-offsite-snapshots\.sh/);
