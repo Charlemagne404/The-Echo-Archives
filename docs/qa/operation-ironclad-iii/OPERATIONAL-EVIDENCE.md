@@ -267,3 +267,14 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Host scope | The failing grep occurs before production/staging status comparisons and before the deploy command. The script made one read-only production `MainPID` query; it ran no staging status query, deployment, restart, or networking operation. The previously reported host candidate remains `f7824dd9…`; no new host status was observed. |
 | Correction | Handoff now checks that `staging-route-policy.js` exists and checks the helper call and loopback comparison in `verify-staging-isolation.js`. A new regression test reads the exact extracted section and asserts those paths. |
 | Verification | Focused route-policy and handoff-preflight tests pass 2/2; both JS syntax checks, extracted `bash -n`, and `git diff --check` pass. Hosted Verify for this follow-up is pending. |
+
+
+## 2026-12-05 — dynamic staging rollback-pointer preflight
+
+| Check | Observation |
+| --- | --- |
+| Owner-run block | The owner reran the merged PR #32 handoff. It fetched `013bf5b9703edf8617ca1d9e62e94c8a360ce449`, passed route-source checks and the read-only production/staging service preconditions, then stopped because the selected staging link did not match the stale hardcoded `f7824dd9…` SHA. |
+| Host effect | The block stopped before import-path and database checks and before deployment. No staging restart, migration, isolation probe, or production mutation occurred. The host-selected staging SHA is unknown from the returned output. |
+| Correction | The handoff derives the rollback release SHA from the canonical `/srv/echo-archives/staging` target, validates its 40-character release path and matching staging runtime pointer, confirms a live staging MainPID, and prints the selected SHA before deployment. |
+| Verification | `node --test --test-name-pattern='IPv6 route repair handoff|staging route policy' tools/test/operations.test.js` passed 2/2. The exact extracted handoff block passed `bash -n`; `node --check tools/test/operations.test.js` and `git diff --check` passed. The broader `npm run test:staging-isolation` suite had 40 passes and 4 failures because the isolated checkout lacks `better-sqlite3` and `express`; the new focused regression passed. |
+| Remaining evidence | The route fix has not yet been redeployed to host staging. Database/migration, effective-identity isolation, overlay preservation, restart, rollback, and real local/offsite restore evidence remain open. |
