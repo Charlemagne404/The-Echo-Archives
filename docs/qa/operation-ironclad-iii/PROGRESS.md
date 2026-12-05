@@ -1,12 +1,13 @@
 # Operation Ironclad III progress
 
-## Latest checkpoint — 2026-12-05 21:57 CET — restore handoff merged; installed migration recovery suite passed
+## Latest checkpoint — 2026-12-05 22:05 CET — restore handoff merged; migration and overlay checks passed
 
 - PR #37 merged as `a49532ac76737edc3c58053a60e3f504077c5f0b`; hosted Verify passed on its exact head. It corrects the recovery handoff to use the exact installed staging release and guards backup/restore work against disk, monitor, service, release-pointer, and production-health changes.
 - Read-only host recheck: production remained active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859; staging remained active on `24518785408f029ae4aa5790c29ba3394970ee1d`, PID 1176780. Public health passed, root usage was 79% with about 94 GiB free, the disk monitor result was success/0, and both backup timers were active. Production was not changed.
 - Ran the installed staging release's `backend` package script `test:database-migrations`: 7/7 passed. This includes migration failure rollback without partial structural changes or markers, reopening a migrated fixture database, migration duration reporting, and isolated backup/restore checks. The suite uses temporary fixture databases; it does not touch the live staging or production database.
+- Ran the installed release's `deploy/preserve-runtime-mutable-state.sh` on an isolated synthetic runtime tree. The candidate source began at 752 shows; the synthetic prior overlay had 760, including the eight production-only fixture records, their collection links, and cover/generated artwork. The actual host-installed helper copied the overlay to the target, and assertions confirmed 760 shows and all eight relationships/artwork remained. The tree was under `/tmp` and removed after success; neither live staging nor production runtime paths were used.
 - `npm run test:staging-isolation` on the clean remediation checkout ran 42 passing tests and 4 environment failures because that checkout has no backend dependencies (`better-sqlite3` and `express`). The relevant staging/resume, handoff syntax, and eight-production-only-show fixture tests passed; hosted Verify passed on the merged PR head.
-- Remaining: owner-run Section 4 fresh online backup plus local and Restic restore drills; transaction-failure recovery on an isolated host-staging copy; and the explicit synthetic 752+8 runtime-overlay rehearsal. The 75% advisory target is unmet; the approved 80% monitor ceiling is green. Do not promote production.
+- Remaining: owner-run Section 4 fresh online backup plus local and Restic restore drills; and a deliberate transaction-failure/restart drill using an isolated copy of the real staging database. The synthetic runtime-overlay preservation gate passed. The 75% advisory target is unmet; the approved 80% monitor ceiling is green. Do not promote production.
 
 ## Latest checkpoint — 2026-12-05 20:53 CET — disk monitor green; staging rollback and redeploy passed
 
