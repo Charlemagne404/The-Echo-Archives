@@ -2177,6 +2177,8 @@ test("staging resume verifier is read-only and the handoff does not confuse live
   const verifier = read("deploy/verify-ironclad-staging-resume.sh");
   assert.match(verifier, /EXPECTED_STAGING_SHA/);
   assert.match(verifier, /verify-staging-database\.js|check-staging-database\.js/);
+  assert.match(verifier, /test -r "\$REPO_ROOT\/tools\/check-staging-database\.js"/);
+  assert.doesNotMatch(verifier, /test -x "\$REPO_ROOT\/tools\/check-staging-database\.js"/);
   assert.match(verifier, /sudo -u echo-archives-staging .*check-staging-database\.js/);
   assert.match(verifier, /EXPECTED_PRODUCTION_SHA=092faa604982ffd229fe0686157c4d275818e303/);
   assert.doesNotMatch(verifier, /systemctl (?:stop|start|restart) /);
