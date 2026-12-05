@@ -336,3 +336,15 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Catalogue overlay | Ran the exact installed `deploy/preserve-runtime-mutable-state.sh` on a disposable synthetic runtime tree under `/tmp`. Candidate source started at 752 shows; the simulated prior overlay had those 752 plus eight fixture records, related collection membership, and cover/generated artwork. The helper copied the overlay; target verification found 760 shows, all eight extras, their relationships, and artwork. The temporary tree was removed after success. No live staging or production runtime path was used. |
 | Local staging test suite | `npm run test:staging-isolation` on the clean checkout reported 42 passed and 4 environment failures because its isolated worktree does not contain `better-sqlite3` or `express`. The tests for the restore handoff syntax, staging resume verifier, and all eight production-only fixture records passed. Hosted Verify remained green. |
 | Remaining host evidence | No real online backup or local/Restic restore drill has yet been reported. A deliberate transaction-failure/restart drill against an isolated copy of the real staging DB remains open. Production was not touched. |
+
+
+## 2026-12-06 — post-cleanup host and local validation recheck
+
+| Check | Observation |
+| --- | --- |
+| Disk and monitor | `/` reports 79% used and 95 GiB available. `echo-archives-local-monitor.service` shows `Result=success`, `ExecMainStatus=0`; it is inactive after the successful one-shot. The 75% advisory / 80% ceiling remains installed. |
+| Services and pointers | Production is active at `092faa604982ffd229fe0686157c4d275818e303`, PID 3859, zero restarts. Staging is active at `24518785408f029ae4aa5790c29ba3394970ee1d`, PID 1176780, zero restarts. |
+| Public health | `https://echoarchives.net/api/health` returned `{"ok":true,"status":"ok"}`. |
+| Privileged work | `sudo -n true` reports an interactive password is required. No new online backup or real local/offsite restore drill was run in this read-only recheck. The verified 2026-12-04 backup is outside the six-hour restore source gate. |
+| Local validation | `bash -n` passed for the extracted Section 4 block and new transaction helper; `node --check tools/test/operations.test.js` and `git diff --check` passed. With the installed staging backend dependencies temporarily linked, `npm run build:catalog`, `npm run build:pages`, and `npm run test:staging-isolation` passed; all 47 tests passed. The temporary symlink was removed. Hosted Verify on the updated PR head remains authoritative and pending. |
+| Production boundary | No production service, release pointer, database, configuration, catalogue, or public network state was changed. |

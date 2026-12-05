@@ -2222,8 +2222,37 @@ test("Ironclad restore handoff uses tools from the exact installed staging relea
   assert.match(script, /host_match=true/);
   assert.match(script, /database=true/);
   assert.match(script, /archive_stats=true/);
+  assert.match(script, /effective-config-report\.js" production/);
+  assert.match(script, /effective-config-report\.js" staging/);
+  assert.match(script, /production\.privacy\?\.listenerIntakePersonalRetentionDays !== 180/);
+  assert.match(script, /stagingIntegrations\.dataRetentionSchedulerEnabled !== false/);
+  assert.match(script, /verify-ironclad-staging-transaction-recovery\.sh/);
   assert.doesNotMatch(script, /FIX_SHA=.*git -C/);
   assert.doesNotMatch(script, /\$REPO\/deploy\/verify-echo-archives-(?:local|offsite)-restore\.sh/);
+
+  const syntax = spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
+  assert.equal(syntax.status, 0, syntax.stderr);
+});
+
+test("Ironclad transaction recovery drill SIGKILLs only a private staging DB copy", () => {
+  const script = read("deploy/verify-ironclad-staging-transaction-recovery.sh");
+  assert.equal(
+    fs.statSync(path.join(ROOT, "deploy/verify-ironclad-staging-transaction-recovery.sh")).mode & 0o111,
+    0o111,
+  );
+  assert.match(script, /EXPECTED_STAGING_SHA="24518785408f029ae4aa5790c29ba3394970ee1d"/);
+  assert.match(script, /sudo -u echo-archives-staging[^\n]*node/);
+  assert.match(script, /await source\.backup\(copyPath\)/);
+  assert.match(script, /db\.exec\("BEGIN IMMEDIATE"\)/);
+  assert.match(script, /writer\.kill\("SIGKILL"\)/);
+  assert.match(script, /openDatabase\(copyPath/);
+  assert.match(script, /integrity_check/);
+  assert.match(script, /foreign_key_check/);
+  assert.match(script, /idempotentReopens/);
+  assert.match(script, /assert_host_unchanged/);
+  assert.doesNotMatch(script, /\/var\/lib\/echo-archives\/community\.sqlite/);
+  assert.doesNotMatch(script, /systemctl (?:stop|restart) /);
+  assert.doesNotMatch(script, /rm -rf/);
 
   const syntax = spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
   assert.equal(syntax.status, 0, syntax.stderr);

@@ -2,6 +2,10 @@
 
 Source backlog: [Operation Launch issue register](../operation-launch/ISSUE-REGISTER.md). This register records current disposition and evidence without duplicating its background findings.
 
+### Current host snapshot — 2026-12-06
+
+Read-only recheck after the owner-applied cleanup reports `/` at 79% with 95 GiB available. Production remains active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859, and staging remains active on `24518785408f029ae4aa5790c29ba3394970ee1d`, PID 1176780; both show zero restarts. The local monitor one-shot reports `Result=success`, `ExecMainStatus=0` (the service is inactive after its successful one-shot, as expected), and the public production health endpoint returns `{"ok":true,"status":"ok"}`. `sudo -n` still requires the owner's interactive password. No new backup or restore drill was run in this read-only recheck; the 2026-12-04 backup is outside the six-hour drill window.
+
 ### Current host snapshot — 2026-12-05 22:05 CET
 
 Owner-run cleanup removed five unreferenced old releases and three production runtime snapshots proven redundant against the active mutable overlay. It preserved inactive runtime snapshots containing unique data. Root use fell from 81% to 79% with 100,973,342,720 bytes available. The approved 75% advisory / 80% monitor ceiling is green (`Result=success`, `ExecMainStatus=0`); the 75% preference remains unmet. Production remains active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859, and staging remains active on `24518785408f029ae4aa5790c29ba3394970ee1d`, PID 1176780; the public production health check passes.
