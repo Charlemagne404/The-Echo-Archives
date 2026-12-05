@@ -278,3 +278,15 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Correction | The handoff derives the rollback release SHA from the canonical `/srv/echo-archives/staging` target, validates its 40-character release path and matching staging runtime pointer, confirms a live staging MainPID, and prints the selected SHA before deployment. |
 | Verification | `node --test --test-name-pattern='IPv6 route repair handoff|staging route policy' tools/test/operations.test.js` passed 2/2. The exact extracted handoff block passed `bash -n`; `node --check tools/test/operations.test.js` and `git diff --check` passed. The broader `npm run test:staging-isolation` suite had 40 passes and 4 failures because the isolated checkout lacks `better-sqlite3` and `express`; the new focused regression passed. |
 | Remaining evidence | The route fix has not yet been redeployed to host staging. Database/migration, effective-identity isolation, overlay preservation, restart, rollback, and real local/offsite restore evidence remain open. |
+
+
+## 2026-12-05 — deployed staging release stopped at backup-only DB permission check
+
+| Check | Observation |
+| --- | --- |
+| Deployment | Owner output reports staging moved from preserved release/runtime `013bf5b9703edf8617ca1d9e62e94c8a360ce449` to merged release `24518785408f029ae4aa5790c29ba3394970ee1d`. Startup-to-health was 2,559 ms. |
+| Acceptance reached | The effective-identity isolation verifier and `smoke --crawl` both returned successfully. Production-preservation assertions passed after deployment, after isolation verification, and after crawl smoke. |
+| Stop point | The handoff passed `/var/lib/echo-archives-staging/community.sqlite` to `check-database-backup.js`, which rejected its group/world mode under the backup artifact policy. The staging unit uses `UMask=0027`; this is the live service-owned SQLite database, not a backup. The command stopped before its final DB/memory/journal report. |
+| Host effects | The failed checker opened the database read-only and did not chmod or write it. The handoff performed no production deployment or mutation. Staging remained on the successfully deployed release; no rollback or restart was run after the checker failure. |
+| Correction | Added `tools/check-staging-database.js`, which runs as `echo-archives-staging`, checks ownership/group and denies world access while allowing the dedicated group mode, opens SQLite readonly/query-only, and reports integrity, foreign keys, required table counts, mode and bytes. Added a resume-only shell script pinned to the observed staging SHA; it performs no deployment, restart or permission changes and checks production PID/health. |
+| Verification | Focused checker and resume-script regressions passed 2/2; shell syntax, JS syntax, handoff extraction and `git diff --check` passed. Hosted Verify is pending. |

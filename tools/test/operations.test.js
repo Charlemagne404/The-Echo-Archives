@@ -5,6 +5,7 @@ const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
 const test = require("node:test");
 const { summarizeEffectiveConfig } = require("../../deploy/effective-config-report");
+const { checkStagingDatabase } = require("../check-staging-database");
 
 const ROOT = path.resolve(__dirname, "../..");
 const BACKEND_ROOT = path.join(ROOT, "backend");
@@ -2097,24 +2098,101 @@ test("staging route policy ignores loopback-only defaults and detects external d
   assert.deepEqual(getDefaultRouteInterfaces("/proc/self/net/ipv6_route", `${"1".repeat(32)} 80 ${"0".repeat(32)} 00 ${"0".repeat(32)} 00000001 00000000 00000000 00200200 lo\n`), []);
 });
 
-test("IPv6 route repair handoff validates the live staging rollback pointers", () => {
+test("staging database checker verifies its service-owned SQLite file without backup mode policy", () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "echo-staging-database-check-"));
+  const databasePath = path.join(tempRoot, "community.sqlite");
+  fs.writeFileSync(databasePath, "synthetic sqlite fixture", { mode: 0o640 });
+  fs.chmodSync(databasePath, 0o640);
+
+  const state = { options: null, closed: false, queryOnly: false };
+  class FakeDatabase {
+    constructor(filePath, options) {
+      state.filePath = filePath;
+      state.options = options;
+    }
+
+    pragma(statement) {
+      if (statement === "query_only = ON") {
+        state.queryOnly = true;
+        return [];
+      }
+      if (statement === "integrity_check") return [{ integrity_check: "ok" }];
+      if (statement === "foreign_key_check") return [];
+      throw new Error(`Unexpected pragma: ${statement}`);
+    }
+
+    prepare(statement) {
+      if (statement === "SELECT name FROM sqlite_master WHERE type = 'table'") {
+        return { pluck: () => ({ all: () => ["catalog_discovery_sources", "catalog_import_candidates", "community_profiles", "podcasts"] }) };
+      }
+      const table = /FROM "([^"]+)"/.exec(statement)?.[1];
+      return { pluck: () => ({ get: () => ({
+        catalog_discovery_sources: 2,
+        catalog_import_candidates: 3,
+        community_profiles: 1,
+        podcasts: 752,
+      })[table] }) };
+    }
+
+    close() {
+      state.closed = true;
+    }
+  }
+
+  try {
+    const result = checkStagingDatabase({ databasePath, Database: FakeDatabase });
+    assert.deepEqual(result, {
+      ok: true,
+      bytes: Buffer.byteLength("synthetic sqlite fixture"),
+      mode: "0640",
+      ownerMatchesEffectiveIdentity: true,
+      groupMatchesEffectivePrimaryGroup: true,
+      worldAccess: false,
+      readonly: true,
+      integrity: "ok",
+      foreignKeyViolations: 0,
+      counts: {
+        catalog_discovery_sources: 2,
+        catalog_import_candidates: 3,
+        community_profiles: 1,
+        podcasts: 752,
+      },
+    });
+    assert.deepEqual(state.options, { fileMustExist: true, readonly: true });
+    assert.equal(state.queryOnly, true);
+    assert.equal(state.closed, true);
+    assert.equal(fs.statSync(databasePath).mode & 0o777, 0o640);
+
+    fs.chmodSync(databasePath, 0o644);
+    assert.throws(
+      () => checkStagingDatabase({ databasePath, Database: FakeDatabase }),
+      /must not grant world permissions/,
+    );
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("staging resume verifier is read-only and the handoff does not confuse live DBs with backups", () => {
+  const verifier = read("deploy/verify-ironclad-staging-resume.sh");
+  assert.match(verifier, /EXPECTED_STAGING_SHA/);
+  assert.match(verifier, /verify-staging-database\.js|check-staging-database\.js/);
+  assert.match(verifier, /sudo -u echo-archives-staging .*check-staging-database\.js/);
+  assert.match(verifier, /EXPECTED_PRODUCTION_SHA=092faa604982ffd229fe0686157c4d275818e303/);
+  assert.doesNotMatch(verifier, /systemctl (?:stop|start|restart) /);
+  assert.doesNotMatch(verifier, /deploy\/echo staging/);
+  assert.doesNotMatch(verifier, /chmod /);
+
   const handoff = read("docs/qa/operation-ironclad-iii/PRIVILEGED-OPERATOR-HANDOFF.md");
-  const section = handoff.split("### Redeploy after correcting IPv6 route classification", 2)[1];
-  assert.ok(section, "IPv6 route repair section is present");
+  const section = handoff.split("### Resume verification for the already-deployed staging release", 2)[1];
+  assert.ok(section, "staging resume section is present");
   const match = section.match(/```bash\n([\s\S]*?)\n```/);
-  assert.ok(match, "IPv6 route repair command block is present");
-  assert.match(match[1], /test -f "\$REPO\/deploy\/staging-route-policy\.js"/);
-  assert.match(match[1], /grep -q 'getDefaultRouteInterfaces\(routeFile, routeTable\)' "\$REPO\/deploy\/verify-staging-isolation\.js"/);
-  assert.match(match[1], /grep -q 'interfaceName !== "lo"' "\$REPO\/deploy\/verify-staging-isolation\.js"/);
-  assert.doesNotMatch(match[1], /interfaceName !== "lo".*staging-route-policy\.js/);
-  assert.match(match[1], /STAGING_RELEASE_PATH="\$\(readlink -f -- \/srv\/echo-archives\/staging\)"/);
-  assert.match(match[1], /observed_staging_release_path=%s/);
-  assert.match(match[1], /\[\[ "\$STAGING_RELEASE_PATH" =~ \^\/srv\/echo-archives\/releases\/\[0-9a-f\]\{40\}\$ \]\]/);
-  assert.match(match[1], /STAGING_SHA="\$\{STAGING_RELEASE_PATH##\*\/\}"/);
-  assert.match(match[1], /STAGING_RUNTIME_TARGET="\$\(readlink -f -- "\$STAGING_CURRENT"\)"/);
-  assert.match(match[1], /test "\$STAGING_RUNTIME_TARGET" = "\$STAGING_RUNTIME\/\$STAGING_SHA"/);
-  assert.match(match[1], /preserved_staging_release=%s/);
-  assert.doesNotMatch(match[1], /EXPECTED_STAGE=/);
+  assert.ok(match, "resume-only command block is present");
+  assert.match(match[1], /EXPECTED_STAGING_SHA=24518785408f029ae4aa5790c29ba3394970ee1d/);
+  assert.match(match[1], /verify-ironclad-staging-resume\.sh/);
+  assert.doesNotMatch(match[1], /deploy\/echo staging|systemctl (?:stop|start|restart)/);
+  assert.doesNotMatch(handoff, /--file \/var\/lib\/echo-archives-staging\/community\.sqlite/);
+  assert.doesNotMatch(handoff, /chmod 0600 "\$STAGING_DB"/);
 });
 
 test("checked-in service and proxy retain production hardening", () => {
