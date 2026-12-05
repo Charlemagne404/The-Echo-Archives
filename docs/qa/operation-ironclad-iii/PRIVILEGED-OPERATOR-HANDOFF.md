@@ -418,18 +418,9 @@ assert_production_unchanged
 assert_production_unchanged
 sudo test -f "$STAGING_DB" && sudo test ! -L "$STAGING_DB"
 test "$(sudo stat -c '%U' "$STAGING_DB")" = echo-archives-staging
-sudo chmod 0600 "$STAGING_DB"
-for suffix in -wal -shm -journal; do
-  sidecar="${STAGING_DB}${suffix}"
-  if sudo test -e "$sidecar" || sudo test -L "$sidecar"; then
-    sudo test -f "$sidecar" && sudo test ! -L "$sidecar"
-    test "$(sudo stat -c '%U' "$sidecar")" = echo-archives-staging
-    sudo chmod 0600 "$sidecar"
-  fi
-done
+# Do not apply backup-file modes to the live staging database or sidecars.
 DB_BYTES_AFTER="$(sudo stat -c '%s' "$STAGING_DB")"
-sudo /usr/bin/node "/srv/echo-archives/releases/$FIX_SHA/tools/check-database-backup.js" \
-  --file "$STAGING_DB" --max-age-hours 87600
+sudo -u echo-archives-staging /usr/bin/node "$REPO/tools/check-staging-database.js"
 sudo journalctl -u "$SERVICE" --since "$DEPLOY_STARTED_AT" -o cat --no-pager |
   /usr/bin/node -e '
     let input = "";
@@ -572,18 +563,9 @@ assert_production_unchanged
 
 sudo test -f "$STAGING_DB" && sudo test ! -L "$STAGING_DB"
 test "$(sudo stat -c '%U' "$STAGING_DB")" = echo-archives-staging
-sudo chmod 0600 "$STAGING_DB"
-for suffix in -wal -shm -journal; do
-  sidecar="${STAGING_DB}${suffix}"
-  if sudo test -e "$sidecar" || sudo test -L "$sidecar"; then
-    sudo test -f "$sidecar" && sudo test ! -L "$sidecar"
-    test "$(sudo stat -c '%U' "$sidecar")" = echo-archives-staging
-    sudo chmod 0600 "$sidecar"
-  fi
-done
+# Do not apply backup-file modes to the live staging database or sidecars.
 DB_BYTES_AFTER="$(sudo stat -c '%s' "$STAGING_DB")"
-sudo /usr/bin/node "/srv/echo-archives/releases/$FIX_SHA/tools/check-database-backup.js" \
-  --file "$STAGING_DB" --max-age-hours 87600
+sudo -u echo-archives-staging /usr/bin/node "$REPO/tools/check-staging-database.js"
 sudo journalctl -u "$SERVICE" --since "$DEPLOY_STARTED_AT" -o cat --no-pager |
   /usr/bin/node -e '
     let input = "";
@@ -698,18 +680,9 @@ assert_production_unchanged
 
 sudo test -f "$STAGING_DB" && sudo test ! -L "$STAGING_DB"
 test "$(sudo stat -c '%U' "$STAGING_DB")" = echo-archives-staging
-sudo chmod 0600 "$STAGING_DB"
-for suffix in -wal -shm -journal; do
-  sidecar="${STAGING_DB}${suffix}"
-  if sudo test -e "$sidecar" || sudo test -L "$sidecar"; then
-    sudo test -f "$sidecar" && sudo test ! -L "$sidecar"
-    test "$(sudo stat -c '%U' "$sidecar")" = echo-archives-staging
-    sudo chmod 0600 "$sidecar"
-  fi
-done
+# Do not apply backup-file modes to the live staging database or sidecars.
 DB_BYTES_AFTER="$(sudo stat -c '%s' "$STAGING_DB")"
-sudo /usr/bin/node "/srv/echo-archives/releases/$FIX_SHA/tools/check-database-backup.js" \
-  --file "$STAGING_DB" --max-age-hours 87600
+sudo -u echo-archives-staging /usr/bin/node "$REPO/tools/check-staging-database.js"
 sudo journalctl -u "$SERVICE" --since "$DEPLOY_STARTED_AT" -o cat --no-pager |
   /usr/bin/node -e '
     let input = "";
@@ -806,8 +779,7 @@ test "$(readlink -f -- /srv/echo-archives/runtime/staging/current)" = "/srv/echo
 assert_production_unchanged
 "$REPO/deploy/echo" smoke --crawl
 assert_production_unchanged
-sudo /usr/bin/node "/srv/echo-archives/releases/$FIX_SHA/tools/check-database-backup.js" \
-  --file /var/lib/echo-archives-staging/community.sqlite --max-age-hours 87600
+sudo -u echo-archives-staging /usr/bin/node "$REPO/tools/check-staging-database.js"
 DB_BYTES_AFTER="$(sudo stat -c '%s' /var/lib/echo-archives-staging/community.sqlite)"
 printf 'staging_database_bytes_before=%s after=%s release=%s\n' "$DB_BYTES_BEFORE" "$DB_BYTES_AFTER" "$FIX_SHA"
 systemctl show "$SERVICE" -p ActiveState -p MainPID -p NRestarts -p MemoryCurrent -p MemoryPeak
@@ -824,96 +796,23 @@ reviewed.
 
 ---
 
-### Redeploy after correcting IPv6 route classification
+### Completed: IPv6 isolation fix deployed to host staging
 
-The host output shows only `lo` in the staging namespace and confirms direct external IP and public-site connections are blocked. Its IPv6 route check still reports a default route. `/proc/self/net/ipv6_route` has no header, unlike `/proc/self/net/route`, and its final field names the route interface. The old parser skipped the first IPv6 entry and rejected every `::/0`, including one bound to `lo`. The corrected helper parses IPv4 and IPv6 records separately and rejects only a default route attached to a non-loopback interface; it also has fixture coverage for both loopback and external-interface defaults.
+The owner deployed release `24518785408f029ae4aa5790c29ba3394970ee1d` to host staging. The effective-identity isolation verifier and full crawl smoke returned successfully. Startup-to-health was 2,559 ms. The command then stopped because it passed the live staging database to `check-database-backup.js`, which enforces backup-file mode `0600`. The staging unit uses `UMask=0027`; group access for the service-owned live database is expected. No chmod or database change was performed by the failed check. Do not rerun the deployment or apply the backup checker to the live database.
 
-The IPv6 route fix merged in `09bb66f2db9b4ab20048717546762db9569f4d4d`. A later handoff revision corrected the source checks, but the owner run stopped because its staging-release guard still pinned an outdated SHA. The current staging release SHA has not been reported. This block now reads the selected staging release from the host, validates its full SHA path and matching runtime pointer, prints the release it will preserve as the rollback source, and verifies the service is active under the dedicated account and namespace. It preserves the database and repaired import path, and confirms production state before and after deployment. It does not rerun installation or path repair.
+### Resume verification for the already-deployed staging release
+
+Run this short block after the database-check fix is merged. It updates the clean operation worktree, then runs the read-only verifier against the existing staging release. It does not deploy, restart, chmod, or write staging. The verifier checks the expected staging and production release pointers, service identities and isolation properties, SQLite integrity/foreign keys/required table counts under the staging service identity, the existing migration-lock metric, memory and restarts, and production health/PID preservation.
 
 ```bash
 set -Eeuo pipefail
-trap 'status=$?; printf "STOPPED: exit=%s line=%s command=%s\n" "$status" "$LINENO" "$BASH_COMMAND" >&2' ERR
 REPO=/tmp/echo-archives-runtime-importfix-20261204
-EXPECTED_PRODUCTION=092faa604982ffd229fe0686157c4d275818e303
-SERVICE=echo-archives-staging.service
-PRODUCTION=echo-archives.service
-STAGING_RUNTIME=/srv/echo-archives/runtime/staging
-STAGING_CURRENT="$STAGING_RUNTIME/current"
-PRODUCTION_PID_BEFORE="$(systemctl show "$PRODUCTION" -p MainPID --value)"
-
-assert_production_unchanged() {
-  if [[ "$(systemctl show "$PRODUCTION" -p ActiveState --value)" == active &&
-        "$(systemctl show "$PRODUCTION" -p MainPID --value)" == "$PRODUCTION_PID_BEFORE" ]] &&
-      curl --fail --silent --show-error https://echoarchives.net/api/health >/dev/null; then
-    return 0
-  fi
-  sudo systemctl stop "$SERVICE" || true
-  printf 'Production state changed during staging work; staging was stopped for investigation.\n' >&2
-  return 1
-}
-
-sudo -v
-test -x "$REPO/deploy/echo"
 test -z "$(git -C "$REPO" status --porcelain)"
 git -C "$REPO" fetch origin main
 git -C "$REPO" switch --detach origin/main
 test -z "$(git -C "$REPO" status --porcelain)"
-FIX_SHA="$(git -C "$REPO" rev-parse HEAD)"
-test -f "$REPO/deploy/staging-route-policy.js"
-grep -q 'getDefaultRouteInterfaces(routeFile, routeTable)' "$REPO/deploy/verify-staging-isolation.js"
-grep -q 'interfaceName !== "lo"' "$REPO/deploy/verify-staging-isolation.js"
-test "$(systemctl show "$PRODUCTION" -p ActiveState --value)" = active
-[[ "$PRODUCTION_PID_BEFORE" =~ ^[1-9][0-9]*$ ]]
-test "$(readlink -f -- /srv/echo-archives/current)" = "/srv/echo-archives/releases/$EXPECTED_PRODUCTION"
-test "$(systemctl show "$SERVICE" -p ActiveState --value)" = active
-test "$(systemctl show "$SERVICE" -p User --value)" = echo-archives-staging
-test "$(systemctl show "$SERVICE" -p Group --value)" = echo-archives-staging
-test "$(systemctl show "$SERVICE" -p PrivateNetwork --value)" = yes
-test "$(systemctl show "$SERVICE" -p PrivateIPC --value)" = yes
-STAGING_PID_BEFORE="$(systemctl show "$SERVICE" -p MainPID --value)"
-[[ "$STAGING_PID_BEFORE" =~ ^[1-9][0-9]*$ ]]
-STAGING_RELEASE_PATH="$(readlink -f -- /srv/echo-archives/staging)"
-printf 'observed_staging_release_path=%s\n' "$STAGING_RELEASE_PATH"
-[[ "$STAGING_RELEASE_PATH" =~ ^/srv/echo-archives/releases/[0-9a-f]{40}$ ]]
-STAGING_SHA="${STAGING_RELEASE_PATH##*/}"
-test -d "$STAGING_RELEASE_PATH"
-test ! -L "$STAGING_RELEASE_PATH"
-STAGING_RUNTIME_TARGET="$(readlink -f -- "$STAGING_CURRENT")"
-printf 'observed_staging_runtime_target=%s\n' "$STAGING_RUNTIME_TARGET"
-test "$STAGING_RUNTIME_TARGET" = "$STAGING_RUNTIME/$STAGING_SHA"
-test -d "$STAGING_CURRENT/import-staging"
-test ! -L "$STAGING_CURRENT/import-staging"
-printf 'preserved_staging_release=%s staging_pid=%s\n' "$STAGING_SHA" "$STAGING_PID_BEFORE"
-sudo test -f /var/lib/echo-archives-staging/community.sqlite
-DB_BYTES_BEFORE="$(sudo stat -c '%s' /var/lib/echo-archives-staging/community.sqlite)"
-assert_production_unchanged
-
-if ! RUN_STAGING_SMOKE=true "$REPO/deploy/echo" staging "$FIX_SHA"; then
-  assert_production_unchanged
-  systemctl show "$SERVICE" -p ActiveState -p MainPID -p NRestarts
-  printf 'Staging deploy failed; inspect the reported staging rollback state before continuing.\n' >&2
-  exit 1
-fi
-assert_production_unchanged
-test "$(readlink -f -- /srv/echo-archives/staging)" = "/srv/echo-archives/releases/$FIX_SHA"
-test "$(readlink -f -- /srv/echo-archives/runtime/staging/current)" = "/srv/echo-archives/runtime/staging/$FIX_SHA"
-"$REPO/deploy/echo" verify-staging-isolation
-assert_production_unchanged
-"$REPO/deploy/echo" smoke --crawl
-assert_production_unchanged
-sudo /usr/bin/node "/srv/echo-archives/releases/$FIX_SHA/tools/check-database-backup.js" \
-  --file /var/lib/echo-archives-staging/community.sqlite --max-age-hours 87600
-DB_BYTES_AFTER="$(sudo stat -c '%s' /var/lib/echo-archives-staging/community.sqlite)"
-printf 'staging_database_bytes_before=%s after=%s release=%s\n' "$DB_BYTES_BEFORE" "$DB_BYTES_AFTER" "$FIX_SHA"
-systemctl show "$SERVICE" -p ActiveState -p MainPID -p NRestarts -p MemoryCurrent -p MemoryPeak
-systemctl show "$PRODUCTION" -p ActiveState -p MainPID
-assert_production_unchanged
-curl --fail --silent --show-error https://echoarchives.net/api/health
+EXPECTED_STAGING_SHA=24518785408f029ae4aa5790c29ba3394970ee1d bash "$REPO/deploy/verify-ironclad-staging-resume.sh"
 ```
-
-If this verifier reports a non-loopback default route, preserve the staging
-release and return the redacted route evidence; do not treat it as a loopback
-false positive or alter the network policy.
 
 ---
 
