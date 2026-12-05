@@ -910,38 +910,111 @@ point staging at production paths.
 
 ## 4. Run both real restore drills
 
-Select a local backup no older than six hours. This procedure locates the
-newest local SQLite file and validates its freshness, integrity, foreign keys,
-and record counts before using it. If no fresh point exists, create a new
-online backup with the Section 2 command after confirming the approved disk
-headroom; preserve older points. Then inventory tagged offsite snapshots
-using the selected release's helper. It emits full IDs, timestamps, and
-booleans for host match and required recovery files; it never emits file
-paths, hostnames, or secrets:
+This guarded block creates one fresh online backup, inventories the tagged
+offsite snapshots, and runs both isolated application restore drills. It uses
+the exact host-staged application release for all restore tools. It stops before
+any recovery work if the approved disk ceiling, service state, release pointers,
+or public production health check has changed. It preserves all existing
+backups and Restic snapshots. The selected offsite row is the newest snapshot
+whose host, database, and archive-stat file checks all pass; the inventory
+helper emits no paths, hostnames, or secrets.
 
 ```bash
+(
+set -Eeuo pipefail
+trap 'status=$?; printf "STOPPED: exit=%s line=%s command=%s\n" "$status" "$LINENO" "$BASH_COMMAND" >&2' ERR
+
 REPO=/tmp/echo-archives-runtime-importfix-20261204
-FIX_SHA="$(git -C "$REPO" rev-parse HEAD)"
-LATEST_BACKUP="$(sudo find /var/backups/echo-archives -xdev -type f -name 'echo-predeploy-*.sqlite' \
-  -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d ' ' -f 2-)"
-test -n "$LATEST_BACKUP"
-sudo /usr/bin/node "/srv/echo-archives/releases/$FIX_SHA/tools/check-database-backup.js" \
-  --file "$LATEST_BACKUP" --max-age-hours 6
-BACKUP="$LATEST_BACKUP"
-sudo "$REPO/deploy/inspect-echo-archives-offsite-snapshots.sh" "$FIX_SHA"
-```
+PRODUCTION_SHA=092faa604982ffd229fe0686157c4d275818e303
+STAGING_SHA=24518785408f029ae4aa5790c29ba3394970ee1d
+PRODUCTION=echo-archives.service
+STAGING=echo-archives-staging.service
+MONITOR=echo-archives-local-monitor.service
+RESTORE_RELEASE="/srv/echo-archives/releases/$STAGING_SHA"
+PRODUCTION_PID="$(systemctl show "$PRODUCTION" -p MainPID --value)"
+STAGING_PID="$(systemctl show "$STAGING" -p MainPID --value)"
 
-Select the newest row reporting `host_match=true`, `database=true`, and
-`archive_stats=true`. Record its timestamp and calculate RPO from it. The
-inventory checks selected-snapshot metadata and file nodes with `restic ls
---json`, then emits only booleans for the expected files. Then run both isolated
-drills with the same exact release SHA:
+test -z "$(git -C "$REPO" status --porcelain)"
+git -C "$REPO" fetch origin main
+git -C "$REPO" checkout --detach origin/main
+test -z "$(git -C "$REPO" status --porcelain)"
+test "$(readlink -f -- /srv/echo-archives/current)" = "/srv/echo-archives/releases/$PRODUCTION_SHA"
+test "$(readlink -f -- /srv/echo-archives/staging)" = "$RESTORE_RELEASE"
+test "$(systemctl show "$PRODUCTION" -p ActiveState --value)" = active
+test "$(systemctl show "$STAGING" -p ActiveState --value)" = active
+test "$(systemctl show "$MONITOR" -p Result --value)" = success
+test "$(systemctl show "$MONITOR" -p ExecMainStatus --value)" = 0
+[[ "$PRODUCTION_PID" =~ ^[1-9][0-9]*$ && "$STAGING_PID" =~ ^[1-9][0-9]*$ ]]
 
-```bash
-sudo "$REPO/deploy/verify-echo-archives-local-restore.sh" \
-  "$BACKUP" "$FIX_SHA"
-sudo "$REPO/deploy/verify-echo-archives-offsite-restore.sh" \
-  "$SNAPSHOT_ID" "$FIX_SHA"
+assert_host_unchanged() {
+  test "$(systemctl show "$PRODUCTION" -p ActiveState --value)" = active
+  test "$(systemctl show "$PRODUCTION" -p MainPID --value)" = "$PRODUCTION_PID"
+  test "$(readlink -f -- /srv/echo-archives/current)" = "/srv/echo-archives/releases/$PRODUCTION_SHA"
+  test "$(systemctl show "$STAGING" -p ActiveState --value)" = active
+  test "$(systemctl show "$STAGING" -p MainPID --value)" = "$STAGING_PID"
+  test "$(readlink -f -- /srv/echo-archives/staging)" = "$RESTORE_RELEASE"
+  test "$(systemctl show "$MONITOR" -p Result --value)" = success
+  test "$(systemctl show "$MONITOR" -p ExecMainStatus --value)" = 0
+  curl --fail --silent --show-error https://echoarchives.net/api/health >/dev/null
+  local usage available
+  usage="$(df -P / | awk 'NR == 2 { gsub(/%/, "", $5); print $5 }')"
+  available="$(df -B1 / | awk 'NR == 2 { print $4 }')"
+  (( usage <= 80 && available >= 10737418240 ))
+}
+
+assert_host_unchanged
+test -r "$RESTORE_RELEASE/tools/check-database-backup.js"
+test -x "$RESTORE_RELEASE/deploy/verify-echo-archives-local-restore.sh"
+test -x "$RESTORE_RELEASE/deploy/verify-echo-archives-offsite-restore.sh"
+if systemctl is-active --quiet echo-archives-backup.service ||
+  systemctl is-active --quiet echo-archives-offsite-backup.service; then
+  printf 'STOPPED: a scheduled backup service is active; retry after it completes.\n' >&2
+  exit 1
+fi
+sudo -v
+
+BACKUP="/var/backups/echo-archives/echo-predeploy-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
+test ! -e "$BACKUP"
+sudo -u echo-archives /usr/bin/node /srv/echo-archives/current/tools/backup-database.js \
+  --source /var/lib/echo-archives/community.sqlite --destination "$BACKUP"
+BACKUP_REPORT="$(sudo /usr/bin/node /srv/echo-archives/current/tools/check-database-backup.js \
+  --file "$BACKUP" --max-age-hours 2)"
+printf 'fresh_local_backup=%s\n' "$BACKUP_REPORT"
+/usr/bin/node - "$BACKUP_REPORT" <<'NODE'
+const report = JSON.parse(process.argv[2]);
+if (
+  report.ok !== true || report.integrity !== "ok" ||
+  report.foreignKeyViolations !== 0 || report.counts?.podcasts !== 760 ||
+  !Number.isFinite(report.ageHours) || report.ageHours > 2
+) process.exit(1);
+NODE
+assert_host_unchanged
+
+if OFFSITE_INVENTORY="$(sudo "$REPO/deploy/inspect-echo-archives-offsite-snapshots.sh" "$STAGING_SHA")"; then
+  OFFSITE_ROW="$(printf '%s\n' "$OFFSITE_INVENTORY" | awk -F '\t' \
+    '$3 == "host_match=true" && $4 == "database=true" && $5 == "archive_stats=true" { print; exit }')"
+else
+  OFFSITE_ROW=""
+fi
+
+sudo "$RESTORE_RELEASE/deploy/verify-echo-archives-local-restore.sh" "$BACKUP" "$STAGING_SHA"
+assert_host_unchanged
+
+if [[ -z "$OFFSITE_ROW" ]]; then
+  printf 'offsite_restore=not-run; no complete same-host Restic snapshot was verified\n' >&2
+  exit 1
+fi
+SNAPSHOT_ID="$(cut -f 1 <<<"$OFFSITE_ROW")"
+SNAPSHOT_TIME="$(cut -f 2 <<<"$OFFSITE_ROW")"
+SNAPSHOT_EPOCH="$(date --date="$SNAPSHOT_TIME" +%s)"
+NOW_EPOCH="$(date +%s)"
+(( SNAPSHOT_EPOCH <= NOW_EPOCH ))
+printf 'selected_offsite_snapshot=%s\n' "$OFFSITE_ROW"
+printf 'offsite_rpo_seconds=%s\n' "$((NOW_EPOCH - SNAPSHOT_EPOCH))"
+sudo "$RESTORE_RELEASE/deploy/verify-echo-archives-offsite-restore.sh" "$SNAPSHOT_ID" "$STAGING_SHA"
+assert_host_unchanged
+printf 'recovery_drills=passed production_pid=%s staging_pid=%s\n' "$PRODUCTION_PID" "$STAGING_PID"
+)
 ```
 
 Each drill restores only to a private temporary directory, validates SQLite
