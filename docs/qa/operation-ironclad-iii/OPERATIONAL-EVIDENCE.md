@@ -256,3 +256,14 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Source verification | Focused route-policy and isolation-hardening tests passed 2/2. `node --check` for both route files, `bash -n deploy/release-common.sh`, and `git diff --check` passed. PR hosted verification and host redeploy remain pending. |
 | Production boundary | The handoff's production PID and public-health assertions passed during staging deployment. No production service, database, config, or data was changed. |
 | Remaining evidence | Staging DB integrity/counts, DB growth, memory, migration lock duration, restart, overlay, explicit rollback/redeploy, and local/offsite restore drills remain open. |
+
+
+## 2026-12-05 — IPv6 repair handoff stopped in local preflight
+
+| Check | Observation |
+| --- | --- |
+| Repository fix | PR #31 (`09bb66f2db9b4ab20048717546762db9569f4d4d`) passed hosted Verify and merged. It fixes IPv4/IPv6 route parsing and only treats a non-loopback default as egress. |
+| Owner-run block | The owner extracted and started the updated redeploy section. It fetched `origin/main`, detached the clean worktree at `09bb66f2`, then stopped at a `grep` looking for `interfaceName !== "lo"` in `staging-route-policy.js`. That comparison is in `verify-staging-isolation.js`. |
+| Host scope | The failing grep occurs before production/staging status comparisons and before the deploy command. The script made one read-only production `MainPID` query; it ran no staging status query, deployment, restart, or networking operation. The previously reported host candidate remains `f7824dd9…`; no new host status was observed. |
+| Correction | Handoff now checks that `staging-route-policy.js` exists and checks the helper call and loopback comparison in `verify-staging-isolation.js`. A new regression test reads the exact extracted section and asserts those paths. |
+| Verification | Focused route-policy and handoff-preflight tests pass 2/2; both JS syntax checks, extracted `bash -n`, and `git diff --check` pass. Hosted Verify for this follow-up is pending. |

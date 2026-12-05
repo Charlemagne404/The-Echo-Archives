@@ -2097,6 +2097,18 @@ test("staging route policy ignores loopback-only defaults and detects external d
   assert.deepEqual(getDefaultRouteInterfaces("/proc/self/net/ipv6_route", `${"1".repeat(32)} 80 ${"0".repeat(32)} 00 ${"0".repeat(32)} 00000001 00000000 00000000 00200200 lo\n`), []);
 });
 
+test("IPv6 route repair handoff checks the policy and verifier in their correct files", () => {
+  const handoff = read("docs/qa/operation-ironclad-iii/PRIVILEGED-OPERATOR-HANDOFF.md");
+  const section = handoff.split("### Redeploy after correcting IPv6 route classification", 2)[1];
+  assert.ok(section, "IPv6 route repair section is present");
+  const match = section.match(/```bash\n([\s\S]*?)\n```/);
+  assert.ok(match, "IPv6 route repair command block is present");
+  assert.match(match[1], /test -f "\$REPO\/deploy\/staging-route-policy\.js"/);
+  assert.match(match[1], /grep -q 'getDefaultRouteInterfaces\(routeFile, routeTable\)' "\$REPO\/deploy\/verify-staging-isolation\.js"/);
+  assert.match(match[1], /grep -q 'interfaceName !== "lo"' "\$REPO\/deploy\/verify-staging-isolation\.js"/);
+  assert.doesNotMatch(match[1], /interfaceName !== "lo".*staging-route-policy\.js/);
+});
+
 test("checked-in service and proxy retain production hardening", () => {
   const service = read("deploy/echo-archives.service");
   const stagingService = read("deploy/echo-archives-staging.service");
