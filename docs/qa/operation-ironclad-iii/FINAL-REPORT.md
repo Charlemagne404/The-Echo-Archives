@@ -20,9 +20,9 @@
 
 ## Remediation status
 
-The remediation PR series corrected import-path repair, MCP stateless smoke, effective-identity isolation, IPv6 route classification, release-pointer checks, staging database verification, and journal timestamp parsing. The latest host rollback/redeploy and application acceptance passed. A final handoff correction is being prepared to ensure restore runners come from the exact installed host release rather than the repository checkout.
+The remediation PR series corrected import-path repair, MCP stateless smoke, effective-identity isolation, IPv6 route classification, release-pointer checks, staging database verification, journal timestamp parsing, and the restore-handoff release-path checks. PR #37 merged as `a49532ac76737edc3c58053a60e3f504077c5f0b` after hosted Verify passed. The exact installed staging release's migration-recovery suite passed 7/7 on isolated temporary fixture databases, including failure rollback and reopening a migrated fixture. This is code-level recovery evidence, not the still-required injected failure against an isolated copy of the host staging database.
 
-Still open: fresh online backup; real local and Restic restore drills with measured RPO/RTO; host-level preservation of the eight production-only catalogue entries (760 production shows versus 752 staging source shows); transaction-recovery evidence; and final OL-01–OL-14 dispositions. Do not promote production.
+Still open: fresh online backup; real local and Restic restore drills with measured RPO/RTO; the synthetic 752-plus-8 host staging overlay rehearsal; transaction-failure recovery on an isolated host-staging DB copy; memory remeasurement after recovery drills; and final OL-01–OL-14 dispositions. Do not promote production.
 
 ## Owner decisions and safeguards
 
@@ -32,4 +32,4 @@ Still open: fresh online backup; real local and Restic restore drills with measu
 
 ## Immediate next action
 
-After the restore-handoff fix passes hosted checks and is merged, run Section 4's guarded combined backup-and-restore block from the clean operation worktree. It creates a new online backup and executes both restore drills without changing production. Return redacted output so recovery readiness can be measured. A separate staging-only overlay rehearsal is still required; never promote production.
+Run Section 4's guarded combined backup-and-restore block from the clean operation worktree. It creates a fresh online backup and executes both restore drills without changing production. Return redacted output so recovery readiness can be measured. Then complete the separate staging-only overlay and transaction-recovery rehearsals; never promote production.

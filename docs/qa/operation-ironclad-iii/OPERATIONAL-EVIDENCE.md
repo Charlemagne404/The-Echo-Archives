@@ -324,3 +324,14 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Post-rehearsal availability | After the staging rollback/redeploy, read-only requests to all eight production-only show routes returned HTTP 200 with the exact canonical show URL. Production remained on release `092faa604982ffd229fe0686157c4d275818e303`, PID 3859; public health was green. |
 | Preservation evidence | The repository fixture exercises the runtime-preservation helper with eight production-only records, their public relationships, and artwork paths. The current host check confirms these entries remained available after staging operations. No production promotion or write was performed. |
 | Remaining | The fixture preservation test is not a host run of the helper over a synthetic 752-plus-8 overlay. Run that within isolated staging if safely practical; do not test through production promotion. |
+
+
+## 2026-12-05 21:57 CET — installed migration recovery suite and restore handoff
+
+| Check | Observation |
+| --- | --- |
+| Repository workflow | PR #37 merged as `a49532ac76737edc3c58053a60e3f504077c5f0b`; hosted Verify passed on the exact PR head `39561ec01347e7ab09b73170b1e8783abe9fd7d6`. The clean operation worktree fast-forwarded to the merge commit. |
+| Host recheck | Production active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859; staging active on `24518785408f029ae4aa5790c29ba3394970ee1d`, PID 1176780; root 79%, about 94 GiB available; monitor `Result=success`, `ExecMainStatus=0`; public health passed; both backup timers active. |
+| Migration recovery | Ran the exact installed staging release package command `npm --prefix /srv/echo-archives/releases/24518785408f029ae4aa5790c29ba3394970ee1d/backend run test:database-migrations`. All 7 tests passed. The forced migration failure left no partial structural changes or marker writes; a historical-schema migration and reopening the migrated fixture passed; timing, backup, and restore fixture checks passed. The test suite writes only to temporary fixture databases. |
+| Local staging test suite | `npm run test:staging-isolation` on the clean checkout reported 42 passed and 4 environment failures because its isolated worktree does not contain `better-sqlite3` or `express`. The tests for the restore handoff syntax, staging resume verifier, and all eight production-only fixture records passed. Hosted Verify remained green. |
+| Remaining host evidence | No real online backup or local/Restic restore drill has yet been reported. The synthetic 752-plus-8 host overlay copy and transaction-failure rehearsal on a staging database copy remain open. Production was not touched. |
