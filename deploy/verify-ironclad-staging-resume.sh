@@ -33,7 +33,7 @@ assert_production_unchanged() {
 }
 
 sudo -v
-test -x "$REPO_ROOT/tools/check-staging-database.js"
+test -r "$REPO_ROOT/tools/check-staging-database.js"
 test "$(systemctl show "$PRODUCTION_SERVICE" -p ActiveState --value)" = active
 [[ "$PRODUCTION_PID_BEFORE" =~ ^[1-9][0-9]*$ ]]
 test "$(readlink -f -- /srv/echo-archives/current)" = "/srv/echo-archives/releases/$EXPECTED_PRODUCTION_SHA"
