@@ -301,3 +301,16 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Live state | Staging active, PID 892075, zero restarts; memory current/peak 193,634,304 / 420,732,928 bytes at inspection. Production active on release `092faa604982ffd229fe0686157c4d275818e303`, PID 3859; public health returned `{"ok":true,"status":"ok"}`. |
 | Host effect | The failed verifier stopped after reporting the DB and did not deploy, restart, chmod, or write either environment. |
 | Correction | The resume verifier now converts `ActiveEnterTimestamp` to an ISO-8601 timestamp before calling `journalctl`. A regression assertion covers this conversion. The final status/production-preservation pass remains pending. |
+
+
+## 2026-12-05 20:53 CET — safe pruning and staging rollback/redeploy passed
+
+| Check | Observation |
+| --- | --- |
+| Storage cleanup | The owner applied `./deploy/echo cleanup 8 --apply`. It removed five unreferenced release directories and three production runtime snapshots proven redundant under the catalogue publication lock. Runtime snapshots containing unique mutable data were preserved. No backup, preflight snapshot, or project/Codex cache was deleted. |
+| Disk monitor | Root use fell from 81% to 79%; available space is 100,973,342,720 bytes. `echo-archives-local-monitor.service` completed with `Result=success`, `ExecMainStatus=0`. The 75% advisory and 80% ceiling remain installed. |
+| Staging rehearsal | Owner output reports rollback from `24518785408f029ae4aa5790c29ba3394970ee1d` to `013bf5b9703edf8617ca1d9e62e94c8a360ce449` (health in 2,566 ms), then redeploy to `24518785408f029ae4aa5790c29ba3394970ee1d` (health in 2,544 ms). Smoke passed 276/276 and crawl passed 1,082/1,082 with zero errors. Three crawl warnings were the bounded per-route reference caps. |
+| Staging DB | Final read-only report: 1,376,256 bytes, mode `0640`, owner/group matched, no world access, integrity `ok`, zero foreign-key violations, 752 podcasts. Staging PID 1176780 had zero restarts. |
+| Production boundary | Production remained active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859; staging remained active on `24518785408f029ae4aa5790c29ba3394970ee1d`, PID 1176780. Public health returned `{"ok":true,"status":"ok"}`. |
+| Restore handoff correction | Review found Section 4 used the repository HEAD for a release-directory lookup and invoked the restore runners from `/tmp`. The restore tools require the exact installed release under `/srv/echo-archives/releases/`. The corrected block pins the staged SHA, preflights disk/monitor/services/pointers/production health, creates and checks a fresh online backup, selects a complete same-host Restic snapshot, and runs both restore tools from the staged release. A regression test extracts and syntax-checks the block and rejects repository-local restore-runner paths. |
+| Remaining | The fresh backup and local/Restic restore drills have not yet been run. Host overlay preservation (760 production shows versus 752 staging source shows) and transaction-recovery testing remain open. |

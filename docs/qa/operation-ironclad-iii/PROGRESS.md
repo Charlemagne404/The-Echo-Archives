@@ -1,10 +1,17 @@
 # Operation Ironclad III progress
 
-## Latest checkpoint — 2026-12-05 — operator preflight stopped before staging work
+## Latest checkpoint — 2026-12-05 20:53 CET — disk monitor green; staging rollback and redeploy passed
+
+- The owner ran the reviewed safe cleanup. It removed five unreferenced release directories and three production runtime snapshots whose mutable contents matched the active overlay. It preserved inactive runtime snapshots with unique mutable data. Root usage fell from 81% to 79%, with 100,973,342,720 bytes available; `echo-archives-local-monitor.service` completed with `Result=success`, `ExecMainStatus=0`. Production PID 3859 and staging PID 1176780 did not change.
+- The owner completed the staging rollback/redeploy rehearsal for `24518785408f029ae4aa5790c29ba3394970ee1d`. The prior staging candidate was `013bf5b9703edf8617ca1d9e62e94c8a360ce449`; startup-to-health measured 2,566 ms after rollback and 2,544 ms after redeploy. The final candidate passed 276 smoke checks and 1,082 crawl checks with zero errors; three crawl warnings were the configured per-route reference caps. Final staging DB integrity was `ok`, foreign-key violations were zero, mode was `0640`, owner/group matched, and it contained 752 podcasts. Staging had zero automatic restarts. Production remained on `092faa604982ffd229fe0686157c4d275818e303`; public health stayed green.
+- Reviewing the next restore handoff found it used the repository HEAD as a release SHA and invoked restore scripts from the checkout. The restore tools require the exact installed host release. The handoff now pins the verified staging release, checks the service/pointer/monitor/disk/production guards, creates a fresh online backup, selects only a complete same-host Restic snapshot, and invokes the restore tools from that release. A focused regression test checks paths and shell syntax.
+- Remaining: run the guarded fresh-backup and local/Restic restore drills; complete the explicit 760-versus-752 host overlay preservation rehearsal and transaction-recovery evidence. Production remains untouched and must not be promoted.
+
+## Prior checkpoint — 2026-12-05 — operator preflight stopped before staging work
 
 - PR #31 merged as `09bb66f2db9b4ab20048717546762db9569f4d4d`; its hosted Verify passed. The owner started the handoff's IPv6 route correction block. It fetched main and moved the clean operation worktree from `f7824dd9` to `09bb66f2`, then stopped at a preflight `grep` that looked for the `interfaceName !== "lo"` comparison in `deploy/staging-route-policy.js`, while the comparison correctly lives in `deploy/verify-staging-isolation.js`.
-- The block stopped before production/staging pointer checks, deployment, restart, or network changes. No staging deployment occurred. The host therefore remains on the last reported staging release `f7824dd9f3eaabbd8447830dc734056498ec52e6`; production was untouched.
-- Corrected the handoff preflight to check that the policy helper exists and that the verifier calls it and owns the loopback-interface comparison. Added a regression test that checks these source paths in the extracted block. The focused route-policy/handoff tests pass 2/2; syntax and `git diff --check` pass. The full hosted Verify for this follow-up is pending before asking for another owner-run command.
+- The block stopped before production/staging pointer checks, deployment, restart, or network changes. No staging deployment occurred. The host therefore remained on the previously reported staging candidate; production was untouched.
+- Corrected the handoff preflight to check that the policy helper exists and that the verifier calls it and owns the loopback-interface comparison. Added a regression test that checks these source paths in the extracted block.
 
 ## Latest checkpoint — 2026-12-04 23:33 UTC
 

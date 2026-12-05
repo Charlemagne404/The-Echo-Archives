@@ -2199,6 +2199,34 @@ test("staging resume verifier is read-only and the handoff does not confuse live
   assert.doesNotMatch(handoff, /chmod 0600 "\$STAGING_DB"/);
 });
 
+test("Ironclad restore handoff uses tools from the exact installed staging release", () => {
+  const handoff = read("docs/qa/operation-ironclad-iii/PRIVILEGED-OPERATOR-HANDOFF.md");
+  const section = handoff.split("## 4. Run both real restore drills", 2)[1];
+  assert.ok(section, "restore-drill section is present");
+  const match = section.match(/```bash\n([\s\S]*?)\n```/);
+  assert.ok(match, "guarded restore-drill command block is present");
+  const script = match[1];
+
+  assert.match(script, /STAGING_SHA=24518785408f029ae4aa5790c29ba3394970ee1d/);
+  assert.match(script, /RESTORE_RELEASE="\/srv\/echo-archives\/releases\/\$STAGING_SHA"/);
+  assert.match(script, /readlink -f -- \/srv\/echo-archives\/staging/);
+  assert.match(script, /\$RESTORE_RELEASE\/deploy\/verify-echo-archives-local-restore\.sh/);
+  assert.match(script, /\$RESTORE_RELEASE\/deploy\/verify-echo-archives-offsite-restore\.sh/);
+  assert.match(script, /\$REPO\/deploy\/inspect-echo-archives-offsite-snapshots\.sh/);
+  assert.match(script, /systemctl is-active --quiet echo-archives-backup\.service/);
+  assert.match(script, /systemctl is-active --quiet echo-archives-offsite-backup\.service/);
+  assert.match(script, /usage <= 80 && available >= 10737418240/);
+  assert.match(script, /MainPID --value.*PRODUCTION_PID/s);
+  assert.match(script, /host_match=true/);
+  assert.match(script, /database=true/);
+  assert.match(script, /archive_stats=true/);
+  assert.doesNotMatch(script, /FIX_SHA=.*git -C/);
+  assert.doesNotMatch(script, /\$REPO\/deploy\/verify-echo-archives-(?:local|offsite)-restore\.sh/);
+
+  const syntax = spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
+  assert.equal(syntax.status, 0, syntax.stderr);
+});
+
 test("checked-in service and proxy retain production hardening", () => {
   const service = read("deploy/echo-archives.service");
   const stagingService = read("deploy/echo-archives-staging.service");
