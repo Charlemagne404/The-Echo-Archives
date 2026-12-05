@@ -314,3 +314,13 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Production boundary | Production remained active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859; staging remained active on `24518785408f029ae4aa5790c29ba3394970ee1d`, PID 1176780. Public health returned `{"ok":true,"status":"ok"}`. |
 | Restore handoff correction | Review found Section 4 used the repository HEAD for a release-directory lookup and invoked the restore runners from `/tmp`. The restore tools require the exact installed release under `/srv/echo-archives/releases/`. The corrected block pins the staged SHA, preflights disk/monitor/services/pointers/production health, creates and checks a fresh online backup, selects a complete same-host Restic snapshot, and runs both restore tools from the staged release. A regression test extracts and syntax-checks the block and rejects repository-local restore-runner paths. |
 | Remaining | The fresh backup and local/Restic restore drills have not yet been run. Host overlay preservation (760 production shows versus 752 staging source shows) and transaction-recovery testing remain open. |
+
+
+## 2026-12-05 — production-only catalogue entries remain reachable after staging rehearsal
+
+| Check | Observation |
+| --- | --- |
+| Production source/overlay counts | The installed staging release's source `data/shows.json` contains 752 shows. The previously verified online production backup contains 760 podcasts, leaving eight production-only catalogue entries. |
+| Post-rehearsal availability | After the staging rollback/redeploy, read-only requests to all eight production-only show routes returned HTTP 200 with the exact canonical show URL. Production remained on release `092faa604982ffd229fe0686157c4d275818e303`, PID 3859; public health was green. |
+| Preservation evidence | The repository fixture exercises the runtime-preservation helper with eight production-only records, their public relationships, and artwork paths. The current host check confirms these entries remained available after staging operations. No production promotion or write was performed. |
+| Remaining | The fixture preservation test is not a host run of the helper over a synthetic 752-plus-8 overlay. Run that within isolated staging if safely practical; do not test through production promotion. |
