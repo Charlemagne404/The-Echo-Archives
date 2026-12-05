@@ -828,7 +828,7 @@ reviewed.
 
 The host output shows only `lo` in the staging namespace and confirms direct external IP and public-site connections are blocked. Its IPv6 route check still reports a default route. `/proc/self/net/ipv6_route` has no header, unlike `/proc/self/net/route`, and its final field names the route interface. The old parser skipped the first IPv6 entry and rejected every `::/0`, including one bound to `lo`. The corrected helper parses IPv4 and IPv6 records separately and rejects only a default route attached to a non-loopback interface; it also has fixture coverage for both loopback and external-interface defaults.
 
-After this fix merges to `origin/main`, run this staging-only redeploy. It checks that the current staging release is `f7824dd9f3eaabbd8447830dc734056498ec52e6`, preserves the database and repaired import path, and confirms production state before and after deployment. It does not rerun installation or path repair.
+The IPv6 route fix merged in `09bb66f2db9b4ab20048717546762db9569f4d4d`. The owner ran this block once, but its source preflight searched for the verifier comparison in the helper module and stopped before deployment. This corrected block checks each file in its proper location. It still expects staging at `f7824dd9f3eaabbd8447830dc734056498ec52e6`, preserves the database and repaired import path, and confirms production state before and after deployment. It does not rerun installation or path repair.
 
 ```bash
 set -Eeuo pipefail
@@ -858,8 +858,9 @@ git -C "$REPO" fetch origin main
 git -C "$REPO" switch --detach origin/main
 test -z "$(git -C "$REPO" status --porcelain)"
 FIX_SHA="$(git -C "$REPO" rev-parse HEAD)"
-git -C "$REPO" show "$FIX_SHA:deploy/staging-route-policy.js" | grep -q 'interfaceName !== "lo"'
-git -C "$REPO" show "$FIX_SHA:deploy/verify-staging-isolation.js" | grep -q 'getDefaultRouteInterfaces'
+test -f "$REPO/deploy/staging-route-policy.js"
+grep -q 'getDefaultRouteInterfaces(routeFile, routeTable)' "$REPO/deploy/verify-staging-isolation.js"
+grep -q 'interfaceName !== "lo"' "$REPO/deploy/verify-staging-isolation.js"
 test "$(systemctl show "$PRODUCTION" -p ActiveState --value)" = active
 [[ "$PRODUCTION_PID_BEFORE" =~ ^[1-9][0-9]*$ ]]
 test "$(readlink -f -- /srv/echo-archives/current)" = "/srv/echo-archives/releases/$EXPECTED_PRODUCTION"

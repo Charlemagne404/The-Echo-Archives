@@ -1,5 +1,11 @@
 # Operation Ironclad III progress
 
+## Latest checkpoint — 2026-12-05 — operator preflight stopped before staging work
+
+- PR #31 merged as `09bb66f2db9b4ab20048717546762db9569f4d4d`; its hosted Verify passed. The owner started the handoff's IPv6 route correction block. It fetched main and moved the clean operation worktree from `f7824dd9` to `09bb66f2`, then stopped at a preflight `grep` that looked for the `interfaceName !== "lo"` comparison in `deploy/staging-route-policy.js`, while the comparison correctly lives in `deploy/verify-staging-isolation.js`.
+- The block stopped before production/staging pointer checks, deployment, restart, or network changes. No staging deployment occurred. The host therefore remains on the last reported staging release `f7824dd9f3eaabbd8447830dc734056498ec52e6`; production was untouched.
+- Corrected the handoff preflight to check that the policy helper exists and that the verifier calls it and owns the loopback-interface comparison. Added a regression test that checks these source paths in the extracted block. The focused route-policy/handoff tests pass 2/2; syntax and `git diff --check` pass. The full hosted Verify for this follow-up is pending before asking for another owner-run command.
+
 ## Latest checkpoint — 2026-12-04 23:33 UTC
 
 - After PR #30 merged as `f7824dd9f3eaabbd8447830dc734056498ec52e6`, the owner redeployed that commit to host staging. It reached health in 2,536 ms and passed 276 smoke checks with 0 errors, including MCP, foreign-Origin rejection, and isolated API writes.
