@@ -828,16 +828,17 @@ reviewed.
 
 The host output shows only `lo` in the staging namespace and confirms direct external IP and public-site connections are blocked. Its IPv6 route check still reports a default route. `/proc/self/net/ipv6_route` has no header, unlike `/proc/self/net/route`, and its final field names the route interface. The old parser skipped the first IPv6 entry and rejected every `::/0`, including one bound to `lo`. The corrected helper parses IPv4 and IPv6 records separately and rejects only a default route attached to a non-loopback interface; it also has fixture coverage for both loopback and external-interface defaults.
 
-The IPv6 route fix merged in `09bb66f2db9b4ab20048717546762db9569f4d4d`. The owner ran this block once, but its source preflight searched for the verifier comparison in the helper module and stopped before deployment. This corrected block checks each file in its proper location. It still expects staging at `f7824dd9f3eaabbd8447830dc734056498ec52e6`, preserves the database and repaired import path, and confirms production state before and after deployment. It does not rerun installation or path repair.
+The IPv6 route fix merged in `09bb66f2db9b4ab20048717546762db9569f4d4d`. A later handoff revision corrected the source checks, but the owner run stopped because its staging-release guard still pinned an outdated SHA. The current staging release SHA has not been reported. This block now reads the selected staging release from the host, validates its full SHA path and matching runtime pointer, prints the release it will preserve as the rollback source, and verifies the service is active under the dedicated account and namespace. It preserves the database and repaired import path, and confirms production state before and after deployment. It does not rerun installation or path repair.
 
 ```bash
 set -Eeuo pipefail
 trap 'status=$?; printf "STOPPED: exit=%s line=%s command=%s\n" "$status" "$LINENO" "$BASH_COMMAND" >&2' ERR
 REPO=/tmp/echo-archives-runtime-importfix-20261204
-EXPECTED_STAGE=f7824dd9f3eaabbd8447830dc734056498ec52e6
 EXPECTED_PRODUCTION=092faa604982ffd229fe0686157c4d275818e303
 SERVICE=echo-archives-staging.service
 PRODUCTION=echo-archives.service
+STAGING_RUNTIME=/srv/echo-archives/runtime/staging
+STAGING_CURRENT="$STAGING_RUNTIME/current"
 PRODUCTION_PID_BEFORE="$(systemctl show "$PRODUCTION" -p MainPID --value)"
 
 assert_production_unchanged() {
@@ -869,10 +870,20 @@ test "$(systemctl show "$SERVICE" -p User --value)" = echo-archives-staging
 test "$(systemctl show "$SERVICE" -p Group --value)" = echo-archives-staging
 test "$(systemctl show "$SERVICE" -p PrivateNetwork --value)" = yes
 test "$(systemctl show "$SERVICE" -p PrivateIPC --value)" = yes
-test "$(readlink -f -- /srv/echo-archives/staging)" = "/srv/echo-archives/releases/$EXPECTED_STAGE"
-test "$(readlink -f -- /srv/echo-archives/runtime/staging/current)" = "/srv/echo-archives/runtime/staging/$EXPECTED_STAGE"
-test -d /srv/echo-archives/runtime/staging/current/import-staging
-test ! -L /srv/echo-archives/runtime/staging/current/import-staging
+STAGING_PID_BEFORE="$(systemctl show "$SERVICE" -p MainPID --value)"
+[[ "$STAGING_PID_BEFORE" =~ ^[1-9][0-9]*$ ]]
+STAGING_RELEASE_PATH="$(readlink -f -- /srv/echo-archives/staging)"
+printf 'observed_staging_release_path=%s\n' "$STAGING_RELEASE_PATH"
+[[ "$STAGING_RELEASE_PATH" =~ ^/srv/echo-archives/releases/[0-9a-f]{40}$ ]]
+STAGING_SHA="${STAGING_RELEASE_PATH##*/}"
+test -d "$STAGING_RELEASE_PATH"
+test ! -L "$STAGING_RELEASE_PATH"
+STAGING_RUNTIME_TARGET="$(readlink -f -- "$STAGING_CURRENT")"
+printf 'observed_staging_runtime_target=%s\n' "$STAGING_RUNTIME_TARGET"
+test "$STAGING_RUNTIME_TARGET" = "$STAGING_RUNTIME/$STAGING_SHA"
+test -d "$STAGING_CURRENT/import-staging"
+test ! -L "$STAGING_CURRENT/import-staging"
+printf 'preserved_staging_release=%s staging_pid=%s\n' "$STAGING_SHA" "$STAGING_PID_BEFORE"
 sudo test -f /var/lib/echo-archives-staging/community.sqlite
 DB_BYTES_BEFORE="$(sudo stat -c '%s' /var/lib/echo-archives-staging/community.sqlite)"
 assert_production_unchanged

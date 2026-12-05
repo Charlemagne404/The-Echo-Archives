@@ -2097,7 +2097,7 @@ test("staging route policy ignores loopback-only defaults and detects external d
   assert.deepEqual(getDefaultRouteInterfaces("/proc/self/net/ipv6_route", `${"1".repeat(32)} 80 ${"0".repeat(32)} 00 ${"0".repeat(32)} 00000001 00000000 00000000 00200200 lo\n`), []);
 });
 
-test("IPv6 route repair handoff checks the policy and verifier in their correct files", () => {
+test("IPv6 route repair handoff validates the live staging rollback pointers", () => {
   const handoff = read("docs/qa/operation-ironclad-iii/PRIVILEGED-OPERATOR-HANDOFF.md");
   const section = handoff.split("### Redeploy after correcting IPv6 route classification", 2)[1];
   assert.ok(section, "IPv6 route repair section is present");
@@ -2107,6 +2107,14 @@ test("IPv6 route repair handoff checks the policy and verifier in their correct 
   assert.match(match[1], /grep -q 'getDefaultRouteInterfaces\(routeFile, routeTable\)' "\$REPO\/deploy\/verify-staging-isolation\.js"/);
   assert.match(match[1], /grep -q 'interfaceName !== "lo"' "\$REPO\/deploy\/verify-staging-isolation\.js"/);
   assert.doesNotMatch(match[1], /interfaceName !== "lo".*staging-route-policy\.js/);
+  assert.match(match[1], /STAGING_RELEASE_PATH="\$\(readlink -f -- \/srv\/echo-archives\/staging\)"/);
+  assert.match(match[1], /observed_staging_release_path=%s/);
+  assert.match(match[1], /\[\[ "\$STAGING_RELEASE_PATH" =~ \^\/srv\/echo-archives\/releases\/\[0-9a-f\]\{40\}\$ \]\]/);
+  assert.match(match[1], /STAGING_SHA="\$\{STAGING_RELEASE_PATH##\*\/\}"/);
+  assert.match(match[1], /STAGING_RUNTIME_TARGET="\$\(readlink -f -- "\$STAGING_CURRENT"\)"/);
+  assert.match(match[1], /test "\$STAGING_RUNTIME_TARGET" = "\$STAGING_RUNTIME\/\$STAGING_SHA"/);
+  assert.match(match[1], /preserved_staging_release=%s/);
+  assert.doesNotMatch(match[1], /EXPECTED_STAGE=/);
 });
 
 test("checked-in service and proxy retain production hardening", () => {
