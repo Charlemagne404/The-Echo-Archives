@@ -290,3 +290,14 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Host effects | The failed checker opened the database read-only and did not chmod or write it. The handoff performed no production deployment or mutation. Staging remained on the successfully deployed release; no rollback or restart was run after the checker failure. |
 | Correction | Added `tools/check-staging-database.js`, which runs as `echo-archives-staging`, checks ownership/group and denies world access while allowing the dedicated group mode, opens SQLite readonly/query-only, and reports integrity, foreign keys, required table counts, mode and bytes. Added a resume-only shell script pinned to the observed staging SHA; it performs no deployment, restart or permission changes and checks production PID/health. |
 | Verification | Focused checker and resume-script regressions passed 2/2; shell syntax, JS syntax, handoff extraction and `git diff --check` passed. Hosted Verify is pending. |
+
+
+## 2026-12-05 — staging database verified; journal timestamp format fixed
+
+| Check | Observation |
+| --- | --- |
+| Staging DB | Read-only check as `echo-archives-staging` passed: 1,376,256 bytes, mode `0640`, owner and primary group match, world access disabled, SQLite integrity `ok`, zero foreign-key violations, and counts of 0 discovery sources, 0 import candidates, 7 community profiles, and 752 podcasts. |
+| Migration event | The verifier's `journalctl --since` rejected `systemd`'s display timestamp. A separate read-only query converted it to ISO 8601 and retrieved `migrationLockDurationMs=5`. |
+| Live state | Staging active, PID 892075, zero restarts; memory current/peak 193,634,304 / 420,732,928 bytes at inspection. Production active on release `092faa604982ffd229fe0686157c4d275818e303`, PID 3859; public health returned `{"ok":true,"status":"ok"}`. |
+| Host effect | The failed verifier stopped after reporting the DB and did not deploy, restart, chmod, or write either environment. |
+| Correction | The resume verifier now converts `ActiveEnterTimestamp` to an ISO-8601 timestamp before calling `journalctl`. A regression assertion covers this conversion. The final status/production-preservation pass remains pending. |

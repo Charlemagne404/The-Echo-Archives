@@ -2181,6 +2181,8 @@ test("staging resume verifier is read-only and the handoff does not confuse live
   assert.doesNotMatch(verifier, /test -x "\$REPO_ROOT\/tools\/check-staging-database\.js"/);
   assert.match(verifier, /sudo -u echo-archives-staging .*check-staging-database\.js/);
   assert.match(verifier, /EXPECTED_PRODUCTION_SHA=092faa604982ffd229fe0686157c4d275818e303/);
+  assert.match(verifier, /STAGING_ACTIVE_SINCE="\$\(date --date="\$STAGING_ACTIVE_AT" --iso-8601=seconds\)"/);
+  assert.match(verifier, /journalctl -u "\$STAGING_SERVICE" --since "\$STAGING_ACTIVE_SINCE"/);
   assert.doesNotMatch(verifier, /systemctl (?:stop|start|restart) /);
   assert.doesNotMatch(verifier, /deploy\/echo staging/);
   assert.doesNotMatch(verifier, /chmod /);

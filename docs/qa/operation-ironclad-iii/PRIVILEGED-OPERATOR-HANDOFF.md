@@ -798,11 +798,11 @@ reviewed.
 
 ### Completed: IPv6 isolation fix deployed to host staging
 
-The owner deployed release `24518785408f029ae4aa5790c29ba3394970ee1d` to host staging. The effective-identity isolation verifier and full crawl smoke returned successfully. Startup-to-health was 2,559 ms. The command then stopped because it passed the live staging database to `check-database-backup.js`, which enforces backup-file mode `0600`. The staging unit uses `UMask=0027`; group access for the service-owned live database is expected. No chmod or database change was performed by the failed check. Do not rerun the deployment or apply the backup checker to the live database.
+The owner deployed release `24518785408f029ae4aa5790c29ba3394970ee1d` to host staging. The effective-identity isolation verifier and full crawl smoke returned successfully. Startup-to-health was 2,559 ms. The owner later ran the resume verifier: the live staging database passed read-only checks at 1,376,256 bytes, mode `0640`, correct staging UID/GID, no world access, SQLite integrity `ok`, zero foreign-key violations, seven community profiles, and 752 podcasts. The run stopped when `journalctl --since` rejected systemd's display-form `ActiveEnterTimestamp`. A separate read-only query normalized that timestamp and found the recorded migration-lock duration of 5 ms. Staging remains active with zero restarts; production remains active on its existing release and its public health check passes. Neither run deployed, restarted, chmodded, or wrote staging or production.
 
 ### Resume verification for the already-deployed staging release
 
-Run this short block after the database-check fix is merged. It updates the clean operation worktree, then runs the read-only verifier against the existing staging release. It does not deploy, restart, chmod, or write staging. The verifier checks the expected staging and production release pointers, service identities and isolation properties, SQLite integrity/foreign keys/required table counts under the staging service identity, the existing migration-lock metric, memory and restarts, and production health/PID preservation.
+Run this short block after the timestamp-parsing fix is merged. It updates the clean operation worktree, then runs the read-only verifier against the existing staging release. It does not deploy, restart, chmod, or write staging. The verifier checks the expected staging and production release pointers, service identities and isolation properties, SQLite integrity/foreign keys/required table counts under the staging service identity, the existing migration-lock metric, memory and restarts, and production health/PID preservation.
 
 ```bash
 set -Eeuo pipefail
