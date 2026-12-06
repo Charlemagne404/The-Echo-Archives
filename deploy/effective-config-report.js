@@ -15,6 +15,14 @@ function isConfigured(value) {
 }
 
 function summarizeEffectiveConfig(config) {
+  const importerCopyRetentionPolicyAvailable = Object.prototype.hasOwnProperty.call(
+    config,
+    "IMPORT_SUBMISSION_COPY_RETENTION_ENABLED",
+  );
+  const dataRetentionCleanupControlAvailable = Object.prototype.hasOwnProperty.call(
+    config,
+    "DATA_RETENTION_CLEANUP_ENABLED",
+  );
   return {
     environment: config.DEPLOYMENT_ENV,
     configurationValid: true,
@@ -26,8 +34,11 @@ function summarizeEffectiveConfig(config) {
       hmacSecretConfigured: isConfigured(config.ANALYTICS_HMAC_SECRET),
     },
     privacy: {
-      importerCopyRetentionEnabled: config.IMPORT_SUBMISSION_COPY_RETENTION_ENABLED,
-      importerCopyRetentionDaysAfterExplicitClosure: 90,
+      importerCopyRetentionPolicyAvailable,
+      importerCopyRetentionEnabled: importerCopyRetentionPolicyAvailable
+        ? config.IMPORT_SUBMISSION_COPY_RETENTION_ENABLED
+        : null,
+      importerCopyRetentionDaysAfterExplicitClosure: importerCopyRetentionPolicyAvailable ? 90 : null,
       listenerIntakePersonalRetentionDays: config.SUBMISSION_PERSONAL_DATA_RETENTION_DAYS,
       networkDataRetentionDays: config.SUBMISSION_NETWORK_DATA_RETENTION_DAYS,
       accessLoggingEnabled: config.ACCESS_LOG_ENABLED,
@@ -48,7 +59,10 @@ function summarizeEffectiveConfig(config) {
         && isConfigured(config.PODCAST_INDEX_API_SECRET),
       importWorkerEnabled: config.IMPORT_AUTO_WORKER,
       importDiscoveryEnabled: config.IMPORT_AUTO_DISCOVERY,
-      dataRetentionSchedulerEnabled: config.DATA_RETENTION_CLEANUP_ENABLED,
+      dataRetentionCleanupControlAvailable,
+      dataRetentionSchedulerEnabled: dataRetentionCleanupControlAvailable
+        ? config.DATA_RETENTION_CLEANUP_ENABLED
+        : null,
     },
   };
 }

@@ -916,12 +916,17 @@ tagged offsite snapshots, runs both isolated application restore drills, and
 executes transaction recovery against a consistent copy of the staging
 database. Restore tools use the exact host-staged application release. The
 block stops before recovery work if the approved disk ceiling, service state,
-release pointers, required privacy flags, or public production health check has
-changed. Existing backups and Restic snapshots are preserved. The selected
-offsite row is the newest snapshot whose host, database, and archive-stat file
-checks all pass; the inventory helper emits no paths, hostnames, or secrets.
-The production and staging config reports contain only booleans and retention
-durations, never secret values. The transaction drill kills a writer only
+release pointers, safety-critical configuration, or public production health
+check has changed. Approved privacy-policy gaps are recorded in the output and
+do not block isolated recovery evidence. The active production release may
+predate the 90-day importer-copy control; in that case, the report must show
+the policy as unavailable, and production remains a no-go until a separately
+authorized release implements it. Existing backups and Restic snapshots are
+preserved. The selected offsite row is the newest snapshot whose host,
+database, and archive-stat file checks all pass; the inventory helper emits no
+paths, hostnames, or secrets.
+The production and staging config reports include service/release identity and
+redacted settings only, never secret values. The transaction drill kills a writer only
 inside a temporary SQLite backup of staging; it does not restart the live
 staging service.
 
@@ -986,18 +991,22 @@ if (
   production.analytics?.ingestionHardeningEnabled !== true ||
   production.analytics?.popularityEventEligibilityEnabled !== false ||
   production.analytics?.rawEventRetentionDays !== 400 ||
-  production.privacy?.importerCopyRetentionEnabled !== true ||
-  production.privacy?.importerCopyRetentionDaysAfterExplicitClosure !== 90 ||
   production.privacy?.listenerIntakePersonalRetentionDays !== 180 ||
   production.community?.maintainerAuthenticationEnabled !== true
-) process.exit(1);
+) {
+  console.error("STOPPED: production service identity or safety-critical configuration changed.");
+  process.exit(1);
+}
 const stagingIntegrations = staging.integrations || {};
 if (
   staging.service !== "echo-archives-staging.service" ||
   staging.environment !== "staging" ||
   staging.releaseCommit !== stagingSha ||
   staging.configurationValid !== true ||
+  staging.analytics?.publicCollectionEnabled !== false ||
   staging.analytics?.popularityEventEligibilityEnabled !== false ||
+  staging.privacy?.importerCopyRetentionPolicyAvailable !== true ||
+  staging.privacy?.importerCopyRetentionEnabled !== false ||
   staging.community?.turnstileEnabled !== false ||
   stagingIntegrations.archivistEnabled !== false ||
   stagingIntegrations.discordWebhookConfigured !== false ||
@@ -1005,7 +1014,23 @@ if (
   stagingIntegrations.importWorkerEnabled !== false ||
   stagingIntegrations.importDiscoveryEnabled !== false ||
   stagingIntegrations.dataRetentionSchedulerEnabled !== false
-) process.exit(1);
+) {
+  console.error("STOPPED: staging service identity or isolation configuration changed.");
+  process.exit(1);
+}
+const productionPolicyGaps = [];
+if (
+  production.privacy?.importerCopyRetentionPolicyAvailable !== true ||
+  production.privacy?.importerCopyRetentionEnabled !== true ||
+  production.privacy?.importerCopyRetentionDaysAfterExplicitClosure !== 90
+) productionPolicyGaps.push("production_importer_copy_retention_policy_unavailable_or_disabled");
+if (production.integrations?.dataRetentionCleanupControlAvailable !== true) {
+  productionPolicyGaps.push("production_retention_cleanup_control_unavailable_on_active_release");
+}
+console.log("effective_config_review=" + JSON.stringify({
+  result: productionPolicyGaps.length === 0 ? "passed" : "open_policy_gaps",
+  productionPolicyGaps,
+}));
 NODE
 assert_host_unchanged
 test -r "$RESTORE_RELEASE/tools/check-database-backup.js"
