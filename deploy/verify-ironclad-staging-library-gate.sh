@@ -8,13 +8,13 @@ REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly EXPECTED_STAGING_SHA="${EXPECTED_STAGING_SHA:-$(git -C "$REPO_ROOT" rev-parse HEAD)}"
 readonly PREVIOUS_STAGING_SHA="24518785408f029ae4aa5790c29ba3394970ee1d"
 readonly EXPECTED_PRODUCTION_SHA="092faa604982ffd229fe0686157c4d275818e303"
-readonly PRODUCTION_SERVICE="echo-archives.service"
-readonly STAGING_SERVICE="echo-archives-staging.service"
-readonly MONITOR_SERVICE="echo-archives-local-monitor.service"
-readonly STAGING_LINK="/srv/echo-archives/staging"
-readonly STAGING_RUNTIME_CURRENT="/srv/echo-archives/runtime/staging/current"
-readonly STAGING_DB="/var/lib/echo-archives-staging/community.sqlite"
-readonly RELEASE_ROOT="/srv/echo-archives/releases/${EXPECTED_STAGING_SHA}"
+readonly LIBRARY_GATE_PRODUCTION_SERVICE="echo-archives.service"
+readonly LIBRARY_GATE_STAGING_SERVICE="echo-archives-staging.service"
+readonly LIBRARY_GATE_MONITOR_SERVICE="echo-archives-local-monitor.service"
+readonly LIBRARY_GATE_STAGING_RELEASE_LINK="/srv/echo-archives/staging"
+readonly LIBRARY_GATE_STAGING_RUNTIME_CURRENT="/srv/echo-archives/runtime/staging/current"
+readonly LIBRARY_GATE_STAGING_DATABASE="/var/lib/echo-archives-staging/community.sqlite"
+readonly LIBRARY_GATE_RELEASE_ROOT="/srv/echo-archives/releases/${EXPECTED_STAGING_SHA}"
 
 fail() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -22,18 +22,18 @@ fail() {
 }
 
 assert_host_guards() {
-  [[ "$(systemctl show "$PRODUCTION_SERVICE" -p ActiveState --value)" == active ]] ||
+  [[ "$(systemctl show "$LIBRARY_GATE_PRODUCTION_SERVICE" -p ActiveState --value)" == active ]] ||
     fail "production service is not active"
-  [[ "$(systemctl show "$PRODUCTION_SERVICE" -p MainPID --value)" == "$PRODUCTION_PID" ]] ||
+  [[ "$(systemctl show "$LIBRARY_GATE_PRODUCTION_SERVICE" -p MainPID --value)" == "$PRODUCTION_PID" ]] ||
     fail "production PID changed"
   [[ "$(readlink -f -- /srv/echo-archives/current)" == "/srv/echo-archives/releases/${EXPECTED_PRODUCTION_SHA}" ]] ||
     fail "production release pointer changed"
   curl --connect-timeout 5 --max-time 10 --fail --silent --show-error \
     https://echoarchives.net/api/health >/dev/null ||
     fail "public production health check failed"
-  [[ "$(systemctl show "$MONITOR_SERVICE" -p Result --value)" == success ]] ||
+  [[ "$(systemctl show "$LIBRARY_GATE_MONITOR_SERVICE" -p Result --value)" == success ]] ||
     fail "disk monitor result is not successful"
-  [[ "$(systemctl show "$MONITOR_SERVICE" -p ExecMainStatus --value)" == 0 ]] ||
+  [[ "$(systemctl show "$LIBRARY_GATE_MONITOR_SERVICE" -p ExecMainStatus --value)" == 0 ]] ||
     fail "disk monitor exit status is not zero"
   local usage available
   usage="$(df -P / | awk 'NR == 2 { gsub(/%/, "", $5); print $5 }')"
@@ -44,11 +44,11 @@ assert_host_guards() {
 
 assert_staging_pointer() {
   local expected_sha="$1"
-  [[ "$(systemctl show "$STAGING_SERVICE" -p ActiveState --value)" == active ]] ||
+  [[ "$(systemctl show "$LIBRARY_GATE_STAGING_SERVICE" -p ActiveState --value)" == active ]] ||
     fail "staging service is not active"
-  [[ "$(readlink -f -- "$STAGING_LINK")" == "/srv/echo-archives/releases/${expected_sha}" ]] ||
+  [[ "$(readlink -f -- "$LIBRARY_GATE_STAGING_RELEASE_LINK")" == "/srv/echo-archives/releases/${expected_sha}" ]] ||
     fail "staging release pointer differs from ${expected_sha}"
-  [[ "$(readlink -f -- "$STAGING_RUNTIME_CURRENT")" == "/srv/echo-archives/runtime/staging/${expected_sha}" ]] ||
+  [[ "$(readlink -f -- "$LIBRARY_GATE_STAGING_RUNTIME_CURRENT")" == "/srv/echo-archives/runtime/staging/${expected_sha}" ]] ||
     fail "staging runtime pointer differs from ${expected_sha}"
 }
 
@@ -130,23 +130,23 @@ git -C "$REPO_ROOT" show "$EXPECTED_STAGING_SHA:backend/server.js" | grep 'LIBRA
 git -C "$REPO_ROOT" diff --quiet "$PREVIOUS_STAGING_SHA" "$EXPECTED_STAGING_SHA" -- backend/lib/store/database.js ||
   fail "the candidate changes database migration code; review it before this rollback rehearsal"
 
-PRODUCTION_PID="$(systemctl show "$PRODUCTION_SERVICE" -p MainPID --value)"
-STAGING_PID_BEFORE="$(systemctl show "$STAGING_SERVICE" -p MainPID --value)"
+PRODUCTION_PID="$(systemctl show "$LIBRARY_GATE_PRODUCTION_SERVICE" -p MainPID --value)"
+STAGING_PID_BEFORE="$(systemctl show "$LIBRARY_GATE_STAGING_SERVICE" -p MainPID --value)"
 [[ "$PRODUCTION_PID" =~ ^[1-9][0-9]*$ && "$STAGING_PID_BEFORE" =~ ^[1-9][0-9]*$ ]] ||
   fail "production or staging has no live main process"
 assert_host_guards
-[[ "$(systemctl show "$STAGING_SERVICE" -p User --value)" == echo-archives-staging ]] ||
+[[ "$(systemctl show "$LIBRARY_GATE_STAGING_SERVICE" -p User --value)" == echo-archives-staging ]] ||
   fail "staging service identity differs from the dedicated account"
-[[ "$(systemctl show "$STAGING_SERVICE" -p Group --value)" == echo-archives-staging ]] ||
+[[ "$(systemctl show "$LIBRARY_GATE_STAGING_SERVICE" -p Group --value)" == echo-archives-staging ]] ||
   fail "staging service group differs from the dedicated group"
-[[ "$(systemctl show "$STAGING_SERVICE" -p PrivateNetwork --value)" == yes ]] ||
+[[ "$(systemctl show "$LIBRARY_GATE_STAGING_SERVICE" -p PrivateNetwork --value)" == yes ]] ||
   fail "staging private network is not enabled"
-[[ "$(systemctl show "$STAGING_SERVICE" -p PrivateIPC --value)" == yes ]] ||
+[[ "$(systemctl show "$LIBRARY_GATE_STAGING_SERVICE" -p PrivateIPC --value)" == yes ]] ||
   fail "staging private IPC is not enabled"
-[[ "$(systemctl show "$STAGING_SERVICE" -p NRestarts --value)" == 0 ]] ||
+[[ "$(systemctl show "$LIBRARY_GATE_STAGING_SERVICE" -p NRestarts --value)" == 0 ]] ||
   fail "staging has automatic restarts before this rehearsal"
 
-CURRENT_STAGING_PATH="$(readlink -f -- "$STAGING_LINK")"
+CURRENT_STAGING_PATH="$(readlink -f -- "$LIBRARY_GATE_STAGING_RELEASE_LINK")"
 CURRENT_STAGING_SHA="${CURRENT_STAGING_PATH##*/}"
 [[ "$CURRENT_STAGING_SHA" == "$PREVIOUS_STAGING_SHA" ||
    "$CURRENT_STAGING_SHA" == "$EXPECTED_STAGING_SHA" ]] ||
@@ -154,15 +154,15 @@ CURRENT_STAGING_SHA="${CURRENT_STAGING_PATH##*/}"
 [[ -d "/srv/echo-archives/releases/${PREVIOUS_STAGING_SHA}" &&
    ! -L "/srv/echo-archives/releases/${PREVIOUS_STAGING_SHA}" ]] ||
   fail "the previous staging rollback candidate is unavailable"
-sudo test -f "$STAGING_DB" && sudo test ! -L "$STAGING_DB" ||
+sudo test -f "$LIBRARY_GATE_STAGING_DATABASE" && sudo test ! -L "$LIBRARY_GATE_STAGING_DATABASE" ||
   fail "the staging database is missing or unsafe"
-STAGING_DATABASE_BYTES_BEFORE="$(sudo stat -c '%s' "$STAGING_DB")"
+STAGING_DATABASE_BYTES_BEFORE="$(sudo stat -c '%s' "$LIBRARY_GATE_STAGING_DATABASE")"
 sudo -v
 
 if [[ "$CURRENT_STAGING_SHA" != "$EXPECTED_STAGING_SHA" ]]; then
   if ! RUN_STAGING_SMOKE=true "$REPO_ROOT/deploy/echo" staging "$EXPECTED_STAGING_SHA"; then
     assert_host_guards
-    [[ "$(readlink -f -- "$STAGING_LINK")" == "/srv/echo-archives/releases/${PREVIOUS_STAGING_SHA}" ]] ||
+    [[ "$(readlink -f -- "$LIBRARY_GATE_STAGING_RELEASE_LINK")" == "/srv/echo-archives/releases/${PREVIOUS_STAGING_SHA}" ]] ||
       fail "staging deployment failed and did not restore its previous release"
     fail "staging-only deployment failed; production remains guarded"
   fi
@@ -170,7 +170,7 @@ fi
 
 assert_host_guards
 assert_staging_pointer "$EXPECTED_STAGING_SHA"
-[[ "$(systemctl show "$STAGING_SERVICE" -p NRestarts --value)" == 0 ]] ||
+[[ "$(systemctl show "$LIBRARY_GATE_STAGING_SERVICE" -p NRestarts --value)" == 0 ]] ||
   fail "staging service reported an automatic restart after candidate startup"
 verify_effective_staging_config
 verify_rendered_staging_flags
@@ -180,7 +180,7 @@ assert_host_guards
 assert_host_guards
 EXPECTED_STAGING_SHA="$EXPECTED_STAGING_SHA" \
   bash "$REPO_ROOT/deploy/verify-ironclad-staging-resume.sh"
-/usr/bin/env npm --prefix "$RELEASE_ROOT/backend" run test:database-migrations
+/usr/bin/env npm --prefix "$LIBRARY_GATE_RELEASE_ROOT/backend" run test:database-migrations
 assert_host_guards
 sudo -u echo-archives-staging -- /usr/bin/node "$REPO_ROOT/tools/check-staging-database.js"
 
@@ -196,7 +196,7 @@ fi
 
 assert_host_guards
 assert_staging_pointer "$EXPECTED_STAGING_SHA"
-[[ "$(systemctl show "$STAGING_SERVICE" -p NRestarts --value)" == 0 ]] ||
+[[ "$(systemctl show "$LIBRARY_GATE_STAGING_SERVICE" -p NRestarts --value)" == 0 ]] ||
   fail "staging service reported an automatic restart after rollback and redeploy"
 verify_effective_staging_config
 verify_rendered_staging_flags
@@ -204,10 +204,10 @@ EXPECTED_STAGING_SHA="$EXPECTED_STAGING_SHA" \
   bash "$REPO_ROOT/deploy/verify-ironclad-staging-resume.sh"
 "$REPO_ROOT/deploy/echo" verify-staging-isolation
 assert_host_guards
-STAGING_DATABASE_BYTES_AFTER="$(sudo stat -c '%s' "$STAGING_DB")"
+STAGING_DATABASE_BYTES_AFTER="$(sudo stat -c '%s' "$LIBRARY_GATE_STAGING_DATABASE")"
 STAGING_DATABASE_GROWTH_BYTES="$((STAGING_DATABASE_BYTES_AFTER - STAGING_DATABASE_BYTES_BEFORE))"
-STAGING_PID_AFTER="$(systemctl show "$STAGING_SERVICE" -p MainPID --value)"
-systemctl show "$STAGING_SERVICE" -p MainPID -p NRestarts -p MemoryCurrent -p MemoryPeak
+STAGING_PID_AFTER="$(systemctl show "$LIBRARY_GATE_STAGING_SERVICE" -p MainPID --value)"
+systemctl show "$LIBRARY_GATE_STAGING_SERVICE" -p MainPID -p NRestarts -p MemoryCurrent -p MemoryPeak
 printf 'staging_library_gate=passed staging_release=%s staging_pid_before=%s staging_pid_after=%s database_bytes_before=%s database_bytes_after=%s database_growth_bytes=%s production_pid=%s\n' \
   "$EXPECTED_STAGING_SHA" "$STAGING_PID_BEFORE" "$STAGING_PID_AFTER" \
   "$STAGING_DATABASE_BYTES_BEFORE" "$STAGING_DATABASE_BYTES_AFTER" \

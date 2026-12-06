@@ -9,7 +9,6 @@ readonly PRODUCTION_SHA="092faa604982ffd229fe0686157c4d275818e303"
 readonly PRODUCTION_SERVICE="echo-archives.service"
 readonly STAGING_SERVICE="echo-archives-staging.service"
 readonly MONITOR_SERVICE="echo-archives-local-monitor.service"
-readonly KNOWN_STAGING_ROLLBACK_SHA="24518785408f029ae4aa5790c29ba3394970ee1d"
 readonly KNOWN_RECENT_BACKUP="/var/backups/echo-archives/echo-predeploy-20261206T115828Z.sqlite"
 readonly STAGING_DATABASE="/var/lib/echo-archives-staging/community.sqlite"
 
@@ -39,10 +38,10 @@ case "$INITIAL_STAGING_PATH" in
 esac
 STAGING_SHA="${INITIAL_STAGING_PATH##*/}"
 [[ "$STAGING_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "staging release pointer is not a full SHA"
-[[ "$STAGING_SHA" == "$KNOWN_STAGING_ROLLBACK_SHA" || "$STAGING_SHA" == "$FIX_SHA" ]] ||
-  fail "staging points to an unexpected release; preserve it and inspect before proceeding"
 [[ -d "$INITIAL_STAGING_PATH" && ! -L "$INITIAL_STAGING_PATH" ]] ||
   fail "the selected staging release directory is unsafe"
+git -C "$REPO_ROOT" cat-file -e "$STAGING_SHA^{commit}" 2>/dev/null ||
+  fail "the currently selected staging release commit is missing from fetched history"
 git -C "$REPO_ROOT" merge-base --is-ancestor "$STAGING_SHA" origin/main ||
   fail "the currently selected staging release is not contained in origin/main"
 [[ "$(readlink -f -- /srv/echo-archives/runtime/staging/current)" == "/srv/echo-archives/runtime/staging/$STAGING_SHA" ]] ||

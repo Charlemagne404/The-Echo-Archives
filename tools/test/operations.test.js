@@ -2231,6 +2231,10 @@ test("Ironclad Section 4 runs the consolidated guarded staging and recovery rehe
   const recovery = read("deploy/run-ironclad-recovery-drills.sh");
   assert.match(recovery, /git -C "\$REPO_ROOT" fetch origin main/);
   assert.match(recovery, /FIX_SHA=.*git -C "\$REPO_ROOT" rev-parse HEAD/);
+  assert.match(recovery, /git -C "\$REPO_ROOT" cat-file -e "\$STAGING_SHA\^\{commit\}"/);
+  assert.match(recovery, /merge-base --is-ancestor "\$STAGING_SHA" origin\/main/);
+  assert.doesNotMatch(recovery, /KNOWN_STAGING_ROLLBACK_SHA/,
+    "an interrupted staging deployment may resume from any validated main ancestor");
   assert.match(recovery, /usage <= 80 && available >= 10737418240/);
   assertOrdered(recovery, [
     '(( ROOT_USAGE <= 80 && ROOT_AVAILABLE >= 10737418240 ))',
@@ -2329,6 +2333,23 @@ test("Ironclad staging Library-gate rehearsal stays on staging and verifies effe
 
   const syntax = spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
   assert.equal(syntax.status, 0, syntax.stderr);
+});
+
+test("Ironclad Library-gate readonly guards do not collide with deployment helper globals", () => {
+  const gate = read("deploy/verify-ironclad-staging-library-gate.sh");
+  const readonlyNames = [...gate.matchAll(/^readonly\s+([A-Z][A-Z0-9_]*)=/gm)]
+    .map((match) => match[1]);
+  assert.ok(readonlyNames.length > 0);
+
+  const sourceProbe = [
+    "set -Eeuo pipefail",
+    ...readonlyNames.map((name) => `readonly ${name}=reserved`),
+    'source "$1/deploy/release-common.sh"',
+  ].join("\n");
+  const result = spawnSync("bash", ["-c", sourceProbe, "library-gate-helper-import", ROOT], {
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test("Ironclad transaction recovery drill SIGKILLs only a private staging DB copy", () => {

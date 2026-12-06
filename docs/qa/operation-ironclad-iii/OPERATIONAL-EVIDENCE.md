@@ -406,3 +406,15 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Host boundary | Read-only recheck after testing: `/` at 80% with about 99.3 GB available; monitor `Result=success`, `ExecMainStatus=0`. Production PID 3859 remains on `092faa604982ffd229fe0686157c4d275818e303`; staging PID 1176780 remains on `24518785408f029ae4aa5790c29ba3394970ee1d`. Both have zero restarts; public production health remains `ok`. |
 | Recovery preflight | Local/offsite restore verifier files and the staging transaction helper are present; scheduled backup services are inactive. `sudo -n true` still reports that an interactive password is required. No fresh backup or restore drill has run, and the new Library-gate candidate has not yet been deployed to staging. |
 | Disposition | OL-03 and OL-07 remain open pending owner-run fresh backup, local/offsite restore, and transaction recovery. OL-04/09 remain production blockers. No production mutation or promotion occurred. |
+
+## 2026-12-06 — owner recovery run deployed candidate; gate stopped before restore drills
+
+| Check | Observation |
+| --- | --- |
+| Preflight and disk | At run start root was 80% used with 99,329,376,256 bytes available. The approved 75% advisory / 80% monitor was green. |
+| Production configuration | Redacted inspection passed safety-critical checks and reported the active release lacks importer-copy retention, retention-cleanup control availability, and the effective Library analytics disable gate. Production remained on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859. |
+| Local backup | `/var/backups/echo-archives/echo-predeploy-20261206T162925Z-2551851.sqlite`; 130,932,736 bytes, age 0 hours, integrity `ok`, zero FK violations, 760 podcasts. Preserve it. |
+| Staging candidate | `9a780678738d06631553f7ff6e869b6507896391` built and selected after preserving `24518785408f029ae4aa5790c29ba3394970ee1d`. Startup-to-health was 2,617 ms. Staging smoke returned 276 passed, 0 errors, 3 reference-cap warnings. Effective staging privacy checks passed. |
+| Stop point | The Library gate failed when sourcing `release-common.sh` because its `STAGING_LINK` global collided with a read-only gate variable. No rendered privacy probe, candidate isolation verifier, migration timing, rollback/redeploy, local restore, Restic inventory/restore, or staging transaction drill ran. The candidate remained selected on staging; production was not touched. |
+| Repository fix | Namespace the Library gate's guard variables and test sourcing `release-common.sh` under all gate read-only declarations. Remove the stale two-SHA resume whitelist; require the selected staging commit to exist in fetched history, be an `origin/main` ancestor, match release metadata, and retain the existing runtime/import-staging checks. |
+| Remaining | Rerun the guarded rehearsal from the existing staging candidate. OL-03/07/10/12 remain open. No production promotion. |
