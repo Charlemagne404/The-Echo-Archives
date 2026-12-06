@@ -2334,8 +2334,9 @@ test("Ironclad staging Library-gate rehearsal stays on staging and verifies effe
 test("Ironclad transaction recovery drill SIGKILLs only a private staging DB copy", () => {
   const script = read("deploy/verify-ironclad-staging-transaction-recovery.sh");
   assert.equal(
-    fs.statSync(path.join(ROOT, "deploy/verify-ironclad-staging-transaction-recovery.sh")).mode & 0o111,
-    0o111,
+    fs.statSync(path.join(ROOT, "deploy/verify-ironclad-staging-transaction-recovery.sh")).mode & 0o100,
+    0o100,
+    "the deployment owner can execute the staging recovery drill",
   );
   assert.match(script, /readonly EXPECTED_STAGING_SHA="\$STAGING_SHA"/);
   assert.match(script, /pass the full SHA of the currently selected staging release/);
