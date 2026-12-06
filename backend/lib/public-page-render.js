@@ -375,6 +375,14 @@ function injectRuntimeSiteConfig(html, config = {}) {
     );
   }
 
+  if (Object.hasOwn(config, "libraryAnalyticsEnabled")) {
+    rendered = replaceBodyDataAttribute(
+      rendered,
+      "data-library-analytics-enabled",
+      String(Boolean(config.libraryAnalyticsEnabled)),
+    );
+  }
+
   if (Object.hasOwn(config, "homeCardHoverExpandEnabled")) {
     rendered = replaceBodyDataAttribute(
       rendered,

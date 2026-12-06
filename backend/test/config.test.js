@@ -58,6 +58,27 @@ test("public analytics collection flag is available to runtime configuration", (
   assert.equal(enabled.stdout, "true");
 });
 
+test("Library analytics fail closed by default and staging cannot enable them", () => {
+  const disabled = runConfig(
+    { LIBRARY_ANALYTICS_ENABLED: undefined },
+    "const c=require('./lib/config'); c.validateConfig(c); process.stdout.write(String(c.LIBRARY_ANALYTICS_ENABLED));",
+  );
+  assert.equal(disabled.status, 0, disabled.stderr);
+  assert.equal(disabled.stdout, "false");
+
+  const staging = runConfig({
+    DEPLOYMENT_ENV: "staging",
+    SITE_URL: "http://127.0.0.1:3011",
+    DB_PATH: path.join(backendRoot, "data", "staging-test.sqlite"),
+    COMMUNITY_RATING_WRITES_ENABLED: "true",
+    COMMUNITY_TURNSTILE_ENABLED: "false",
+    COMMUNITY_VOTER_HASH_SECRET: "a-stable-staging-voter-secret-123456789",
+    LIBRARY_ANALYTICS_ENABLED: "true",
+  });
+  assert.equal(staging.status, 1);
+  assert.match(staging.stderr, /Staging must not ingest Library analytics/);
+});
+
 test("Archivist is disabled by default and can be explicitly enabled", () => {
   const disabled = runConfig(
     { ARCHIVIST_ENABLED: undefined },

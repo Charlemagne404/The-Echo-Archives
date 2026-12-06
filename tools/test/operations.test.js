@@ -2225,6 +2225,13 @@ test("Ironclad restore handoff uses tools from the exact installed staging relea
   assert.match(script, /effective-config-report\.js" production/);
   assert.match(script, /effective-config-report\.js" staging/);
   assert.match(script, /production\.privacy\?\.listenerIntakePersonalRetentionDays !== 180/);
+  assert.match(script, /production_importer_copy_retention_policy_unavailable_or_disabled/);
+  assert.match(script, /production_retention_cleanup_control_unavailable_on_active_release/);
+  assert.match(script, /production_library_analytics_not_effectively_disabled/);
+  assert.match(script, /staging_library_analytics_server_gate_unavailable/);
+  assert.match(script, /effective_config_review=/);
+  assert.match(script, /staging\.analytics\?\.libraryClientAnalyticsEnabled !== false/);
+  assert.match(script, /staging\.privacy\?\.importerCopyRetentionEnabled !== false/);
   assert.match(script, /stagingIntegrations\.dataRetentionSchedulerEnabled !== false/);
   assert.match(script, /verify-ironclad-staging-transaction-recovery\.sh/);
   assert.doesNotMatch(script, /FIX_SHA=.*git -C/);
@@ -2232,6 +2239,79 @@ test("Ironclad restore handoff uses tools from the exact installed staging relea
 
   const syntax = spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
   assert.equal(syntax.status, 0, syntax.stderr);
+});
+
+test("Ironclad config gate records unsupported production policies without blocking recovery", () => {
+  const handoff = read("docs/qa/operation-ironclad-iii/PRIVILEGED-OPERATOR-HANDOFF.md");
+  const section = handoff.split("## 4. Run both real restore drills", 2)[1];
+  const shell = section.match(/```bash\n([\s\S]*?)\n```/);
+  assert.ok(shell, "guarded restore-drill command block is present");
+  const gate = shell[1].match(/\/usr\/bin\/node - "\$PRODUCTION_CONFIG_REPORT" "\$STAGING_CONFIG_REPORT" "\$PRODUCTION_SHA" "\$STAGING_SHA" <<'NODE'\n([\s\S]*?)\nNODE/);
+  assert.ok(gate, "effective config gate is present");
+
+  const productionSha = "092faa604982ffd229fe0686157c4d275818e303";
+  const stagingSha = "24518785408f029ae4aa5790c29ba3394970ee1d";
+  const production = {
+    service: "echo-archives.service",
+    environment: "production",
+    releaseCommit: productionSha,
+    configurationValid: true,
+    analytics: {
+      ingestionHardeningEnabled: true,
+      popularityEventEligibilityEnabled: false,
+      rawEventRetentionDays: 400,
+      libraryAnalyticsControlAvailable: false,
+      libraryClientAnalyticsEnabled: true,
+      libraryEventIngestionEnabled: null,
+    },
+    privacy: {
+      importerCopyRetentionPolicyAvailable: false,
+      importerCopyRetentionEnabled: null,
+      importerCopyRetentionDaysAfterExplicitClosure: null,
+      listenerIntakePersonalRetentionDays: 180,
+    },
+    community: { maintainerAuthenticationEnabled: true },
+    integrations: { dataRetentionCleanupControlAvailable: false },
+  };
+  const staging = {
+    service: "echo-archives-staging.service",
+    environment: "staging",
+    releaseCommit: stagingSha,
+    configurationValid: true,
+    analytics: {
+      publicCollectionEnabled: false,
+      popularityEventEligibilityEnabled: false,
+      libraryAnalyticsControlAvailable: false,
+      libraryClientAnalyticsEnabled: false,
+      libraryEventIngestionEnabled: null,
+    },
+    privacy: { importerCopyRetentionPolicyAvailable: true, importerCopyRetentionEnabled: false },
+    community: { turnstileEnabled: false },
+    integrations: {
+      archivistEnabled: false,
+      discordWebhookConfigured: false,
+      podcastIndexCredentialsConfigured: false,
+      importWorkerEnabled: false,
+      importDiscoveryEnabled: false,
+      dataRetentionSchedulerEnabled: false,
+    },
+  };
+  const result = spawnSync(process.execPath, [
+    "-",
+    JSON.stringify(production),
+    JSON.stringify(staging),
+    productionSha,
+    stagingSha,
+  ], { input: gate[1], encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  const review = JSON.parse(result.stdout.trim().replace(/^effective_config_review=/, ""));
+  assert.equal(review.result, "open_policy_gaps");
+  assert.deepEqual(review.productionPolicyGaps, [
+    "production_importer_copy_retention_policy_unavailable_or_disabled",
+    "production_retention_cleanup_control_unavailable_on_active_release",
+    "production_library_analytics_not_effectively_disabled",
+  ]);
+  assert.deepEqual(review.stagingPolicyGaps, ["staging_library_analytics_server_gate_unavailable"]);
 });
 
 test("Ironclad transaction recovery drill SIGKILLs only a private staging DB copy", () => {
@@ -2538,6 +2618,7 @@ test("effective configuration summary preserves retention distinctions and redac
   const report = summarizeEffectiveConfig({
     DEPLOYMENT_ENV: "production",
     PUBLIC_ANALYTICS_ENABLED: true,
+    LIBRARY_ANALYTICS_ENABLED: false,
     ANALYTICS_INGEST_HARDENING_ENABLED: true,
     POPULARITY_EVENT_ELIGIBILITY_ENABLED: false,
     ANALYTICS_RETENTION_DAYS: 400,
@@ -2575,10 +2656,26 @@ test("effective configuration summary preserves retention distinctions and redac
   ]) {
     assert.equal(serialized.includes(secret), false);
   }
+  assert.equal(report.privacy.importerCopyRetentionPolicyAvailable, true);
+  assert.equal(report.privacy.importerCopyRetentionEnabled, true);
   assert.equal(report.privacy.importerCopyRetentionDaysAfterExplicitClosure, 90);
-  assert.equal(report.privacy.listenerIntakePersonalRetentionDays, 180);
-  assert.equal(report.analytics.popularityEventEligibilityEnabled, false);
+  assert.equal(report.integrations.dataRetentionCleanupControlAvailable, true);
   assert.equal(report.integrations.dataRetentionSchedulerEnabled, true);
+  assert.equal(report.privacy.listenerIntakePersonalRetentionDays, 180);
+
+  const legacyReport = summarizeEffectiveConfig({
+    DEPLOYMENT_ENV: "production",
+    PUBLIC_ANALYTICS_ENABLED: true,
+  });
+  assert.equal(legacyReport.analytics.libraryAnalyticsControlAvailable, false);
+  assert.equal(legacyReport.analytics.libraryClientAnalyticsEnabled, true);
+  assert.equal(legacyReport.analytics.libraryEventIngestionEnabled, null);
+  assert.equal(legacyReport.privacy.importerCopyRetentionPolicyAvailable, false);
+  assert.equal(legacyReport.privacy.importerCopyRetentionEnabled, null);
+  assert.equal(legacyReport.privacy.importerCopyRetentionDaysAfterExplicitClosure, null);
+  assert.equal(legacyReport.integrations.dataRetentionCleanupControlAvailable, false);
+  assert.equal(legacyReport.integrations.dataRetentionSchedulerEnabled, null);
+  assert.equal(report.analytics.popularityEventEligibilityEnabled, false);
   const reportScript = read("deploy/effective-config-report.js");
   assert.match(reportScript, /fs\.realpathSync\("\/proc\/" \+ pid \+ "\/cwd"\)/);
   assert.match(reportScript, /path\.dirname\(releaseRoot\) !== "\/srv\/echo-archives\/releases"/);

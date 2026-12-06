@@ -94,6 +94,8 @@ const EVENT_CONTRACTS = Object.freeze({
   },
 });
 
+const LIBRARY_ANALYTICS_EVENT_NAMES = new Set(["Show Saved", "Library State Changed"]);
+
 const FORBIDDEN_PROPERTY_NAMES = new Set([
   "query",
   "search",
@@ -349,6 +351,12 @@ function isDiscoveryAnalyticsEnabled() {
   return body?.dataset?.analyticsEnabled !== "false" && root?.dataset?.analyticsEnabled !== "false";
 }
 
+function isLibraryAnalyticsEnabled() {
+  const runtimeWindow = getRuntimeWindow();
+  const body = runtimeWindow?.document?.body || (typeof document !== "undefined" ? document.body : null);
+  return body?.dataset?.libraryAnalyticsEnabled === "true";
+}
+
 function isSafeScalar(value) {
   return typeof value === "string" || typeof value === "boolean";
 }
@@ -449,6 +457,7 @@ export function trackDiscoveryEvent(eventName, props) {
   if (!isDiscoveryAnalyticsEnabled()) {
     return false;
   }
+  if (LIBRARY_ANALYTICS_EVENT_NAMES.has(eventName) && !isLibraryAnalyticsEnabled()) return false;
   const safeProps = normalizeDiscoveryProps(eventName, props);
   const { pathname } = getAnalyticsPageProps();
   if (!safeProps || !pathname) return false;
@@ -469,6 +478,9 @@ export function trackDiscoveryEvents(events) {
   if (!isDiscoveryAnalyticsEnabled() || !Array.isArray(events) || events.length === 0) return false;
   const normalized = events
     .filter((event) => event && typeof event === "object")
+    .filter((event) => (
+      !LIBRARY_ANALYTICS_EVENT_NAMES.has(String(event.eventName || "")) || isLibraryAnalyticsEnabled()
+    ))
     .map((event) => ({
       eventName: String(event.eventName || ""),
       properties: normalizeDiscoveryProps(String(event.eventName || ""), event.properties),

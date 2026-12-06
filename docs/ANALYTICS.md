@@ -64,6 +64,8 @@ Classification annotates retained events; it does not delete or rewrite raw anal
 
 `PUBLIC_ANALYTICS_ENABLED=false` disables browser collection for an isolated environment such as staging. The backend injects this setting into public HTML responses at request time, so a staging-built artifact can be promoted to production without carrying staging's disabled flag. Production should set it to `true` and provide a stable random `ANALYTICS_HMAC_SECRET` of at least 32 characters.
 
+Library save and status events (`Show Saved` and `Library State Changed`) have a separate `LIBRARY_ANALYTICS_ENABLED` control. It defaults to `false` and gates both browser emission and server ingestion, so ordinary discovery analytics can remain enabled while Library activity stays uncollected. Staging rejects this control when enabled. Older releases without the control may still collect Library events whenever public analytics is enabled; verify the active release's effective configuration before treating the policy as enforced.
+
 ## Historical boundary
 
 The migration writes `tracking_started_at` when the analytics tables are first initialized. Trends before that timestamp are not reconstructed from raw HTTP traffic. All-time headline trends therefore mean “all tracked time,” while the archive ledger uses current records already present in `rating_submissions`, `show_submissions`, published listener reviews, and helpful votes. Older rating-write events may also be removed by the existing community-retention policy; the separate analytics event retention applies to tracked events.

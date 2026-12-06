@@ -87,6 +87,7 @@ want to override defaults. When already in `backend/`, the same files are
 - `MAINTAINER_REVIEW_SESSION_TTL_HOURS`: maintainer session lifetime in hours
 - `MAINTAINER_LOGIN_WINDOW_MS`, `MAINTAINER_LOGIN_MAX`: maintainer login throttling policy
 - `PUBLIC_ANALYTICS_ENABLED`: runtime public browser collection flag. Defaults to `true`; set to `false` for staging or isolated environments
+- `LIBRARY_ANALYTICS_ENABLED`: separately controls Library save/status analytics (`Show Saved` and `Library State Changed`). Defaults to `false`; staging rejects `true`
 
 `ENABLE_TEST_ERROR_ROUTES` and `SMOKE_BROWSER` are test-only variables and must
 not be placed in a deployment environment file. Run `npm run check:config`
