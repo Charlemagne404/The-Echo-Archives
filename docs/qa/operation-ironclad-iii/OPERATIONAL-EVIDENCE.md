@@ -396,3 +396,13 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Latest read-only host state | Root is 80% used with 99,305,005,056 bytes available. The approved 75% advisory / 80% ceiling monitor reports success/0. Production is active at PID 3859; staging is active at PID 1176780; both show zero restarts. Public production health is `{"ok":true,"status":"ok"}`. No production or staging host state changed during this turn. |
 | Repository validation | Focused recovery/config/staging-verifier tests passed 3/3. Full `npm run test:tools` passed 285, skipped 1, failed 0 using a temporary dependency symlink to the installed staging release; the symlink was removed. PR #41 hosted Verify remains pending. |
 | Remaining | No fresh online backup, local restore, Restic restore, or staging transaction-failure/restart drill has yet run. The updated handoff must be fetched from merged main before operator execution. OL-04/09 remain production blockers; production promotion is still unauthorized. |
+
+## 2026-12-06 — merged staging gate and regression-suite recheck
+
+| Check | Observation |
+| --- | --- |
+| Repository | PR #41 merged as `1d0bffdbe39f052c602f8fa0084fef18999a0c3d`. The updated Section 4 handoff and staging Library-gate rehearsal are on main. At the latest check, one PR Verify run passed, the second PR Verify run remained in progress, and the post-merge main Verify run was in progress. |
+| Staging/privacy tests | On the exact merged main checkout, `npm run test:staging-isolation` passed 91/91. Coverage includes Library analytics default-off behavior, rejecting an enabled staging override, and server-side rejection of Library events. `npm run test:tools` passed 285, skipped 1, failed 0. The temporary symlink to installed staging backend dependencies was removed after both runs. |
+| Host boundary | Read-only recheck after testing: `/` at 80% with about 99.3 GB available; monitor `Result=success`, `ExecMainStatus=0`. Production PID 3859 remains on `092faa604982ffd229fe0686157c4d275818e303`; staging PID 1176780 remains on `24518785408f029ae4aa5790c29ba3394970ee1d`. Both have zero restarts; public production health remains `ok`. |
+| Recovery preflight | Local/offsite restore verifier files and the staging transaction helper are present; scheduled backup services are inactive. `sudo -n true` still reports that an interactive password is required. No fresh backup or restore drill has run, and the new Library-gate candidate has not yet been deployed to staging. |
+| Disposition | OL-03 and OL-07 remain open pending owner-run fresh backup, local/offsite restore, and transaction recovery. OL-04/09 remain production blockers. No production mutation or promotion occurred. |
