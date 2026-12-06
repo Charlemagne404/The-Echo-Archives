@@ -23,6 +23,10 @@ function summarizeEffectiveConfig(config) {
     config,
     "DATA_RETENTION_CLEANUP_ENABLED",
   );
+  const libraryAnalyticsControlAvailable = Object.prototype.hasOwnProperty.call(
+    config,
+    "LIBRARY_ANALYTICS_ENABLED",
+  );
   return {
     environment: config.DEPLOYMENT_ENV,
     configurationValid: true,
@@ -32,6 +36,13 @@ function summarizeEffectiveConfig(config) {
       popularityEventEligibilityEnabled: config.POPULARITY_EVENT_ELIGIBILITY_ENABLED,
       rawEventRetentionDays: config.ANALYTICS_RETENTION_DAYS,
       hmacSecretConfigured: isConfigured(config.ANALYTICS_HMAC_SECRET),
+      libraryAnalyticsControlAvailable,
+      libraryClientAnalyticsEnabled: libraryAnalyticsControlAvailable
+        ? config.LIBRARY_ANALYTICS_ENABLED && config.PUBLIC_ANALYTICS_ENABLED
+        : config.PUBLIC_ANALYTICS_ENABLED,
+      libraryEventIngestionEnabled: libraryAnalyticsControlAvailable
+        ? config.LIBRARY_ANALYTICS_ENABLED
+        : null,
     },
     privacy: {
       importerCopyRetentionPolicyAvailable,

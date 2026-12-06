@@ -1005,6 +1005,7 @@ if (
   staging.configurationValid !== true ||
   staging.analytics?.publicCollectionEnabled !== false ||
   staging.analytics?.popularityEventEligibilityEnabled !== false ||
+  staging.analytics?.libraryClientAnalyticsEnabled !== false ||
   staging.privacy?.importerCopyRetentionPolicyAvailable !== true ||
   staging.privacy?.importerCopyRetentionEnabled !== false ||
   staging.community?.turnstileEnabled !== false ||
@@ -1027,9 +1028,22 @@ if (
 if (production.integrations?.dataRetentionCleanupControlAvailable !== true) {
   productionPolicyGaps.push("production_retention_cleanup_control_unavailable_on_active_release");
 }
+if (
+  production.analytics?.libraryAnalyticsControlAvailable !== true ||
+  production.analytics?.libraryClientAnalyticsEnabled !== false ||
+  production.analytics?.libraryEventIngestionEnabled !== false
+) productionPolicyGaps.push("production_library_analytics_not_effectively_disabled");
+const stagingPolicyGaps = [];
+if (
+  staging.analytics?.libraryAnalyticsControlAvailable !== true ||
+  staging.analytics?.libraryEventIngestionEnabled !== false
+) stagingPolicyGaps.push("staging_library_analytics_server_gate_unavailable");
 console.log("effective_config_review=" + JSON.stringify({
-  result: productionPolicyGaps.length === 0 ? "passed" : "open_policy_gaps",
+  result: productionPolicyGaps.length === 0 && stagingPolicyGaps.length === 0
+    ? "passed"
+    : "open_policy_gaps",
   productionPolicyGaps,
+  stagingPolicyGaps,
 }));
 NODE
 assert_host_unchanged

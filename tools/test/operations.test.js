@@ -2227,7 +2227,10 @@ test("Ironclad restore handoff uses tools from the exact installed staging relea
   assert.match(script, /production\.privacy\?\.listenerIntakePersonalRetentionDays !== 180/);
   assert.match(script, /production_importer_copy_retention_policy_unavailable_or_disabled/);
   assert.match(script, /production_retention_cleanup_control_unavailable_on_active_release/);
+  assert.match(script, /production_library_analytics_not_effectively_disabled/);
+  assert.match(script, /staging_library_analytics_server_gate_unavailable/);
   assert.match(script, /effective_config_review=/);
+  assert.match(script, /staging\.analytics\?\.libraryClientAnalyticsEnabled !== false/);
   assert.match(script, /staging\.privacy\?\.importerCopyRetentionEnabled !== false/);
   assert.match(script, /stagingIntegrations\.dataRetentionSchedulerEnabled !== false/);
   assert.match(script, /verify-ironclad-staging-transaction-recovery\.sh/);
@@ -2257,6 +2260,9 @@ test("Ironclad config gate records unsupported production policies without block
       ingestionHardeningEnabled: true,
       popularityEventEligibilityEnabled: false,
       rawEventRetentionDays: 400,
+      libraryAnalyticsControlAvailable: false,
+      libraryClientAnalyticsEnabled: true,
+      libraryEventIngestionEnabled: null,
     },
     privacy: {
       importerCopyRetentionPolicyAvailable: false,
@@ -2272,7 +2278,13 @@ test("Ironclad config gate records unsupported production policies without block
     environment: "staging",
     releaseCommit: stagingSha,
     configurationValid: true,
-    analytics: { publicCollectionEnabled: false, popularityEventEligibilityEnabled: false },
+    analytics: {
+      publicCollectionEnabled: false,
+      popularityEventEligibilityEnabled: false,
+      libraryAnalyticsControlAvailable: false,
+      libraryClientAnalyticsEnabled: false,
+      libraryEventIngestionEnabled: null,
+    },
     privacy: { importerCopyRetentionPolicyAvailable: true, importerCopyRetentionEnabled: false },
     community: { turnstileEnabled: false },
     integrations: {
@@ -2297,7 +2309,9 @@ test("Ironclad config gate records unsupported production policies without block
   assert.deepEqual(review.productionPolicyGaps, [
     "production_importer_copy_retention_policy_unavailable_or_disabled",
     "production_retention_cleanup_control_unavailable_on_active_release",
+    "production_library_analytics_not_effectively_disabled",
   ]);
+  assert.deepEqual(review.stagingPolicyGaps, ["staging_library_analytics_server_gate_unavailable"]);
 });
 
 test("Ironclad transaction recovery drill SIGKILLs only a private staging DB copy", () => {
@@ -2604,6 +2618,7 @@ test("effective configuration summary preserves retention distinctions and redac
   const report = summarizeEffectiveConfig({
     DEPLOYMENT_ENV: "production",
     PUBLIC_ANALYTICS_ENABLED: true,
+    LIBRARY_ANALYTICS_ENABLED: false,
     ANALYTICS_INGEST_HARDENING_ENABLED: true,
     POPULARITY_EVENT_ELIGIBILITY_ENABLED: false,
     ANALYTICS_RETENTION_DAYS: 400,
@@ -2648,7 +2663,13 @@ test("effective configuration summary preserves retention distinctions and redac
   assert.equal(report.integrations.dataRetentionSchedulerEnabled, true);
   assert.equal(report.privacy.listenerIntakePersonalRetentionDays, 180);
 
-  const legacyReport = summarizeEffectiveConfig({ DEPLOYMENT_ENV: "production" });
+  const legacyReport = summarizeEffectiveConfig({
+    DEPLOYMENT_ENV: "production",
+    PUBLIC_ANALYTICS_ENABLED: true,
+  });
+  assert.equal(legacyReport.analytics.libraryAnalyticsControlAvailable, false);
+  assert.equal(legacyReport.analytics.libraryClientAnalyticsEnabled, true);
+  assert.equal(legacyReport.analytics.libraryEventIngestionEnabled, null);
   assert.equal(legacyReport.privacy.importerCopyRetentionPolicyAvailable, false);
   assert.equal(legacyReport.privacy.importerCopyRetentionEnabled, null);
   assert.equal(legacyReport.privacy.importerCopyRetentionDaysAfterExplicitClosure, null);

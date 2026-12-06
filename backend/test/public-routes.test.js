@@ -6,6 +6,7 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
+const Database = require("better-sqlite3");
 const { XMLParser, XMLValidator } = require("fast-xml-parser");
 const { loadCatalog, loadCollections } = require("../lib/catalog");
 const { buildCollectionPath, isIndexableCollection } = require("../lib/seo");
@@ -217,6 +218,7 @@ test("runtime page config replaces public feature and data attributes", () => {
       '<body data-analytics-enabled="stale" data-archivist-enabled="stale" data-shows-version="stale" data-collections-version="stale" data-search-index-version="stale"></body>',
       {
         publicAnalyticsEnabled,
+        libraryAnalyticsEnabled: false,
         archivistEnabled: false,
         showsVersion: "shows-current",
         collectionsVersion: "collections-current",
@@ -225,6 +227,7 @@ test("runtime page config replaces public feature and data attributes", () => {
     );
 
     assert.match(rendered, new RegExp(`data-analytics-enabled="${expectedAnalyticsValue}"`));
+    assert.match(rendered, /data-library-analytics-enabled="false"/);
     assert.match(rendered, /data-archivist-enabled="false"/);
     assert.match(rendered, /data-shows-version="shows-current"/);
     assert.match(rendered, /data-collections-version="collections-current"/);
@@ -233,13 +236,69 @@ test("runtime page config replaces public feature and data attributes", () => {
   }
 });
 
+test("analytics ingestion discards Library events when its server control is disabled", async () => {
+  const context = await startPublicRouteServer({
+    PUBLIC_ANALYTICS_ENABLED: "true",
+    LIBRARY_ANALYTICS_ENABLED: "false",
+  });
+
+  try {
+    const response = await fetch(`${context.baseUrl}/api/analytics/events/batch`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ events: [
+        {
+          eventId: "library-save-event-0001",
+          eventName: "Show Saved",
+          pagePath: "/",
+          properties: { show_id: "midnight-burger" },
+        },
+        {
+          eventId: "library-state-event-001",
+          eventName: "Library State Changed",
+          pagePath: "/",
+          properties: { show_id: "midnight-burger", library_state: "finished" },
+        },
+        {
+          eventId: "ordinary-page-event-001",
+          eventName: "Page Viewed",
+          pagePath: "/",
+          properties: { page_kind: "home" },
+        },
+      ] }),
+    });
+    assert.equal(response.status, 204);
+
+    const database = new Database(path.join(context.tempDir, "community.sqlite"), { readonly: true });
+    try {
+      const libraryEvents = database.prepare(
+        "SELECT COUNT(*) AS count FROM analytics_events WHERE event_name IN ('Show Saved', 'Library State Changed')",
+      ).get().count;
+      const pageViews = database.prepare(
+        "SELECT COUNT(*) AS count FROM analytics_events WHERE event_name = 'Page Viewed'",
+      ).get().count;
+      assert.equal(libraryEvents, 0);
+      assert.equal(pageViews, 1);
+    } finally {
+      database.close();
+    }
+  } finally {
+    await stopPublicRouteServer(context);
+  }
+});
+
 test("public HTML uses the runtime analytics flag instead of the build artifact flag", async () => {
-  const context = await startPublicRouteServer({ PUBLIC_ANALYTICS_ENABLED: "false" });
+  const context = await startPublicRouteServer({
+    PUBLIC_ANALYTICS_ENABLED: "false",
+    LIBRARY_ANALYTICS_ENABLED: "false",
+  });
 
   try {
     const response = await fetch(`${context.baseUrl}/`);
     assert.equal(response.status, 200);
-    assert.match(await response.text(), /data-analytics-enabled="false"/);
+    const html = await response.text();
+    assert.match(html, /data-analytics-enabled="false"/);
+    assert.match(html, /data-library-analytics-enabled="false"/);
   } finally {
     await stopPublicRouteServer(context);
   }

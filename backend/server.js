@@ -8,6 +8,7 @@ const { RuntimePageCache } = require("./lib/runtime-page-cache");
 const { recoverCatalogPublication, completeCatalogPublicationRecovery } = require("../tools/lib/catalog-publication-transaction");
 
 const config = require("./lib/config");
+const LIBRARY_ANALYTICS_EVENT_NAMES = new Set(["Show Saved", "Library State Changed"]);
 const { createAccessObservability } = require("./lib/access-observability");
 const { loadArchiveContext } = require("./lib/ai/archive-context");
 const { loadCatalog, loadCollections } = require("./lib/catalog");
@@ -784,6 +785,7 @@ async function startServer() {
   const applyRuntimeSiteConfig = (html, nonce = "", { publicAnalyticsEnabled = config.PUBLIC_ANALYTICS_ENABLED } = {}) => {
     const configured = injectRuntimeSiteConfig(html, {
       publicAnalyticsEnabled,
+      libraryAnalyticsEnabled: config.LIBRARY_ANALYTICS_ENABLED,
       archivistEnabled: config.ARCHIVIST_ENABLED,
       homeCardHoverExpandEnabled: config.HOME_CARD_HOVER_EXPAND_ENABLED,
       siteUrl: config.SITE_URL,
@@ -930,6 +932,13 @@ async function startServer() {
     const requestContext = getAnalyticsRequestContext(req);
     if (internal) {
       return res.status(204).end();
+    }
+
+    if (!config.LIBRARY_ANALYTICS_ENABLED) {
+      events = events.filter((event) => (
+        !event || typeof event !== "object" || !LIBRARY_ANALYTICS_EVENT_NAMES.has(event.eventName)
+      ));
+      if (!events.length) return res.status(204).end();
     }
 
     if (config.ANALYTICS_INGEST_HARDENING_ENABLED && analyticsAbuseGuard) {

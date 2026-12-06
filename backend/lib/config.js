@@ -54,6 +54,7 @@ const config = {
   ACCESS_LOG_ENABLED: accessLogEnabled,
   ACCESS_LOG_HMAC_SECRET: process.env.ACCESS_LOG_HMAC_SECRET || "",
   PUBLIC_ANALYTICS_ENABLED: parseBoolean(process.env.PUBLIC_ANALYTICS_ENABLED, true),
+  LIBRARY_ANALYTICS_ENABLED: parseBoolean(process.env.LIBRARY_ANALYTICS_ENABLED, false),
   ANALYTICS_HMAC_SECRET: analyticsHmacSecret,
   ANALYTICS_RETENTION_DAYS: parseInteger(process.env.ANALYTICS_RETENTION_DAYS, 400),
   ANALYTICS_RATE_LIMIT_WINDOW_MS: parseInteger(process.env.ANALYTICS_RATE_LIMIT_WINDOW_MS, 60000),
@@ -204,6 +205,9 @@ function validateConfig(candidate = config) {
   }
   if (candidate.IS_STAGING && candidate.DATA_RETENTION_CLEANUP_ENABLED) {
     errors.push("Staging must not run scheduled data-retention cleanup.");
+  }
+  if (candidate.IS_STAGING && candidate.LIBRARY_ANALYTICS_ENABLED) {
+    errors.push("Staging must not ingest Library analytics.");
   }
   if (candidate.IS_LIVE_PRODUCTION && !candidate.DATA_RETENTION_CLEANUP_ENABLED) {
     errors.push("Production data-retention cleanup must remain enabled.");

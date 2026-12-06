@@ -21,7 +21,7 @@ function createStorage() {
   };
 }
 
-function installAnalyticsWindow({ enabled = true, href = "https://echoarchives.net/?q=raw%20query#archive", referrer = "", bodyClass = "" } = {}) {
+function installAnalyticsWindow({ enabled = true, libraryAnalyticsEnabled = false, href = "https://echoarchives.net/?q=raw%20query#archive", referrer = "", bodyClass = "" } = {}) {
   const requests = [];
   const location = new URL(href);
   globalThis.window = {
@@ -32,7 +32,10 @@ function installAnalyticsWindow({ enabled = true, href = "https://echoarchives.n
       search: location.search,
     },
     document: {
-      body: { className: bodyClass, dataset: { analyticsEnabled: String(enabled) } },
+      body: { className: bodyClass, dataset: {
+        analyticsEnabled: String(enabled),
+        libraryAnalyticsEnabled: String(libraryAnalyticsEnabled),
+      } },
       documentElement: { dataset: {} },
       referrer,
     },
@@ -62,6 +65,25 @@ test("analytics disabled is a quiet no-op", () => {
   );
   assert.equal(analytics.trackDiscoveryPageview(), false);
   assert.equal(calls.length, 0);
+});
+
+test("Library analytics stay off while public discovery analytics remain enabled", () => {
+  const requests = installAnalyticsWindow({ enabled: true, libraryAnalyticsEnabled: false });
+
+  assert.equal(analytics.trackDiscoveryEvent("Show Saved", { show_id: "midnight-burger" }), false);
+  assert.equal(analytics.trackDiscoveryEvent("Library State Changed", {
+    show_id: "midnight-burger",
+    library_state: "finished",
+  }), false);
+  assert.equal(analytics.trackDiscoveryEvents([
+    { eventName: "Show Saved", properties: { show_id: "midnight-burger" } },
+    { eventName: "Library State Changed", properties: { show_id: "midnight-burger", library_state: "finished" } },
+    { eventName: "Page Viewed", properties: { page_kind: "home" } },
+  ]), true);
+
+  assert.equal(requests.length, 1);
+  const payload = JSON.parse(requests[0].init.body);
+  assert.deepEqual(payload.events.map(({ eventName }) => eventName), ["Page Viewed"]);
 });
 
 test("an unavailable first-party transport cannot break the caller", () => {
