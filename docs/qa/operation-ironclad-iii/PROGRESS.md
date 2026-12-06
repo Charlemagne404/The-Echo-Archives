@@ -1,15 +1,22 @@
 # Operation Ironclad III progress
 
-## Latest checkpoint — 2026-12-06 — legacy privacy gates identified; source fix validated
+## Latest checkpoint — 2026-12-06 — PR #39 merged; host recovery remains pending
+
+- PR #39 merged as `20a2a42bb008dfb2e6bccc7a3bd2ee335d493eed`; GitHub reports the required Verify checks successful. The clean remediation worktree and `origin/main` are at that merge commit.
+- A fresh read-only host check reports `/` at 79% with 100,598,988,800 bytes available. The approved monitor one-shot remains `success`/0. Production is active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859; staging is active on `24518785408f029ae4aa5790c29ba3394970ee1d`, PID 1176780. Both have zero restarts; public health is green.
+- No result from the corrected Section 4 recovery batch has been provided. This shell cannot read `/var/backups/echo-archives` or authenticate sudo noninteractively, so fresh backup, Restic inventory, and restore status remain unverified. Section 4 extraction and `bash -n` were validated from the merged commit.
+- PR #39's default-off Library analytics gate remains source-only and is not installed on either host service. Production remains NO-GO because the active release lacks the importer-copy retention control and still captures Library events. After recovery evidence, deploy the merged release to staging only and verify the gate there. Never promote production.
+
+## Earlier checkpoint — 2026-12-06 — legacy privacy gates identified; source fix validated
 
 - The owner applied the reviewed release cleanup. Five unreferenced release directories and three runtime snapshots proven redundant against the active overlay were removed; snapshots with unique mutable data were preserved. Root use is 79% with 100,973,342,720 bytes available. The approved monitor one-shot returned `Result=success`, `ExecMainStatus=0`; production PID 3859 and staging PID 1176780 remained active, and public health returned `{"ok":true,"status":"ok"}`.
 - The owner reran Section 4 from merged main `c272a72b`. It printed redacted production and staging reports, then stopped because the legacy report/guard treated a 90-day importer-copy duration as effective configuration and required the missing control to be enabled. It stopped before creating a fresh backup, listing Restic snapshots, or running either restore drill.
 - The report also showed production `PUBLIC_ANALYTICS_ENABLED=true` and popularity eligibility disabled. Read-only inspection of the active production release confirmed its Library UI emits `Show Saved` and `Library State Changed` analytics events and its analytics endpoint accepts these contracts. Popularity eligibility only affects ranking eligibility; it does not stop capture. No event rows or profile contents were queried. Production is unchanged and remains a privacy NO-GO.
 - Implemented a separate default-off `LIBRARY_ANALYTICS_ENABLED` gate for browser emission and server ingestion, and reject enabling it in staging. The corrected report distinguishes unavailable controls from enabled settings. Section 4 records production importer-retention, cleanup-control, and Library-analytics gaps, plus the old staging server-gate gap, while continuing only the separately authorized isolated backup and recovery work. These are source changes only; neither production nor host staging has this fix installed.
 - Fresh local validation passed: `npm run test:staging-isolation` **90/90**, including browser filtering, mixed-batch ingestion filtering, default-off config, legacy-config reporting, and the recovery handoff checks. `npm run build:catalog` and `npm run build:pages` passed. The temporary symlink to exact staging backend dependencies was removed. `node --check` and `git diff --check` passed.
-- Host recovery remains pending: no new online backup or real local/offsite restore has been run since the stopped Section 4 attempt; measured RPO/RTO and the real staging-DB-copy transaction failure/restart drill remain open. PR #39 contains the report and recovery-gate fix; the Library analytics changes are being added to that PR and require hosted Verify. Do not promote production.
+- Host recovery remains pending: no new online backup or real local/offsite restore has been reported since the stopped Section 4 attempt; measured RPO/RTO and the real staging-DB-copy transaction failure/restart drill remain open. PR #39 and its Library analytics gate have since merged. Do not promote production.
 
-## Latest checkpoint — 2026-12-06 — config report corrected; recovery gate not yet rerun
+## Earlier checkpoint — 2026-12-06 — config report corrected; recovery gate not yet rerun
 
 - The owner ran Section 4 from merged main `c272a72b`. It printed redacted production and staging reports, then stopped at the Node assertion because it expected a production importer-copy setting that the active release does not expose. It stopped before creating a backup or running restore drills.
 - Read-only source inspection of active production release `092faa604982ffd229fe0686157c4d275818e303` confirms it lacks both `IMPORT_SUBMISSION_COPY_RETENTION_ENABLED` and `DATA_RETENTION_CLEANUP_ENABLED`; its server starts the legacy retention worker directly. The previous report's hardcoded “90 days” was not evidence that importer-copy retention is active. The currently installed staging release has the explicit importer-copy toggle and retention-cleanup control; staging reports the importer-copy toggle disabled.
@@ -19,7 +26,7 @@
 - PR #39 is being prepared from clean worktree `/tmp/echo-archives-runtime-importfix-20261204`. Hosted Verify and merge remain pending. Recovery evidence remains open; production remains NO-GO. Do not promote production.
 
 
-## Latest checkpoint — 2026-12-05 22:05 CET — restore handoff merged; migration and overlay checks passed
+## Earlier checkpoint — 2026-12-05 22:05 CET — restore handoff merged; migration and overlay checks passed
 
 - PR #37 merged as `a49532ac76737edc3c58053a60e3f504077c5f0b`; hosted Verify passed on its exact head. It corrects the recovery handoff to use the exact installed staging release and guards backup/restore work against disk, monitor, service, release-pointer, and production-health changes.
 - Read-only host recheck: production remained active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859; staging remained active on `24518785408f029ae4aa5790c29ba3394970ee1d`, PID 1176780. Public health passed, root usage was 79% with about 94 GiB free, the disk monitor result was success/0, and both backup timers were active. Production was not changed.
@@ -28,7 +35,7 @@
 - `npm run test:staging-isolation` on the clean remediation checkout ran 42 passing tests and 4 environment failures because that checkout has no backend dependencies (`better-sqlite3` and `express`). The relevant staging/resume, handoff syntax, and eight-production-only-show fixture tests passed; hosted Verify passed on the merged PR head.
 - Remaining: owner-run Section 4 fresh online backup plus local and Restic restore drills; and a deliberate transaction-failure/restart drill using an isolated copy of the real staging database. The synthetic runtime-overlay preservation gate passed. The 75% advisory target is unmet; the approved 80% monitor ceiling is green. Do not promote production.
 
-## Latest checkpoint — 2026-12-05 20:53 CET — disk monitor green; staging rollback and redeploy passed
+## Earlier checkpoint — 2026-12-05 20:53 CET — disk monitor green; staging rollback and redeploy passed
 
 - The owner ran the reviewed safe cleanup. It removed five unreferenced release directories and three production runtime snapshots whose mutable contents matched the active overlay. It preserved inactive runtime snapshots with unique mutable data. Root usage fell from 81% to 79%, with 100,973,342,720 bytes available; `echo-archives-local-monitor.service` completed with `Result=success`, `ExecMainStatus=0`. Production PID 3859 and staging PID 1176780 did not change.
 - The owner completed the staging rollback/redeploy rehearsal for `24518785408f029ae4aa5790c29ba3394970ee1d`. The prior staging candidate was `013bf5b9703edf8617ca1d9e62e94c8a360ce449`; startup-to-health measured 2,566 ms after rollback and 2,544 ms after redeploy. The final candidate passed 276 smoke checks and 1,082 crawl checks with zero errors; three crawl warnings were the configured per-route reference caps. Final staging DB integrity was `ok`, foreign-key violations were zero, mode was `0640`, owner/group matched, and it contained 752 podcasts. Staging had zero automatic restarts. Production remained on `092faa604982ffd229fe0686157c4d275818e303`; public health stayed green.
@@ -42,7 +49,7 @@
 - The block stopped before production/staging pointer checks, deployment, restart, or network changes. No staging deployment occurred. The host therefore remained on the previously reported staging candidate; production was untouched.
 - Corrected the handoff preflight to check that the policy helper exists and that the verifier calls it and owns the loopback-interface comparison. Added a regression test that checks these source paths in the extracted block.
 
-## Latest checkpoint — 2026-12-04 23:33 UTC
+## Earlier checkpoint — 2026-12-04 23:33 UTC
 
 - After PR #30 merged as `f7824dd9f3eaabbd8447830dc734056498ec52e6`, the owner redeployed that commit to host staging. It reached health in 2,536 ms and passed 276 smoke checks with 0 errors, including MCP, foreign-Origin rejection, and isolated API writes.
 - The corrected isolation probe now passed effective configuration, production filesystem fences, staging-state create/remove, loopback-only interfaces, production-process invisibility, production-port blocking, and external connectivity checks. It failed only on IPv6 default-route classification. The current network namespace exposes only `lo`; the route parser was treating a `::/0` loopback route as an egress route and skipped the first IPv6 row even though that file has no header.
@@ -50,7 +57,7 @@
 - Local focused tests passed 2/2; Node and shell syntax checks and `git diff --check` passed. This worktree is based on merged main `f7824dd9…`; the corrected route check is not yet hosted-verified or deployed. The current host staging candidate is `f7824dd9f3eaabbd8447830dc734056498ec52e6`; production remains on `092faa604982ffd229fe0686157c4d275818e303` per the successful checks in the owner's handoff.
 - Next: pass hosted Verify, merge the route parser correction, then use the updated handoff to redeploy only staging and rerun isolation, crawl smoke, and DB checks. Migration/database metrics, restart, overlay, rollback, and real backup restore drills remain open.
 
-## Latest checkpoint — 2026-12-04 22:23 UTC
+## Earlier checkpoint — 2026-12-04 22:23 UTC
 
 - The owner ran the merged stateless MCP retry. Staging release `7f8388745b85c2b06d94cf58499a1d258fa4f077` deployed, reached health in 2,545 ms, and passed 276 smoke checks with 0 errors, including MCP discovery/tools/read-only overview, foreign-Origin rejection, isolated rating writes/removal, and isolated submission write. Three crawl-reference checks reported bounded warnings.
 - The separate effective-identity isolation verifier returned `ok=false` after reporting two `ENOENT` errors for `/proc/net/route` and `/proc/net/ipv6_route`, plus a non-writable staging state directory. The same probe confirmed only loopback in the network namespace, hidden production process, blocked production ports 3010/4010, and blocked external connectivity. The failures came from the transient probe's `ProcSubset=pid`/read-only mount configuration: `/proc/net` is hidden by the subset, and the probe did not inherit staging's explicit writable state mount. The application service had already passed isolated write APIs.

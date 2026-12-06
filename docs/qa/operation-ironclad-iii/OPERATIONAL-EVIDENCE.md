@@ -374,3 +374,13 @@ The privileged handoff now includes a root-only aggregate lsof query filtered to
 | Source remediation | Added default-off `LIBRARY_ANALYTICS_ENABLED` gating to browser emission and server ingestion; staging configuration rejects enabling it. The report distinguishes unavailable controls from effective values, and Section 4 records production policy gaps while allowing authorized isolated recovery to continue. Tests verify default-off behavior, mixed-batch filtering, server-side rejection, report behavior, and shell preflight. This code is not installed on production or staging. |
 | Validation | `npm run test:staging-isolation` passed 90/90. `npm run build:catalog`, `npm run build:pages`, JS syntax checks, extracted Section 4 shell syntax, and `git diff --check` passed. A temporary link to installed staging dependencies was removed afterward. Hosted Verify remains pending for the updated PR. |
 | Remaining | No fresh online backup, local restore, Restic restore, or staging DB-copy transaction failure/restart drill has yet run. OL-04 and OL-09 remain production blockers. No production configuration, data, service, or release pointer changed. |
+
+
+## 2026-12-06 — PR #39 merged; recovery batch still awaits owner execution
+
+| Check | Observation |
+| --- | --- |
+| Repository | PR #39 merged as `20a2a42bb008dfb2e6bccc7a3bd2ee335d493eed`; GitHub reports the required Verify checks successful. The clean remediation worktree and fetched `origin/main` match this commit. |
+| Host recheck | Production active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859, zero restarts. Staging active on `24518785408f029ae4aa5790c29ba3394970ee1d`, PID 1176780, zero restarts. Public health returned `{"ok":true,"status":"ok"}`. Root usage is 79%, with 100,598,988,800 bytes available; monitor result is success/0. |
+| Recovery execution | No corrected Section 4 execution output is available. `sudo -n true` failed because interactive authentication is required, and the protected backup directory is unreadable from this session. The extracted block from the merged worktree passed required-marker validation and `bash -n`; this verifies syntax only, not host backup or restore behavior. |
+| Production boundary | No production service, release pointer, database, configuration, catalogue, or public network state changed. The Library gate is merged source but remains uninstalled on both host services. OL-03 recovery and OL-04/OL-09 production blockers remain open. |

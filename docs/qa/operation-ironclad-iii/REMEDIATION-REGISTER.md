@@ -4,7 +4,7 @@ Source backlog: [Operation Launch issue register](../operation-launch/ISSUE-REGI
 
 ### Current host snapshot — 2026-12-06
 
-The latest owner-run cleanup left `/` at 79% with 100,973,342,720 bytes available. The 75% advisory / 80% ceiling monitor returned `Result=success`, `ExecMainStatus=0`. Production remains active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859, and staging remains active on `24518785408f029ae4aa5790c29ba3394970ee1d`, PID 1176780; both show zero restarts. Public production health returned `{"ok":true,"status":"ok"}`. `sudo -n` still requires the owner's interactive password. The latest Section 4 attempt stopped before fresh-backup creation or restore work; the 2026-12-04 backup remains outside the six-hour drill window.
+The latest read-only check on 2026-12-06 reports `/` at 79% with 100,598,988,800 bytes available. The 75% advisory / 80% ceiling monitor returned `Result=success`, `ExecMainStatus=0`. Production remains active on `092faa604982ffd229fe0686157c4d275818e303`, PID 3859, and staging remains active on `24518785408f029ae4aa5790c29ba3394970ee1d`, PID 1176780; both show zero restarts. Public production health returned `{"ok":true,"status":"ok"}`. `sudo -n` still requires the owner's interactive password. The last executed Section 4 attempt stopped before fresh-backup creation or restore work; no result from the corrected batch is available. PR #39 merged as `20a2a42bb008dfb2e6bccc7a3bd2ee335d493eed` with hosted Verify green. The 2026-12-04 backup remains outside the six-hour drill window.
 
 ### Current host snapshot — 2026-12-05 22:05 CET
 
