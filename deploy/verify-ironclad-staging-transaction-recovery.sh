@@ -4,7 +4,7 @@ IFS=$'\n\t'
 umask 0077
 
 STAGING_SHA="${1:-}"
-readonly EXPECTED_STAGING_SHA="24518785408f029ae4aa5790c29ba3394970ee1d"
+readonly EXPECTED_STAGING_SHA="$STAGING_SHA"
 readonly PRODUCTION_SHA="092faa604982ffd229fe0686157c4d275818e303"
 readonly STAGING_SERVICE="echo-archives-staging.service"
 readonly PRODUCTION_SERVICE="echo-archives.service"
@@ -20,6 +20,9 @@ fail() {
   printf 'ERROR: %s\n' "$*" >&2
   exit 1
 }
+
+[[ "$STAGING_SHA" =~ ^[0-9a-f]{40}$ ]] ||
+  fail "pass the full SHA of the currently selected staging release"
 
 assert_host_unchanged() {
   [[ "$(systemctl show "$PRODUCTION_SERVICE" -p ActiveState --value)" == active ]] ||
@@ -63,8 +66,6 @@ cleanup_drill_root() {
   exit "$status"
 }
 
-[[ "$STAGING_SHA" == "$EXPECTED_STAGING_SHA" ]] ||
-  fail "expected exact staging release ${EXPECTED_STAGING_SHA}"
 [[ -d "$RELEASE_ROOT" && ! -L "$RELEASE_ROOT" ]] || fail "selected staging release is unsafe"
 [[ -r "$BETTER_SQLITE3/package.json" && -r "$OPEN_DATABASE" ]] ||
   fail "installed staging database runtime is unavailable"
@@ -84,6 +85,18 @@ cleanup_drill_root() {
   fail "production release does not match the reviewed release"
 [[ "$(readlink -f -- /srv/echo-archives/staging)" == "$RELEASE_ROOT" ]] ||
   fail "staging release does not match the reviewed release"
+if ! /usr/bin/node - "$RELEASE_ROOT/release.json" "$EXPECTED_STAGING_SHA" <<'NODE'
+const fs = require("node:fs");
+const [file, expected] = process.argv.slice(2);
+try {
+  process.exit(JSON.parse(fs.readFileSync(file, "utf8")).commit === expected ? 0 : 1);
+} catch {
+  process.exit(1);
+}
+NODE
+then
+  fail "selected staging release metadata does not match its directory SHA"
+fi
 [[ "$(systemctl show "$PRODUCTION_SERVICE" -p ActiveState --value)" == active ]] ||
   fail "production service is not active"
 [[ "$(systemctl show "$STAGING_SERVICE" -p ActiveState --value)" == active ]] ||

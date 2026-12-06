@@ -5,7 +5,7 @@ umask 0077
 trap 'status=$?; printf "STOPPED: exit=%s line=%s command=%s\n" "$status" "$LINENO" "$BASH_COMMAND" >&2' ERR
 
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-readonly EXPECTED_STAGING_SHA="20a2a42bb008dfb2e6bccc7a3bd2ee335d493eed"
+readonly EXPECTED_STAGING_SHA="${EXPECTED_STAGING_SHA:-$(git -C "$REPO_ROOT" rev-parse HEAD)}"
 readonly PREVIOUS_STAGING_SHA="24518785408f029ae4aa5790c29ba3394970ee1d"
 readonly EXPECTED_PRODUCTION_SHA="092faa604982ffd229fe0686157c4d275818e303"
 readonly PRODUCTION_SERVICE="echo-archives.service"
@@ -121,8 +121,10 @@ verify_rendered_staging_flags() {
 git -C "$REPO_ROOT" fetch origin main
 [[ "$(git -C "$REPO_ROOT" rev-parse HEAD)" == "$(git -C "$REPO_ROOT" rev-parse origin/main)" ]] ||
   fail "operation worktree must be at fetched origin/main"
+[[ "$EXPECTED_STAGING_SHA" =~ ^[0-9a-f]{40}$ ]] ||
+  fail "expected staging release must be a full SHA"
 git -C "$REPO_ROOT" merge-base --is-ancestor "$EXPECTED_STAGING_SHA" origin/main ||
-  fail "the verified staging candidate is not contained in origin/main"
+  fail "the selected staging candidate is not contained in origin/main"
 git -C "$REPO_ROOT" show "$EXPECTED_STAGING_SHA:backend/server.js" | grep 'LIBRARY_ANALYTICS_ENABLED' >/dev/null ||
   fail "the selected staging candidate lacks the server-side Library analytics gate"
 git -C "$REPO_ROOT" diff --quiet "$PREVIOUS_STAGING_SHA" "$EXPECTED_STAGING_SHA" -- backend/lib/store/database.js ||

@@ -46,8 +46,7 @@ APP_RELEASE_ROOT="/srv/echo-archives/releases/${RELEASE_SHA}"
 [[ -f "${APP_RELEASE_ROOT}/deploy/run-isolated-restored-application.sh" &&
   ! -L "${APP_RELEASE_ROOT}/deploy/run-isolated-restored-application.sh" ]] ||
   fail "selected release isolated application runner is missing or unsafe"
-/usr/bin/node - "${APP_RELEASE_ROOT}/release.json" "${RELEASE_SHA}" <<'NODE' ||
-  fail "selected release metadata does not match the requested full SHA"
+if ! /usr/bin/node - "${APP_RELEASE_ROOT}/release.json" "${RELEASE_SHA}" <<'NODE'
 const fs = require("node:fs");
 const [file, expected] = process.argv.slice(2);
 try {
@@ -56,6 +55,9 @@ try {
   process.exit(1);
 }
 NODE
+then
+  fail "selected release metadata does not match the requested full SHA"
+fi
 
 [[ -d /var/lib/echo-archives-monitoring && ! -L /var/lib/echo-archives-monitoring ]] ||
   fail "protected monitoring state directory is unavailable"

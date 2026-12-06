@@ -24,8 +24,7 @@ fail() {
 readonly APP_RELEASE_ROOT="${DEPLOY_ROOT}/releases/${RELEASE_SHA}"
 readonly WORKFLOW="${APP_RELEASE_ROOT}/deploy/offsite-backup-workflow.js"
 [[ -f "${WORKFLOW}" && ! -L "${WORKFLOW}" ]] || fail "Off-site workflow helper is unavailable."
-/usr/bin/node - "${APP_RELEASE_ROOT}/release.json" "${RELEASE_SHA}" <<'NODE' ||
-  fail "Selected release metadata does not match the requested full SHA."
+if ! /usr/bin/node - "${APP_RELEASE_ROOT}/release.json" "${RELEASE_SHA}" <<'NODE'
 const fs = require("node:fs");
 const [file, expected] = process.argv.slice(2);
 try {
@@ -34,6 +33,9 @@ try {
   process.exit(1);
 }
 NODE
+then
+  fail "Selected release metadata does not match the requested full SHA."
+fi
 
 [[ -f "${ENV_FILE}" && ! -L "${ENV_FILE}" ]] || fail "Protected Restic environment is unavailable."
 [[ "$(stat -c '%U:%G %a' "${ENV_FILE}")" == "root:root 600" ]] ||
