@@ -67,7 +67,6 @@ if (
   report.releaseCommit !== expectedSha ||
   report.configurationValid !== true ||
   report.analytics?.publicCollectionEnabled !== false ||
-  report.analytics?.ingestionHardeningEnabled !== true ||
   report.analytics?.popularityEventEligibilityEnabled !== false ||
   report.analytics?.libraryAnalyticsControlAvailable !== true ||
   report.analytics?.libraryClientAnalyticsEnabled !== false ||

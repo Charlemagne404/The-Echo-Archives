@@ -2332,6 +2332,8 @@ test("Ironclad staging Library-gate rehearsal stays on staging and verifies effe
   assert.match(script, /\/deploy\/echo" verify-staging-isolation/);
   assert.match(script, /\/deploy\/echo" smoke --crawl/);
   assert.match(script, /effective-config-report\.js" staging/);
+  assert.doesNotMatch(script, /report\.analytics\?\.ingestionHardeningEnabled !== true/,
+    "staging acceptance is based on disabled analytics ingestion and isolation, not the production hardening mode");
   assert.match(script, /libraryAnalyticsControlAvailable !== true/);
   assert.match(script, /libraryClientAnalyticsEnabled !== false/);
   assert.match(script, /libraryEventIngestionEnabled !== false/);
