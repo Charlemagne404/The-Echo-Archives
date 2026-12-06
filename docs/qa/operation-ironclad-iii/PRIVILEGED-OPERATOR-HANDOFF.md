@@ -921,10 +921,13 @@ check has changed. Approved privacy-policy gaps are recorded in the output and
 do not block isolated recovery evidence. The active production release may
 predate the 90-day importer-copy control; in that case, the report must show
 the policy as unavailable, and production remains a no-go until a separately
-authorized release implements it. Existing backups and Restic snapshots are
-preserved. The selected offsite row is the newest snapshot whose host,
-database, and archive-stat file checks all pass; the inventory helper emits no
-paths, hostnames, or secrets.
+authorized release implements it. The isolated legacy staging unit may also
+lack an explicit importer-copy environment setting; that is recorded as a
+staging policy gap when its import worker, discovery, and retention scheduler
+are disabled. An explicitly enabled staging importer-copy control still stops
+the drill. Existing backups and Restic snapshots are preserved. The selected
+offsite row is the newest snapshot whose host, database, and archive-stat file
+checks all pass; the inventory helper emits no paths, hostnames, or secrets.
 The production and staging config reports include service/release identity and
 redacted settings only, never secret values. The transaction drill kills a writer only
 inside a temporary SQLite backup of staging; it does not restart the live
@@ -1005,8 +1008,8 @@ if (
   staging.configurationValid !== true ||
   staging.analytics?.publicCollectionEnabled !== false ||
   staging.analytics?.popularityEventEligibilityEnabled !== false ||
-  staging.privacy?.importerCopyRetentionPolicyAvailable !== true ||
-  staging.privacy?.importerCopyRetentionEnabled !== false ||
+  (staging.privacy?.importerCopyRetentionPolicyAvailable === true &&
+    staging.privacy?.importerCopyRetentionEnabled !== false) ||
   staging.community?.turnstileEnabled !== false ||
   stagingIntegrations.archivistEnabled !== false ||
   stagingIntegrations.discordWebhookConfigured !== false ||
@@ -1033,6 +1036,9 @@ if (
   production.analytics?.libraryEventIngestionEnabled !== false
 ) productionPolicyGaps.push("production_library_analytics_not_effectively_disabled");
 const stagingPolicyGaps = [];
+if (staging.privacy?.importerCopyRetentionPolicyAvailable !== true) {
+  stagingPolicyGaps.push("staging_importer_copy_retention_policy_unavailable_on_legacy_unit");
+}
 if (
   staging.analytics?.libraryAnalyticsControlAvailable !== true ||
   staging.analytics?.libraryEventIngestionEnabled !== false

@@ -2228,11 +2228,14 @@ test("Ironclad restore handoff uses tools from the exact installed staging relea
   assert.match(script, /production_importer_copy_retention_policy_unavailable_or_disabled/);
   assert.match(script, /production_retention_cleanup_control_unavailable_on_active_release/);
   assert.match(script, /production_library_analytics_not_effectively_disabled/);
+  assert.match(script, /staging_importer_copy_retention_policy_unavailable_on_legacy_unit/);
   assert.match(script, /staging_library_analytics_server_gate_unavailable/);
   assert.match(script, /effective_config_review=/);
   assert.doesNotMatch(script, /staging\.analytics\?\.libraryClientAnalyticsEnabled !== false/,
     "a staging release without the new Library gate is recorded as a policy gap and can still supply recovery evidence");
-  assert.match(script, /staging\.privacy\?\.importerCopyRetentionEnabled !== false/);
+  assert.doesNotMatch(script, /staging\.privacy\?\.importerCopyRetentionPolicyAvailable !== true \|\|/,
+    "an unavailable importer-retention control on the isolated legacy staging unit is reported as a gap");
+  assert.match(script, /staging\.privacy\?\.importerCopyRetentionPolicyAvailable === true/);
   assert.match(script, /stagingIntegrations\.dataRetentionSchedulerEnabled !== false/);
   assert.match(script, /verify-ironclad-staging-transaction-recovery\.sh/);
   assert.doesNotMatch(script, /FIX_SHA=.*git -C/);
@@ -2293,7 +2296,7 @@ test("Ironclad config gate records unsupported production policies without block
       libraryClientAnalyticsEnabled: false,
       libraryEventIngestionEnabled: null,
     },
-    privacy: { importerCopyRetentionPolicyAvailable: true, importerCopyRetentionEnabled: false },
+    privacy: { importerCopyRetentionPolicyAvailable: false, importerCopyRetentionEnabled: null },
     community: { turnstileEnabled: false },
     integrations: {
       archivistEnabled: false,
@@ -2319,7 +2322,23 @@ test("Ironclad config gate records unsupported production policies without block
     "production_retention_cleanup_control_unavailable_on_active_release",
     "production_library_analytics_not_effectively_disabled",
   ]);
-  assert.deepEqual(review.stagingPolicyGaps, ["staging_library_analytics_server_gate_unavailable"]);
+  assert.deepEqual(review.stagingPolicyGaps, [
+    "staging_importer_copy_retention_policy_unavailable_on_legacy_unit",
+    "staging_library_analytics_server_gate_unavailable",
+  ]);
+
+  const enabledStaging = {
+    ...staging,
+    privacy: { importerCopyRetentionPolicyAvailable: true, importerCopyRetentionEnabled: true },
+  };
+  const rejected = spawnSync(process.execPath, [
+    "-",
+    JSON.stringify(production),
+    JSON.stringify(enabledStaging),
+    productionSha,
+    stagingSha,
+  ], { input: gate[1], encoding: "utf8" });
+  assert.equal(rejected.status, 1, "an explicitly enabled staging importer retention control remains a hard stop");
 });
 
 test("Ironclad staging Library-gate rehearsal stays on staging and verifies effective plus rendered policy", () => {

@@ -1,5 +1,11 @@
 # Operation Ironclad III progress
 
+## Latest checkpoint — 2026-12-06 — stale recovery batch diagnosed; staging policy gate corrected
+
+- The owner-provided Section 4 output shows the wrapper extracted the handoff before the embedded fetch. The batch then checked out `c272a72b` and stopped at that older production importer-retention assertion after printing redacted effective-config reports. It stopped before fresh-backup creation, Restic inventory, or restore work; no application data or service state was changed by the failed preflight.
+- Current merged main is `f049a1c133892d2f4a2e7ded2aedaa4dd3040faf` (PR #42); PRs #41 and #42 and their hosted Verify runs are complete. Reviewing that handoff found a second issue: its hard gate required an explicit importer-copy environment variable on the legacy staging unit, although staging import worker, discovery, and retention scheduler are disabled. The handoff now records an unavailable staging control as a policy gap and continues isolated recovery; an explicitly enabled control remains a hard stop.
+- Focused regression tests for the extracted Section 4 guard passed 2/2. This correction is being committed for normal PR verification. Do not retry until it is merged; then fetch the exact merged main revision before extracting the command block. Fresh backup, Restic restore, local restore, and staging-copy transaction recovery remain pending. Production remains online and must not be promoted.
+
 ## Latest checkpoint — 2026-12-06 — PR #39 merged; host recovery remains pending
 
 - PR #39 merged as `20a2a42bb008dfb2e6bccc7a3bd2ee335d493eed`; GitHub reports the required Verify checks successful. The clean remediation worktree and `origin/main` are at that merge commit.
