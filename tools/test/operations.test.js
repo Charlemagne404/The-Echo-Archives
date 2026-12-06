@@ -2230,12 +2230,20 @@ test("Ironclad restore handoff uses tools from the exact installed staging relea
   assert.match(script, /production_library_analytics_not_effectively_disabled/);
   assert.match(script, /staging_library_analytics_server_gate_unavailable/);
   assert.match(script, /effective_config_review=/);
-  assert.match(script, /staging\.analytics\?\.libraryClientAnalyticsEnabled !== false/);
+  assert.doesNotMatch(script, /staging\.analytics\?\.libraryClientAnalyticsEnabled !== false/,
+    "a staging release without the new Library gate is recorded as a policy gap and can still supply recovery evidence");
   assert.match(script, /staging\.privacy\?\.importerCopyRetentionEnabled !== false/);
   assert.match(script, /stagingIntegrations\.dataRetentionSchedulerEnabled !== false/);
   assert.match(script, /verify-ironclad-staging-transaction-recovery\.sh/);
   assert.doesNotMatch(script, /FIX_SHA=.*git -C/);
   assert.doesNotMatch(script, /\$REPO\/deploy\/verify-echo-archives-(?:local|offsite)-restore\.sh/);
+
+  const noOffsite = script.indexOf("offsite_restore=not-run; no complete same-host Restic snapshot was verified");
+  const transactionRecovery = script.indexOf("verify-ironclad-staging-transaction-recovery.sh");
+  assert.ok(noOffsite >= 0 && transactionRecovery > noOffsite,
+    "staging transaction recovery still runs if no complete Restic snapshot is available");
+  assert.doesNotMatch(script.slice(noOffsite, transactionRecovery), /exit 1/);
+  assert.match(script, /recovery_drills=partial local_restore=passed transaction_recovery=passed offsite_restore=/);
 
   const syntax = spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
   assert.equal(syntax.status, 0, syntax.stderr);
@@ -2312,6 +2320,43 @@ test("Ironclad config gate records unsupported production policies without block
     "production_library_analytics_not_effectively_disabled",
   ]);
   assert.deepEqual(review.stagingPolicyGaps, ["staging_library_analytics_server_gate_unavailable"]);
+});
+
+test("Ironclad staging Library-gate rehearsal stays on staging and verifies effective plus rendered policy", () => {
+  const script = read("deploy/verify-ironclad-staging-library-gate.sh");
+  assert.match(script, /EXPECTED_STAGING_SHA="20a2a42bb008dfb2e6bccc7a3bd2ee335d493eed"/);
+  assert.match(script, /PREVIOUS_STAGING_SHA="24518785408f029ae4aa5790c29ba3394970ee1d"/);
+  assert.match(script, /EXPECTED_PRODUCTION_SHA="092faa604982ffd229fe0686157c4d275818e303"/);
+  assert.match(script, /RUN_STAGING_SMOKE=true .*\/deploy\/echo" staging /);
+  assert.match(script, /\/deploy\/echo" staging-rollback /);
+  assert.match(script, /\/deploy\/echo" verify-staging-isolation/);
+  assert.match(script, /\/deploy\/echo" smoke --crawl/);
+  assert.match(script, /effective-config-report\.js" staging/);
+  assert.doesNotMatch(script, /report\.analytics\?\.ingestionHardeningEnabled !== true/,
+    "staging acceptance is based on disabled analytics ingestion and isolation, not the production hardening mode");
+  assert.match(script, /libraryAnalyticsControlAvailable !== true/);
+  assert.match(script, /libraryClientAnalyticsEnabled !== false/);
+  assert.match(script, /libraryEventIngestionEnabled !== false/);
+  assert.match(script, /importerCopyRetentionDaysAfterExplicitClosure !== 90/);
+  assert.match(script, /data-library-analytics-enabled/);
+  assert.match(script, /verify-ironclad-staging-resume\.sh/);
+  assert.match(script, /test:database-migrations/);
+  assert.match(script, /database_growth_bytes/);
+  assert.match(script, /NRestarts --value/);
+  assert.match(script, /MemoryCurrent -p MemoryPeak/);
+  assert.doesNotMatch(script, /\/deploy\/echo" (?:deploy|promote|rollback)(?:\s|\")/);
+  assert.doesNotMatch(script, /systemctl (?:stop|start|restart) echo-archives\.service/);
+
+  const handoff = read("docs/qa/operation-ironclad-iii/PRIVILEGED-OPERATOR-HANDOFF.md");
+  const section = handoff.split("## 5. Install and verify the Library analytics gate on host staging", 2)[1];
+  assert.ok(section, "staging privacy-gate section is present");
+  const match = section.match(/```bash\n([\s\S]*?)\n```/);
+  assert.ok(match, "staging privacy-gate command is present");
+  assert.match(match[1], /verify-ironclad-staging-library-gate\.sh/);
+  assert.match(match[1], /bash -n/);
+
+  const syntax = spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
+  assert.equal(syntax.status, 0, syntax.stderr);
 });
 
 test("Ironclad transaction recovery drill SIGKILLs only a private staging DB copy", () => {

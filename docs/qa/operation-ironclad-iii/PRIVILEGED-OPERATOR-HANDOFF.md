@@ -1005,7 +1005,6 @@ if (
   staging.configurationValid !== true ||
   staging.analytics?.publicCollectionEnabled !== false ||
   staging.analytics?.popularityEventEligibilityEnabled !== false ||
-  staging.analytics?.libraryClientAnalyticsEnabled !== false ||
   staging.privacy?.importerCopyRetentionPolicyAvailable !== true ||
   staging.privacy?.importerCopyRetentionEnabled !== false ||
   staging.community?.turnstileEnabled !== false ||
@@ -1084,22 +1083,34 @@ fi
 sudo "$RESTORE_RELEASE/deploy/verify-echo-archives-local-restore.sh" "$BACKUP" "$STAGING_SHA"
 assert_host_unchanged
 
+OFFSITE_RESULT=not-run
 if [[ -z "$OFFSITE_ROW" ]]; then
-  printf 'offsite_restore=not-run; no complete same-host Restic snapshot was verified\n' >&2
-  exit 1
+  printf 'offsite_restore=not-run; no complete same-host Restic snapshot was verified; continuing independent staging transaction recovery\n' >&2
+else
+  SNAPSHOT_ID="$(cut -f 1 <<<"$OFFSITE_ROW")"
+  SNAPSHOT_TIME="$(cut -f 2 <<<"$OFFSITE_ROW")"
+  SNAPSHOT_EPOCH="$(date --date="$SNAPSHOT_TIME" +%s)"
+  NOW_EPOCH="$(date +%s)"
+  (( SNAPSHOT_EPOCH <= NOW_EPOCH ))
+  printf 'selected_offsite_snapshot=%s\n' "$OFFSITE_ROW"
+  printf 'offsite_rpo_seconds=%s\n' "$((NOW_EPOCH - SNAPSHOT_EPOCH))"
+  if sudo "$RESTORE_RELEASE/deploy/verify-echo-archives-offsite-restore.sh" "$SNAPSHOT_ID" "$STAGING_SHA"; then
+    OFFSITE_RESULT=passed
+  else
+    OFFSITE_EXIT=$?
+    OFFSITE_RESULT=failed
+    printf 'offsite_restore=failed exit=%s; continuing independent staging transaction recovery\n' "$OFFSITE_EXIT" >&2
+  fi
+  assert_host_unchanged
 fi
-SNAPSHOT_ID="$(cut -f 1 <<<"$OFFSITE_ROW")"
-SNAPSHOT_TIME="$(cut -f 2 <<<"$OFFSITE_ROW")"
-SNAPSHOT_EPOCH="$(date --date="$SNAPSHOT_TIME" +%s)"
-NOW_EPOCH="$(date +%s)"
-(( SNAPSHOT_EPOCH <= NOW_EPOCH ))
-printf 'selected_offsite_snapshot=%s\n' "$OFFSITE_ROW"
-printf 'offsite_rpo_seconds=%s\n' "$((NOW_EPOCH - SNAPSHOT_EPOCH))"
-sudo "$RESTORE_RELEASE/deploy/verify-echo-archives-offsite-restore.sh" "$SNAPSHOT_ID" "$STAGING_SHA"
-assert_host_unchanged
 sudo "$REPO/deploy/verify-ironclad-staging-transaction-recovery.sh" "$STAGING_SHA"
 assert_host_unchanged
 systemctl show "$STAGING" -p MainPID -p NRestarts -p MemoryCurrent -p MemoryPeak
+if [[ "$OFFSITE_RESULT" != passed ]]; then
+  printf 'recovery_drills=partial local_restore=passed transaction_recovery=passed offsite_restore=%s production_pid=%s staging_pid=%s\n' \
+    "$OFFSITE_RESULT" "$PRODUCTION_PID" "$STAGING_PID" >&2
+  exit 1
+fi
 printf 'recovery_drills=passed production_pid=%s staging_pid=%s\n' "$PRODUCTION_PID" "$STAGING_PID"
 )
 ```
@@ -1122,7 +1133,41 @@ database size before/after, two idempotent application-database opens, and
 their migration-lock durations. The final systemd read reports staging
 current/peak memory and restart count.
 Report freshness gaps or any failed check as open; do not infer offsite success
-from the latest backup job alone.
+from the latest backup job alone. If Restic inventory or restore is unavailable
+or fails, the batch records that offsite gap, still runs the independent staging
+transaction drill, prints `recovery_drills=partial`, and returns nonzero.
+
+## 5. Install and verify the Library analytics gate on host staging
+
+Run after Section 4 completes its local restore and staging transaction drills.
+If its only remaining gap is `offsite_restore=not-run` or `offsite_restore=failed`,
+record that blocker and continue with this independent staging-only rehearsal.
+Do not continue if the local restore, staging transaction, service, production
+health, or disk guards fail. The rehearsal deploys the merged candidate,
+confirms the effective configuration
+and rendered browser flags, runs isolation plus API/browser/MCP/crawl checks,
+checks the database and migration metrics, rolls staging back to the known
+previous release, and redeploys the candidate. It will stop if production PID,
+release pointer, health, disk monitor, or disk headroom changes. Production
+checks are read-only; all deployment, restart, migration, database tests, and
+namespace probes target staging.
+
+```bash
+(
+set -Eeuo pipefail
+REPO=/tmp/echo-archives-runtime-importfix-20261204
+test -z "$(git -C "$REPO" status --porcelain)"
+test "$(git -C "$REPO" rev-parse HEAD)" = "$(git -C "$REPO" rev-parse origin/main)"
+bash -n "$REPO/deploy/verify-ironclad-staging-library-gate.sh"
+bash "$REPO/deploy/verify-ironclad-staging-library-gate.sh"
+)
+```
+
+The report contains only effective non-secret settings, synthetic smoke results,
+release and PID identifiers, migration timing, database size, and memory use.
+Keep production on its existing release; its missing importer-copy control and
+Library-event gate remain separate blockers requiring explicit deployment
+authorization.
 
 ## Stop conditions
 
