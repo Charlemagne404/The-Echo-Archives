@@ -1005,7 +1005,6 @@ if (
   staging.configurationValid !== true ||
   staging.analytics?.publicCollectionEnabled !== false ||
   staging.analytics?.popularityEventEligibilityEnabled !== false ||
-  staging.analytics?.libraryClientAnalyticsEnabled !== false ||
   staging.privacy?.importerCopyRetentionPolicyAvailable !== true ||
   staging.privacy?.importerCopyRetentionEnabled !== false ||
   staging.community?.turnstileEnabled !== false ||

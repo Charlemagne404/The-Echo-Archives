@@ -2230,7 +2230,8 @@ test("Ironclad restore handoff uses tools from the exact installed staging relea
   assert.match(script, /production_library_analytics_not_effectively_disabled/);
   assert.match(script, /staging_library_analytics_server_gate_unavailable/);
   assert.match(script, /effective_config_review=/);
-  assert.match(script, /staging\.analytics\?\.libraryClientAnalyticsEnabled !== false/);
+  assert.doesNotMatch(script, /staging\.analytics\?\.libraryClientAnalyticsEnabled !== false/,
+    "a staging release without the new Library gate is recorded as a policy gap and can still supply recovery evidence");
   assert.match(script, /staging\.privacy\?\.importerCopyRetentionEnabled !== false/);
   assert.match(script, /stagingIntegrations\.dataRetentionSchedulerEnabled !== false/);
   assert.match(script, /verify-ironclad-staging-transaction-recovery\.sh/);
