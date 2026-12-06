@@ -910,14 +910,20 @@ point staging at production paths.
 
 ## 4. Run both real restore drills
 
-This guarded block creates one fresh online backup, inventories the tagged
-offsite snapshots, and runs both isolated application restore drills. It uses
-the exact host-staged application release for all restore tools. It stops before
-any recovery work if the approved disk ceiling, service state, release pointers,
-or public production health check has changed. It preserves all existing
-backups and Restic snapshots. The selected offsite row is the newest snapshot
-whose host, database, and archive-stat file checks all pass; the inventory
-helper emits no paths, hostnames, or secrets.
+This guarded block revalidates redacted effective production and staging
+configuration, creates one fresh online production backup, inventories the
+tagged offsite snapshots, runs both isolated application restore drills, and
+executes transaction recovery against a consistent copy of the staging
+database. Restore tools use the exact host-staged application release. The
+block stops before recovery work if the approved disk ceiling, service state,
+release pointers, required privacy flags, or public production health check has
+changed. Existing backups and Restic snapshots are preserved. The selected
+offsite row is the newest snapshot whose host, database, and archive-stat file
+checks all pass; the inventory helper emits no paths, hostnames, or secrets.
+The production and staging config reports contain only booleans and retention
+durations, never secret values. The transaction drill kills a writer only
+inside a temporary SQLite backup of staging; it does not restart the live
+staging service.
 
 ```bash
 (
@@ -962,6 +968,45 @@ assert_host_unchanged() {
   (( usage <= 80 && available >= 10737418240 ))
 }
 
+assert_host_unchanged
+PRODUCTION_CONFIG_REPORT="$(sudo /usr/bin/node "$REPO/deploy/effective-config-report.js" production)"
+STAGING_CONFIG_REPORT="$(sudo /usr/bin/node "$REPO/deploy/effective-config-report.js" staging)"
+printf 'effective_production_config=%s\n' "$PRODUCTION_CONFIG_REPORT"
+printf 'effective_staging_config=%s\n' "$STAGING_CONFIG_REPORT"
+/usr/bin/node - "$PRODUCTION_CONFIG_REPORT" "$STAGING_CONFIG_REPORT" "$PRODUCTION_SHA" "$STAGING_SHA" <<'NODE'
+const production = JSON.parse(process.argv[2]);
+const staging = JSON.parse(process.argv[3]);
+const productionSha = process.argv[4];
+const stagingSha = process.argv[5];
+if (
+  production.service !== "echo-archives.service" ||
+  production.environment !== "production" ||
+  production.releaseCommit !== productionSha ||
+  production.configurationValid !== true ||
+  production.analytics?.ingestionHardeningEnabled !== true ||
+  production.analytics?.popularityEventEligibilityEnabled !== false ||
+  production.analytics?.rawEventRetentionDays !== 400 ||
+  production.privacy?.importerCopyRetentionEnabled !== true ||
+  production.privacy?.importerCopyRetentionDaysAfterExplicitClosure !== 90 ||
+  production.privacy?.listenerIntakePersonalRetentionDays !== 180 ||
+  production.community?.maintainerAuthenticationEnabled !== true
+) process.exit(1);
+const stagingIntegrations = staging.integrations || {};
+if (
+  staging.service !== "echo-archives-staging.service" ||
+  staging.environment !== "staging" ||
+  staging.releaseCommit !== stagingSha ||
+  staging.configurationValid !== true ||
+  staging.analytics?.popularityEventEligibilityEnabled !== false ||
+  staging.community?.turnstileEnabled !== false ||
+  stagingIntegrations.archivistEnabled !== false ||
+  stagingIntegrations.discordWebhookConfigured !== false ||
+  stagingIntegrations.podcastIndexCredentialsConfigured !== false ||
+  stagingIntegrations.importWorkerEnabled !== false ||
+  stagingIntegrations.importDiscoveryEnabled !== false ||
+  stagingIntegrations.dataRetentionSchedulerEnabled !== false
+) process.exit(1);
+NODE
 assert_host_unchanged
 test -r "$RESTORE_RELEASE/tools/check-database-backup.js"
 test -x "$RESTORE_RELEASE/deploy/verify-echo-archives-local-restore.sh"
@@ -1013,6 +1058,9 @@ printf 'selected_offsite_snapshot=%s\n' "$OFFSITE_ROW"
 printf 'offsite_rpo_seconds=%s\n' "$((NOW_EPOCH - SNAPSHOT_EPOCH))"
 sudo "$RESTORE_RELEASE/deploy/verify-echo-archives-offsite-restore.sh" "$SNAPSHOT_ID" "$STAGING_SHA"
 assert_host_unchanged
+sudo "$REPO/deploy/verify-ironclad-staging-transaction-recovery.sh" "$STAGING_SHA"
+assert_host_unchanged
+systemctl show "$STAGING" -p MainPID -p NRestarts -p MemoryCurrent -p MemoryPeak
 printf 'recovery_drills=passed production_pid=%s staging_pid=%s\n' "$PRODUCTION_PID" "$STAGING_PID"
 )
 ```
@@ -1028,9 +1076,14 @@ is a conservative measured upper bound for RTO. The local tool checks the origin
 before copying and preserves the source timestamp. Neither drill touches
 production data or activates cleanup.
 
-Record observed backup age as RPO evidence and elapsed restore plus startup
-time as measured RTO evidence. Report freshness gaps or any failed check as
-open; do not infer offsite success from the latest backup job alone.
+Record the redacted configuration reports, observed backup age as RPO evidence,
+and elapsed restore plus startup time as measured RTO evidence. The staging
+transaction result reports SIGKILL recovery, stable counts, integrity,
+database size before/after, two idempotent application-database opens, and
+their migration-lock durations. The final systemd read reports staging
+current/peak memory and restart count.
+Report freshness gaps or any failed check as open; do not infer offsite success
+from the latest backup job alone.
 
 ## Stop conditions
 
