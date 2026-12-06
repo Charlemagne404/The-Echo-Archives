@@ -51,8 +51,16 @@ chown root:charlie "${RESTORE_ROOT}"
 chmod 0710 "${RESTORE_ROOT}"
 chown charlie:charlie "${DATABASE_DIRECTORY}"
 chmod 0700 "${DATABASE_DIRECTORY}"
-/usr/bin/node - "${APP_RELEASE_ROOT}/release.json" "$(basename "${APP_RELEASE_ROOT}")" <<'NODE' ||
-  fail "release metadata does not match the selected directory"
+ISOLATED_VERIFIER="${RESTORE_ROOT}/verify-restored-application.sh"
+[[ ! -e "${ISOLATED_VERIFIER}" && ! -L "${ISOLATED_VERIFIER}" ]] ||
+  fail "isolated verifier destination already exists"
+command -v install >/dev/null 2>&1 || fail "install is unavailable"
+install -o root -g root -m 0500 -- \
+  "${SCRIPT_ROOT}/verify-restored-application.sh" "${ISOLATED_VERIFIER}" ||
+  fail "could not stage the isolated application verifier"
+[[ "$(stat -c '%U:%G %a' "${ISOLATED_VERIFIER}")" == "root:root 500" ]] ||
+  fail "staged isolated verifier permissions are unsafe"
+if ! /usr/bin/node - "${APP_RELEASE_ROOT}/release.json" "$(basename "${APP_RELEASE_ROOT}")" <<'NODE'
 const fs = require("node:fs");
 const [file, expected] = process.argv.slice(2);
 try {
@@ -61,6 +69,9 @@ try {
   process.exit(1);
 }
 NODE
+then
+  fail "release metadata does not match the selected directory"
+fi
 
 command -v systemd-run >/dev/null 2>&1 || fail "systemd-run is unavailable"
 unit_name="echo-archives-restore-app-${BASHPID}-$(date +%s%N)"
@@ -92,11 +103,11 @@ exec /usr/bin/systemd-run --quiet --wait --pipe --collect \
   --property=SystemCallArchitectures=native \
   --property='RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6' \
   --property='InaccessiblePaths=-/srv/echo-archives/current -/srv/echo-archives/runtime/production -/srv/echo-archives/shared/env/production.env -/srv/echo-archives/shared/state -/var/lib/echo-archives -/var/backups/echo-archives' \
-  --property="ReadOnlyPaths=${APP_RELEASE_ROOT}" \
+  --property="ReadOnlyPaths=${APP_RELEASE_ROOT} ${ISOLATED_VERIFIER}" \
   -- /usr/bin/env \
     "APP_USER=charlie" \
     "REPO_ROOT=${APP_RELEASE_ROOT}" \
     "RESTORE_ALLOWED_ROOT=${RESTORE_ROOT}" \
     "PATH=/usr/bin:/bin" \
-    /bin/bash "${SCRIPT_ROOT}/verify-restored-application.sh" \
+    /bin/bash "${ISOLATED_VERIFIER}" \
     "${DATABASE_PATH}" "${EXPECTED_PODCASTS}"

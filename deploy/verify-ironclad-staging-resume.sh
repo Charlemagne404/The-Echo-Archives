@@ -57,9 +57,7 @@ else
   DB_CHECK_STATUS=$?
 fi
 
-STAGING_ACTIVE_AT="$(systemctl show "$STAGING_SERVICE" -p ActiveEnterTimestamp --value)"
-STAGING_ACTIVE_SINCE="$(date --date="$STAGING_ACTIVE_AT" --iso-8601=seconds)"
-sudo journalctl -u "$STAGING_SERVICE" --since "$STAGING_ACTIVE_SINCE" -o cat --no-pager |
+sudo journalctl -u "$STAGING_SERVICE" "_PID=$STAGING_PID_BEFORE" -o cat --no-pager |
   /usr/bin/node -e '
     let input = "";
     process.stdin.setEncoding("utf8");

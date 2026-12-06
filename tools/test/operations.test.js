@@ -484,6 +484,10 @@ test("deployment shell scripts parse and preserve the required safety order", (c
     "deploy/install-staging-isolation.sh",
     "deploy/update-echo-archives.sh",
     "deploy/verify-deployment-rollback-invariants.sh",
+    "deploy/run-ironclad-recovery-drills.sh",
+    "deploy/inspect-echo-archives-offsite-snapshots.sh",
+    "deploy/verify-echo-archives-local-restore.sh",
+    "deploy/verify-echo-archives-offsite-restore.sh",
     "deploy/verify-restored-application.sh",
     "deploy/run-isolated-restored-application.sh",
     "update-echo-archives.sh",
@@ -1133,6 +1137,16 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   const offsiteWorkflow = read("deploy/offsite-backup-workflow.js");
   const offsiteRestore = read("deploy/verify-echo-archives-offsite-restore.sh");
   const offsiteInventory = read("deploy/inspect-echo-archives-offsite-snapshots.sh");
+  for (const [label, script] of [
+    ["local restore", read("deploy/verify-echo-archives-local-restore.sh")],
+    ["offsite restore", offsiteRestore],
+    ["offsite inventory", offsiteInventory],
+    ["isolated restore runner", read("deploy/run-isolated-restored-application.sh")],
+  ]) {
+    assert.doesNotMatch(script, /<<'NODE'\s*\|\|/, `${label}: keep shell failure handling outside the Node heredoc`);
+    assert.match(script, /if ! \/usr\/bin\/node[\s\S]*?<<'NODE'[\s\S]*?\nNODE\nthen\n\s+fail /,
+      `${label}: check Node metadata validation before continuing`);
+  }
   assert.ok(
     fs.statSync(path.join(ROOT, "deploy/verify-echo-archives-offsite-restore.sh")).mode & 0o111,
     "off-site restore runner must be executable because setup and recovery invoke it directly",
@@ -1244,6 +1258,10 @@ printf 'FIXTURE_RESTART_COUNT=%s\n' "$RESTART_COUNT"
   assert.match(isolatedRestoreRunner, /ProtectSystem=strict/);
   assert.match(isolatedRestoreRunner, /InaccessiblePaths=.*\/var\/lib\/echo-archives/);
   assert.match(isolatedRestoreRunner, /CAP_SETUID CAP_SETGID/);
+  assert.match(isolatedRestoreRunner, /ISOLATED_VERIFIER="\$\{RESTORE_ROOT\}\/verify-restored-application\.sh"/);
+  assert.match(isolatedRestoreRunner, /install -o root -g root -m 0500/);
+  assert.match(isolatedRestoreRunner, /\/bin\/bash "\$\{ISOLATED_VERIFIER\}"/);
+  assert.doesNotMatch(isolatedRestoreRunner, /\/bin\/bash "\$\{SCRIPT_ROOT\}\/verify-restored-application\.sh"/);
   const localRestore = read("deploy/verify-echo-archives-local-restore.sh");
   assertOrdered(localRestore, [
     '--file "${BACKUP_FILE}"',
@@ -2181,8 +2199,7 @@ test("staging resume verifier is read-only and the handoff does not confuse live
   assert.doesNotMatch(verifier, /test -x "\$REPO_ROOT\/tools\/check-staging-database\.js"/);
   assert.match(verifier, /sudo -u echo-archives-staging .*check-staging-database\.js/);
   assert.match(verifier, /EXPECTED_PRODUCTION_SHA=092faa604982ffd229fe0686157c4d275818e303/);
-  assert.match(verifier, /STAGING_ACTIVE_SINCE="\$\(date --date="\$STAGING_ACTIVE_AT" --iso-8601=seconds\)"/);
-  assert.match(verifier, /journalctl -u "\$STAGING_SERVICE" --since "\$STAGING_ACTIVE_SINCE"/);
+  assert.match(verifier, /journalctl -u "\$STAGING_SERVICE" "_PID=\$STAGING_PID_BEFORE"/);
   assert.doesNotMatch(verifier, /systemctl (?:stop|start|restart) /);
   assert.doesNotMatch(verifier, /deploy\/echo staging/);
   assert.doesNotMatch(verifier, /chmod /);
@@ -2199,69 +2216,52 @@ test("staging resume verifier is read-only and the handoff does not confuse live
   assert.doesNotMatch(handoff, /chmod 0600 "\$STAGING_DB"/);
 });
 
-test("Ironclad restore handoff uses tools from the exact installed staging release", () => {
+test("Ironclad Section 4 runs the consolidated guarded staging and recovery rehearsal", () => {
   const handoff = read("docs/qa/operation-ironclad-iii/PRIVILEGED-OPERATOR-HANDOFF.md");
-  const section = handoff.split("## 4. Run both real restore drills", 2)[1];
-  assert.ok(section, "restore-drill section is present");
+  const section = handoff.split("## 4. Run the consolidated staging and recovery rehearsal", 2)[1];
+  assert.ok(section, "consolidated recovery section is present");
   const match = section.match(/```bash\n([\s\S]*?)\n```/);
-  assert.ok(match, "guarded restore-drill command block is present");
-  const script = match[1];
+  assert.ok(match, "one guarded operator command is present");
+  assert.match(match[1], /git -C "\$REPO" fetch origin main/);
+  assert.match(match[1], /git -C "\$REPO" checkout --detach origin\/main/);
+  assert.match(match[1], /deploy\/run-ironclad-recovery-drills\.sh/);
+  assert.match(match[1], /sudo -v/);
+  assert.match(section, /there is no separate Section 5 command to run/);
 
-  assert.match(script, /STAGING_SHA=24518785408f029ae4aa5790c29ba3394970ee1d/);
-  assert.match(script, /RESTORE_RELEASE="\/srv\/echo-archives\/releases\/\$STAGING_SHA"/);
-  assert.match(script, /readlink -f -- \/srv\/echo-archives\/staging/);
-  assert.match(script, /test -r "\$RESTORE_RELEASE\/tools\/check-database-backup\.js"/);
-  assert.doesNotMatch(script, /test -x "\$RESTORE_RELEASE\/tools\/check-database-backup\.js"/);
-  assert.match(script, /\$RESTORE_RELEASE\/deploy\/verify-echo-archives-local-restore\.sh/);
-  assert.match(script, /\$RESTORE_RELEASE\/deploy\/verify-echo-archives-offsite-restore\.sh/);
-  assert.match(script, /\$REPO\/deploy\/inspect-echo-archives-offsite-snapshots\.sh/);
-  assert.match(script, /systemctl is-active --quiet echo-archives-backup\.service/);
-  assert.match(script, /systemctl is-active --quiet echo-archives-offsite-backup\.service/);
-  assert.match(script, /usage <= 80 && available >= 10737418240/);
-  assert.match(script, /MainPID --value.*PRODUCTION_PID/s);
-  assert.match(script, /host_match=true/);
-  assert.match(script, /database=true/);
-  assert.match(script, /archive_stats=true/);
-  assert.match(script, /effective-config-report\.js" production/);
-  assert.match(script, /effective-config-report\.js" staging/);
-  assert.match(script, /production\.privacy\?\.listenerIntakePersonalRetentionDays !== 180/);
-  assert.match(script, /production_importer_copy_retention_policy_unavailable_or_disabled/);
-  assert.match(script, /production_retention_cleanup_control_unavailable_on_active_release/);
-  assert.match(script, /production_library_analytics_not_effectively_disabled/);
-  assert.match(script, /staging_importer_copy_retention_policy_unavailable_on_legacy_unit/);
-  assert.match(script, /staging_library_analytics_server_gate_unavailable/);
-  assert.match(script, /effective_config_review=/);
-  assert.doesNotMatch(script, /staging\.analytics\?\.libraryClientAnalyticsEnabled !== false/,
-    "a staging release without the new Library gate is recorded as a policy gap and can still supply recovery evidence");
-  assert.doesNotMatch(script, /staging\.privacy\?\.importerCopyRetentionPolicyAvailable !== true \|\|/,
-    "an unavailable importer-retention control on the isolated legacy staging unit is reported as a gap");
-  assert.match(script, /staging\.privacy\?\.importerCopyRetentionPolicyAvailable === true/);
-  assert.match(script, /stagingIntegrations\.dataRetentionSchedulerEnabled !== false/);
-  assert.match(script, /verify-ironclad-staging-transaction-recovery\.sh/);
-  assert.doesNotMatch(script, /FIX_SHA=.*git -C/);
-  assert.doesNotMatch(script, /\$REPO\/deploy\/verify-echo-archives-(?:local|offsite)-restore\.sh/);
+  const recovery = read("deploy/run-ironclad-recovery-drills.sh");
+  assert.match(recovery, /git -C "\$REPO_ROOT" fetch origin main/);
+  assert.match(recovery, /FIX_SHA=.*git -C "\$REPO_ROOT" rev-parse HEAD/);
+  assert.match(recovery, /usage <= 80 && available >= 10737418240/);
+  assertOrdered(recovery, [
+    '(( ROOT_USAGE <= 80 && ROOT_AVAILABLE >= 10737418240 ))',
+    'BACKUP=""',
+    'RUN_STAGING_SMOKE=true',
+  ]);
+  assert.match(recovery, /production_policy_gaps=/);
+  assert.match(recovery, /RUN_STAGING_SMOKE=true .*\/deploy\/echo" staging /);
+  assert.match(recovery, /EXPECTED_STAGING_SHA="\$FIX_SHA"/);
+  assert.match(recovery, /verify-ironclad-staging-library-gate\.sh/);
+  assert.match(recovery, /verify-echo-archives-local-restore\.sh/);
+  assert.match(recovery, /verify-echo-archives-offsite-restore\.sh/);
+  assert.match(recovery, /verify-ironclad-staging-transaction-recovery\.sh/);
+  assert.match(recovery, /cmp -s - "\$RESTORE_RELEASE\/\$path"/);
+  assert.match(recovery, /recovery_drills=partial local_restore=passed/);
+  assert.doesNotMatch(recovery, /\/deploy\/echo" (?:deploy|promote|rollback)(?:\s|")/);
+  assert.doesNotMatch(recovery, /systemctl (?:stop|start|restart) echo-archives\.service/);
+  assert.match(recovery, /--source \/var\/lib\/echo-archives\/community\.sqlite --destination "\$BACKUP"/);
+  assert.doesNotMatch(recovery, /--destination \/var\/lib\/echo-archives\/community\.sqlite/);
 
-  const noOffsite = script.indexOf("offsite_restore=not-run; no complete same-host Restic snapshot was verified");
-  const transactionRecovery = script.indexOf("verify-ironclad-staging-transaction-recovery.sh");
-  assert.ok(noOffsite >= 0 && transactionRecovery > noOffsite,
-    "staging transaction recovery still runs if no complete Restic snapshot is available");
-  assert.doesNotMatch(script.slice(noOffsite, transactionRecovery), /exit 1/);
-  assert.match(script, /recovery_drills=partial local_restore=passed transaction_recovery=passed offsite_restore=/);
-
-  const syntax = spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
-  assert.equal(syntax.status, 0, syntax.stderr);
+  for (const script of [match[1], recovery]) {
+    const syntax = spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
+    assert.equal(syntax.status, 0, syntax.stderr);
+  }
 });
 
-test("Ironclad config gate records unsupported production policies without blocking recovery", () => {
-  const handoff = read("docs/qa/operation-ironclad-iii/PRIVILEGED-OPERATOR-HANDOFF.md");
-  const section = handoff.split("## 4. Run both real restore drills", 2)[1];
-  const shell = section.match(/```bash\n([\s\S]*?)\n```/);
-  assert.ok(shell, "guarded restore-drill command block is present");
-  const gate = shell[1].match(/\/usr\/bin\/node - "\$PRODUCTION_CONFIG_REPORT" "\$STAGING_CONFIG_REPORT" "\$PRODUCTION_SHA" "\$STAGING_SHA" <<'NODE'\n([\s\S]*?)\nNODE/);
-  assert.ok(gate, "effective config gate is present");
-
+test("Ironclad production config review preserves safety checks and reports policy gaps", () => {
+  const recovery = read("deploy/run-ironclad-recovery-drills.sh");
+  const gate = recovery.match(/\/usr\/bin\/node - "\$PRODUCTION_CONFIG_REPORT" "\$PRODUCTION_SHA" <<'NODE'\n([\s\S]*?)\nNODE/);
+  assert.ok(gate, "redacted production configuration gate is present");
   const productionSha = "092faa604982ffd229fe0686157c4d275818e303";
-  const stagingSha = "24518785408f029ae4aa5790c29ba3394970ee1d";
   const production = {
     service: "echo-archives.service",
     environment: "production",
@@ -2284,66 +2284,20 @@ test("Ironclad config gate records unsupported production policies without block
     community: { maintainerAuthenticationEnabled: true },
     integrations: { dataRetentionCleanupControlAvailable: false },
   };
-  const staging = {
-    service: "echo-archives-staging.service",
-    environment: "staging",
-    releaseCommit: stagingSha,
-    configurationValid: true,
-    analytics: {
-      publicCollectionEnabled: false,
-      popularityEventEligibilityEnabled: false,
-      libraryAnalyticsControlAvailable: false,
-      libraryClientAnalyticsEnabled: false,
-      libraryEventIngestionEnabled: null,
-    },
-    privacy: { importerCopyRetentionPolicyAvailable: false, importerCopyRetentionEnabled: null },
-    community: { turnstileEnabled: false },
-    integrations: {
-      archivistEnabled: false,
-      discordWebhookConfigured: false,
-      podcastIndexCredentialsConfigured: false,
-      importWorkerEnabled: false,
-      importDiscoveryEnabled: false,
-      dataRetentionSchedulerEnabled: false,
-    },
-  };
-  const result = spawnSync(process.execPath, [
-    "-",
-    JSON.stringify(production),
-    JSON.stringify(staging),
-    productionSha,
-    stagingSha,
-  ], { input: gate[1], encoding: "utf8" });
+  const result = spawnSync(process.execPath, ["-", JSON.stringify(production), productionSha], {
+    input: gate[1], encoding: "utf8",
+  });
   assert.equal(result.status, 0, result.stderr);
-  const review = JSON.parse(result.stdout.trim().replace(/^effective_config_review=/, ""));
-  assert.equal(review.result, "open_policy_gaps");
-  assert.deepEqual(review.productionPolicyGaps, [
+  assert.deepEqual(JSON.parse(result.stdout.trim().replace(/^production_policy_gaps=/, "")), [
     "production_importer_copy_retention_policy_unavailable_or_disabled",
     "production_retention_cleanup_control_unavailable_on_active_release",
     "production_library_analytics_not_effectively_disabled",
   ]);
-  assert.deepEqual(review.stagingPolicyGaps, [
-    "staging_importer_copy_retention_policy_unavailable_on_legacy_unit",
-    "staging_library_analytics_server_gate_unavailable",
-  ]);
-
-  const enabledStaging = {
-    ...staging,
-    privacy: { importerCopyRetentionPolicyAvailable: true, importerCopyRetentionEnabled: true },
-  };
-  const rejected = spawnSync(process.execPath, [
-    "-",
-    JSON.stringify(production),
-    JSON.stringify(enabledStaging),
-    productionSha,
-    stagingSha,
-  ], { input: gate[1], encoding: "utf8" });
-  assert.equal(rejected.status, 1, "an explicitly enabled staging importer retention control remains a hard stop");
 });
 
 test("Ironclad staging Library-gate rehearsal stays on staging and verifies effective plus rendered policy", () => {
   const script = read("deploy/verify-ironclad-staging-library-gate.sh");
-  assert.match(script, /EXPECTED_STAGING_SHA="20a2a42bb008dfb2e6bccc7a3bd2ee335d493eed"/);
+  assert.match(script, /EXPECTED_STAGING_SHA="\$\{EXPECTED_STAGING_SHA:-\$\(git -C "\$REPO_ROOT" rev-parse HEAD\)\}"/);
   assert.match(script, /PREVIOUS_STAGING_SHA="24518785408f029ae4aa5790c29ba3394970ee1d"/);
   assert.match(script, /EXPECTED_PRODUCTION_SHA="092faa604982ffd229fe0686157c4d275818e303"/);
   assert.match(script, /RUN_STAGING_SMOKE=true .*\/deploy\/echo" staging /);
@@ -2363,16 +2317,15 @@ test("Ironclad staging Library-gate rehearsal stays on staging and verifies effe
   assert.match(script, /database_growth_bytes/);
   assert.match(script, /NRestarts --value/);
   assert.match(script, /MemoryCurrent -p MemoryPeak/);
+  assert.match(script, /merge-base --is-ancestor "\$EXPECTED_STAGING_SHA" origin\/main/);
   assert.doesNotMatch(script, /\/deploy\/echo" (?:deploy|promote|rollback)(?:\s|\")/);
   assert.doesNotMatch(script, /systemctl (?:stop|start|restart) echo-archives\.service/);
 
   const handoff = read("docs/qa/operation-ironclad-iii/PRIVILEGED-OPERATOR-HANDOFF.md");
-  const section = handoff.split("## 5. Install and verify the Library analytics gate on host staging", 2)[1];
-  assert.ok(section, "staging privacy-gate section is present");
-  const match = section.match(/```bash\n([\s\S]*?)\n```/);
-  assert.ok(match, "staging privacy-gate command is present");
-  assert.match(match[1], /verify-ironclad-staging-library-gate\.sh/);
-  assert.match(match[1], /bash -n/);
+  const section = handoff.split("## 4. Run the consolidated staging and recovery rehearsal", 2)[1];
+  assert.ok(section, "consolidated staging and recovery section is present");
+  assert.match(section, /Library gate deployment, rendered browser flags/);
+  assert.match(read("deploy/run-ironclad-recovery-drills.sh"), /verify-ironclad-staging-library-gate\.sh/);
 
   const syntax = spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
   assert.equal(syntax.status, 0, syntax.stderr);
@@ -2384,7 +2337,9 @@ test("Ironclad transaction recovery drill SIGKILLs only a private staging DB cop
     fs.statSync(path.join(ROOT, "deploy/verify-ironclad-staging-transaction-recovery.sh")).mode & 0o111,
     0o111,
   );
-  assert.match(script, /EXPECTED_STAGING_SHA="24518785408f029ae4aa5790c29ba3394970ee1d"/);
+  assert.match(script, /readonly EXPECTED_STAGING_SHA="\$STAGING_SHA"/);
+  assert.match(script, /pass the full SHA of the currently selected staging release/);
+  assert.match(script, /release metadata does not match its directory SHA/);
   assert.match(script, /sudo -u echo-archives-staging[^\n]*node/);
   assert.match(script, /await source\.backup\(copyPath\)/);
   assert.match(script, /db\.exec\("BEGIN IMMEDIATE"\)/);

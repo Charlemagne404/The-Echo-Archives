@@ -33,8 +33,7 @@ fail() {
   fail "Protected Restic password file must be root:root mode 0600."
 [[ -f "${WORKFLOW}" && ! -L "${WORKFLOW}" ]] || fail "Restore verification tool is unavailable."
 [[ -f "${DATABASE_CHECK}" && ! -L "${DATABASE_CHECK}" ]] || fail "SQLite backup checker is unavailable."
-/usr/bin/node - "$APP_RELEASE_ROOT/release.json" "$RELEASE_SHA" <<'NODE' ||
-  fail "Selected release metadata does not match the requested full SHA."
+if ! /usr/bin/node - "$APP_RELEASE_ROOT/release.json" "$RELEASE_SHA" <<'NODE'
 const fs = require("node:fs");
 const [file, expected] = process.argv.slice(2);
 try {
@@ -44,6 +43,9 @@ try {
   process.exit(1);
 }
 NODE
+then
+  fail "Selected release metadata does not match the requested full SHA."
+fi
 
 set -a
 # Root-owned mode-0600 file; never print or copy its values to the journal.

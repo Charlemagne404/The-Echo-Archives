@@ -908,272 +908,63 @@ sanitized catalog count and overlay state; fail if deployment would replace a
 production runtime overlay or silently discard production-only content. Never
 point staging at production paths.
 
-## 4. Run both real restore drills
+## 4. Run the consolidated staging and recovery rehearsal
 
-This guarded block revalidates redacted effective production and staging
-configuration, creates one fresh online production backup, inventories the
-tagged offsite snapshots, runs both isolated application restore drills, and
-executes transaction recovery against a consistent copy of the staging
-database. Restore tools use the exact host-staged application release. The
-block stops before recovery work if the approved disk ceiling, service state,
-release pointers, safety-critical configuration, or public production health
-check has changed. Approved privacy-policy gaps are recorded in the output and
-do not block isolated recovery evidence. The active production release may
-predate the 90-day importer-copy control; in that case, the report must show
-the policy as unavailable, and production remains a no-go until a separately
-authorized release implements it. The isolated legacy staging unit may also
-lack an explicit importer-copy environment setting; that is recorded as a
-staging policy gap when its import worker, discovery, and retention scheduler
-are disabled. An explicitly enabled staging importer-copy control still stops
-the drill. Existing backups and Restic snapshots are preserved. The selected
-offsite row is the newest snapshot whose host, database, and archive-stat file
-checks all pass; the inventory helper emits no paths, hostnames, or secrets.
-The production and staging config reports include service/release identity and
-redacted settings only, never secret values. The transaction drill kills a writer only
-inside a temporary SQLite backup of staging; it does not restart the live
-staging service.
+This one guarded run syncs the clean worktree to merged `origin/main`, verifies
+production and staging identity, reuses the already verified December 6 online
+backup if it is still under two hours old (otherwise creates a new unique
+backup), and deploys the exact merged commit to isolated staging. It then runs
+the Library privacy gate, migration and restart checks, API/browser/MCP/crawl
+acceptance, staging rollback and redeploy, local and offsite restore drills,
+offsite inventory through `inspect-echo-archives-offsite-snapshots.sh`, and
+transaction recovery on a private copy of the staging database. The
+recovery tools are compared byte-for-byte with the selected source commit
+before they run. The transaction drill uses the selected staging SHA, so it
+also works after this release advances.
+
+The run checks the production PID, release pointer, public health, disk monitor,
+and disk headroom throughout. All deploys, restarts, migrations, database
+checks, and recovery operations target staging or private restore copies. It
+never invokes production deploy, rollback, migration, or cleanup. Existing
+backups and Restic snapshots are preserved. Production's importer-copy
+retention, historical Library analytics gate, and retention-cleanup control
+remain explicit release blockers; staging policy must validate as disabled.
 
 ```bash
 (
 set -Eeuo pipefail
-trap 'status=$?; printf "STOPPED: exit=%s line=%s command=%s\n" "$status" "$LINENO" "$BASH_COMMAND" >&2' ERR
-
 REPO=/tmp/echo-archives-runtime-importfix-20261204
-PRODUCTION_SHA=092faa604982ffd229fe0686157c4d275818e303
-STAGING_SHA=24518785408f029ae4aa5790c29ba3394970ee1d
-PRODUCTION=echo-archives.service
-STAGING=echo-archives-staging.service
-MONITOR=echo-archives-local-monitor.service
-RESTORE_RELEASE="/srv/echo-archives/releases/$STAGING_SHA"
-PRODUCTION_PID="$(systemctl show "$PRODUCTION" -p MainPID --value)"
-STAGING_PID="$(systemctl show "$STAGING" -p MainPID --value)"
 
 test -z "$(git -C "$REPO" status --porcelain)"
 git -C "$REPO" fetch origin main
 git -C "$REPO" checkout --detach origin/main
 test -z "$(git -C "$REPO" status --porcelain)"
-test "$(readlink -f -- /srv/echo-archives/current)" = "/srv/echo-archives/releases/$PRODUCTION_SHA"
-test "$(readlink -f -- /srv/echo-archives/staging)" = "$RESTORE_RELEASE"
-test "$(systemctl show "$PRODUCTION" -p ActiveState --value)" = active
-test "$(systemctl show "$STAGING" -p ActiveState --value)" = active
-test "$(systemctl show "$MONITOR" -p Result --value)" = success
-test "$(systemctl show "$MONITOR" -p ExecMainStatus --value)" = 0
-[[ "$PRODUCTION_PID" =~ ^[1-9][0-9]*$ && "$STAGING_PID" =~ ^[1-9][0-9]*$ ]]
-
-assert_host_unchanged() {
-  test "$(systemctl show "$PRODUCTION" -p ActiveState --value)" = active
-  test "$(systemctl show "$PRODUCTION" -p MainPID --value)" = "$PRODUCTION_PID"
-  test "$(readlink -f -- /srv/echo-archives/current)" = "/srv/echo-archives/releases/$PRODUCTION_SHA"
-  test "$(systemctl show "$STAGING" -p ActiveState --value)" = active
-  test "$(systemctl show "$STAGING" -p MainPID --value)" = "$STAGING_PID"
-  test "$(readlink -f -- /srv/echo-archives/staging)" = "$RESTORE_RELEASE"
-  test "$(systemctl show "$MONITOR" -p Result --value)" = success
-  test "$(systemctl show "$MONITOR" -p ExecMainStatus --value)" = 0
-  curl --fail --silent --show-error https://echoarchives.net/api/health >/dev/null
-  local usage available
-  usage="$(df -P / | awk 'NR == 2 { gsub(/%/, "", $5); print $5 }')"
-  available="$(df -B1 / | awk 'NR == 2 { print $4 }')"
-  (( usage <= 80 && available >= 10737418240 ))
-}
-
-assert_host_unchanged
-PRODUCTION_CONFIG_REPORT="$(sudo /usr/bin/node "$REPO/deploy/effective-config-report.js" production)"
-STAGING_CONFIG_REPORT="$(sudo /usr/bin/node "$REPO/deploy/effective-config-report.js" staging)"
-printf 'effective_production_config=%s\n' "$PRODUCTION_CONFIG_REPORT"
-printf 'effective_staging_config=%s\n' "$STAGING_CONFIG_REPORT"
-/usr/bin/node - "$PRODUCTION_CONFIG_REPORT" "$STAGING_CONFIG_REPORT" "$PRODUCTION_SHA" "$STAGING_SHA" <<'NODE'
-const production = JSON.parse(process.argv[2]);
-const staging = JSON.parse(process.argv[3]);
-const productionSha = process.argv[4];
-const stagingSha = process.argv[5];
-if (
-  production.service !== "echo-archives.service" ||
-  production.environment !== "production" ||
-  production.releaseCommit !== productionSha ||
-  production.configurationValid !== true ||
-  production.analytics?.ingestionHardeningEnabled !== true ||
-  production.analytics?.popularityEventEligibilityEnabled !== false ||
-  production.analytics?.rawEventRetentionDays !== 400 ||
-  production.privacy?.listenerIntakePersonalRetentionDays !== 180 ||
-  production.community?.maintainerAuthenticationEnabled !== true
-) {
-  console.error("STOPPED: production service identity or safety-critical configuration changed.");
-  process.exit(1);
-}
-const stagingIntegrations = staging.integrations || {};
-if (
-  staging.service !== "echo-archives-staging.service" ||
-  staging.environment !== "staging" ||
-  staging.releaseCommit !== stagingSha ||
-  staging.configurationValid !== true ||
-  staging.analytics?.publicCollectionEnabled !== false ||
-  staging.analytics?.popularityEventEligibilityEnabled !== false ||
-  (staging.privacy?.importerCopyRetentionPolicyAvailable === true &&
-    staging.privacy?.importerCopyRetentionEnabled !== false) ||
-  staging.community?.turnstileEnabled !== false ||
-  stagingIntegrations.archivistEnabled !== false ||
-  stagingIntegrations.discordWebhookConfigured !== false ||
-  stagingIntegrations.podcastIndexCredentialsConfigured !== false ||
-  stagingIntegrations.importWorkerEnabled !== false ||
-  stagingIntegrations.importDiscoveryEnabled !== false ||
-  stagingIntegrations.dataRetentionSchedulerEnabled !== false
-) {
-  console.error("STOPPED: staging service identity or isolation configuration changed.");
-  process.exit(1);
-}
-const productionPolicyGaps = [];
-if (
-  production.privacy?.importerCopyRetentionPolicyAvailable !== true ||
-  production.privacy?.importerCopyRetentionEnabled !== true ||
-  production.privacy?.importerCopyRetentionDaysAfterExplicitClosure !== 90
-) productionPolicyGaps.push("production_importer_copy_retention_policy_unavailable_or_disabled");
-if (production.integrations?.dataRetentionCleanupControlAvailable !== true) {
-  productionPolicyGaps.push("production_retention_cleanup_control_unavailable_on_active_release");
-}
-if (
-  production.analytics?.libraryAnalyticsControlAvailable !== true ||
-  production.analytics?.libraryClientAnalyticsEnabled !== false ||
-  production.analytics?.libraryEventIngestionEnabled !== false
-) productionPolicyGaps.push("production_library_analytics_not_effectively_disabled");
-const stagingPolicyGaps = [];
-if (staging.privacy?.importerCopyRetentionPolicyAvailable !== true) {
-  stagingPolicyGaps.push("staging_importer_copy_retention_policy_unavailable_on_legacy_unit");
-}
-if (
-  staging.analytics?.libraryAnalyticsControlAvailable !== true ||
-  staging.analytics?.libraryEventIngestionEnabled !== false
-) stagingPolicyGaps.push("staging_library_analytics_server_gate_unavailable");
-console.log("effective_config_review=" + JSON.stringify({
-  result: productionPolicyGaps.length === 0 && stagingPolicyGaps.length === 0
-    ? "passed"
-    : "open_policy_gaps",
-  productionPolicyGaps,
-  stagingPolicyGaps,
-}));
-NODE
-assert_host_unchanged
-test -r "$RESTORE_RELEASE/tools/check-database-backup.js"
-test -x "$RESTORE_RELEASE/deploy/verify-echo-archives-local-restore.sh"
-test -x "$RESTORE_RELEASE/deploy/verify-echo-archives-offsite-restore.sh"
-if systemctl is-active --quiet echo-archives-backup.service ||
-  systemctl is-active --quiet echo-archives-offsite-backup.service; then
-  printf 'STOPPED: a scheduled backup service is active; retry after it completes.\n' >&2
-  exit 1
-fi
-sudo -v
-
-BACKUP="/var/backups/echo-archives/echo-predeploy-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
-test ! -e "$BACKUP"
-sudo -u echo-archives /usr/bin/node /srv/echo-archives/current/tools/backup-database.js \
-  --source /var/lib/echo-archives/community.sqlite --destination "$BACKUP"
-BACKUP_REPORT="$(sudo /usr/bin/node /srv/echo-archives/current/tools/check-database-backup.js \
-  --file "$BACKUP" --max-age-hours 2)"
-printf 'fresh_local_backup=%s\n' "$BACKUP_REPORT"
-/usr/bin/node - "$BACKUP_REPORT" <<'NODE'
-const report = JSON.parse(process.argv[2]);
-if (
-  report.ok !== true || report.integrity !== "ok" ||
-  report.foreignKeyViolations !== 0 || report.counts?.podcasts !== 760 ||
-  !Number.isFinite(report.ageHours) || report.ageHours > 2
-) process.exit(1);
-NODE
-assert_host_unchanged
-
-if OFFSITE_INVENTORY="$(sudo "$REPO/deploy/inspect-echo-archives-offsite-snapshots.sh" "$STAGING_SHA")"; then
-  OFFSITE_ROW="$(printf '%s\n' "$OFFSITE_INVENTORY" | awk -F '\t' \
-    '$3 == "host_match=true" && $4 == "database=true" && $5 == "archive_stats=true" { print; exit }')"
-else
-  OFFSITE_ROW=""
-fi
-
-sudo "$RESTORE_RELEASE/deploy/verify-echo-archives-local-restore.sh" "$BACKUP" "$STAGING_SHA"
-assert_host_unchanged
-
-OFFSITE_RESULT=not-run
-if [[ -z "$OFFSITE_ROW" ]]; then
-  printf 'offsite_restore=not-run; no complete same-host Restic snapshot was verified; continuing independent staging transaction recovery\n' >&2
-else
-  SNAPSHOT_ID="$(cut -f 1 <<<"$OFFSITE_ROW")"
-  SNAPSHOT_TIME="$(cut -f 2 <<<"$OFFSITE_ROW")"
-  SNAPSHOT_EPOCH="$(date --date="$SNAPSHOT_TIME" +%s)"
-  NOW_EPOCH="$(date +%s)"
-  (( SNAPSHOT_EPOCH <= NOW_EPOCH ))
-  printf 'selected_offsite_snapshot=%s\n' "$OFFSITE_ROW"
-  printf 'offsite_rpo_seconds=%s\n' "$((NOW_EPOCH - SNAPSHOT_EPOCH))"
-  if sudo "$RESTORE_RELEASE/deploy/verify-echo-archives-offsite-restore.sh" "$SNAPSHOT_ID" "$STAGING_SHA"; then
-    OFFSITE_RESULT=passed
-  else
-    OFFSITE_EXIT=$?
-    OFFSITE_RESULT=failed
-    printf 'offsite_restore=failed exit=%s; continuing independent staging transaction recovery\n' "$OFFSITE_EXIT" >&2
-  fi
-  assert_host_unchanged
-fi
-sudo "$REPO/deploy/verify-ironclad-staging-transaction-recovery.sh" "$STAGING_SHA"
-assert_host_unchanged
-systemctl show "$STAGING" -p MainPID -p NRestarts -p MemoryCurrent -p MemoryPeak
-if [[ "$OFFSITE_RESULT" != passed ]]; then
-  printf 'recovery_drills=partial local_restore=passed transaction_recovery=passed offsite_restore=%s production_pid=%s staging_pid=%s\n' \
-    "$OFFSITE_RESULT" "$PRODUCTION_PID" "$STAGING_PID" >&2
-  exit 1
-fi
-printf 'recovery_drills=passed production_pid=%s staging_pid=%s\n' "$PRODUCTION_PID" "$STAGING_PID"
-)
-```
-
-Each drill restores only to a private temporary directory, validates SQLite
-integrity, foreign keys, schema, and record counts, starts the selected release
-against the restored copy with analytics, retention, integrations, and
-background work disabled, checks health and representative rendered catalog
-content, records startup/migration/DB growth plus monotonic
-`restore_drill_duration_ms` from restore verification through application
-acceptance, and removes only its own temporary tree. This end-to-end duration
-is a conservative measured upper bound for RTO. The local tool checks the original backup's freshness
-before copying and preserves the source timestamp. Neither drill touches
-production data or activates cleanup.
-
-Record the redacted configuration reports, observed backup age as RPO evidence,
-and elapsed restore plus startup time as measured RTO evidence. The staging
-transaction result reports SIGKILL recovery, stable counts, integrity,
-database size before/after, two idempotent application-database opens, and
-their migration-lock durations. The final systemd read reports staging
-current/peak memory and restart count.
-Report freshness gaps or any failed check as open; do not infer offsite success
-from the latest backup job alone. If Restic inventory or restore is unavailable
-or fails, the batch records that offsite gap, still runs the independent staging
-transaction drill, prints `recovery_drills=partial`, and returns nonzero.
-
-## 5. Install and verify the Library analytics gate on host staging
-
-Run after Section 4 completes its local restore and staging transaction drills.
-If its only remaining gap is `offsite_restore=not-run` or `offsite_restore=failed`,
-record that blocker and continue with this independent staging-only rehearsal.
-Do not continue if the local restore, staging transaction, service, production
-health, or disk guards fail. The rehearsal deploys the merged candidate,
-confirms the effective configuration
-and rendered browser flags, runs isolation plus API/browser/MCP/crawl checks,
-checks the database and migration metrics, rolls staging back to the known
-previous release, and redeploys the candidate. It will stop if production PID,
-release pointer, health, disk monitor, or disk headroom changes. Production
-checks are read-only; all deployment, restart, migration, database tests, and
-namespace probes target staging.
-
-```bash
-(
-set -Eeuo pipefail
-REPO=/tmp/echo-archives-runtime-importfix-20261204
-test -z "$(git -C "$REPO" status --porcelain)"
 test "$(git -C "$REPO" rev-parse HEAD)" = "$(git -C "$REPO" rev-parse origin/main)"
-bash -n "$REPO/deploy/verify-ironclad-staging-library-gate.sh"
-bash "$REPO/deploy/verify-ironclad-staging-library-gate.sh"
+for script in \
+  deploy/run-ironclad-recovery-drills.sh \
+  deploy/verify-ironclad-staging-library-gate.sh \
+  deploy/verify-ironclad-staging-resume.sh \
+  deploy/verify-ironclad-staging-transaction-recovery.sh; do
+  bash -n "$REPO/$script"
+done
+sudo -v
+bash "$REPO/deploy/run-ironclad-recovery-drills.sh"
 )
 ```
 
-The report contains only effective non-secret settings, synthetic smoke results,
-release and PID identifiers, migration timing, database size, and memory use.
-Keep production on its existing release; its missing importer-copy control and
-Library-event gate remain separate blockers requiring explicit deployment
-authorization.
+A successful final line is
+`recovery_drills=passed local_restore=passed offsite_restore=passed transaction_recovery=passed`.
+If Restic has no complete same-host snapshot or its restore fails, the run still
+completes local restore and staging transaction recovery and prints
+`recovery_drills=partial` with the offsite result. That is a recovery gap to
+report, not evidence that the local drill failed. Record backup age as RPO and
+the measured restore/startup durations as RTO. The staging rehearsal reports
+migration lock duration, database growth, restart count, and current/peak
+memory. Do not infer offsite success from a scheduled backup result alone.
+
+The Library gate deployment, rendered browser flags, isolation checks, database
+migration tests, and rollback/redeploy rehearsal are already included in this
+consolidated run; there is no separate Section 5 command to run.
 
 ## Stop conditions
 
